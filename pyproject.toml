@@ -88,7 +88,16 @@ package = true
 exclude-newer = "2026-09-18T00:00:00Z"
 # ty ships a new release every few days and its checks tighten each time, so it follows the
 # same 7-day cooldown ossiq applies to its users instead of the global cutoff.
-exclude-newer-package = { ty = "2026-11-05T00:00:00Z", python-sat = "2026-11-20T00:00:00Z" }
+exclude-newer-package = { ty = "2026-11-05T00:00:00Z", python-sat = "2026-11-20T00:00:00Z", certifi = "2026-10-19T00:00:00Z"}
+override-dependencies = [
+    "certifi==2026.10.18",
+]
+
+[tool.ossiq.metadata]
+overrides = [
+    "certifi==2026.10.18",
+]
+exclude-newer-package = {certifi = "2026-10-19T00:00:00Z"}
 
 [project.optional-dependencies]
 # Retained as an empty no-op so `pip install 'ossiq[cli]'` keeps resolving for
