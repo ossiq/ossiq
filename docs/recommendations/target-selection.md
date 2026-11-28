@@ -25,7 +25,7 @@ version parsing. This page lists every verdict it returns at each tier.
 | Motives | The reasons the package may move: `exploitable_cve`, `end_of_life` and `drift`. [Motives](motives.md) defines each one |
 | Candidates | The releases newer than the installed version, oldest first. Each one carries its rung, its age, and whether an exploitable CVE still affects it |
 | Cooldown | `--cooldown-period`, 7 days by default. Releases younger than the cooldown leave the candidates, unless the tier admits a CVE or end-of-life motive for the package |
-| Release cutoff | uv's `exclude-newer` or pnpm's `minimumReleaseAge`, when the project sets one. Releases published after the cutoff leave the candidates whatever the motive, because the package manager refuses to install them |
+| Release cutoff | uv's `exclude-newer`, pnpm's `minimumReleaseAge`, npm's `min-release-age` or `before`, or pip's `uploaded-prior-to`, when the project sets one. Releases published after the cutoff leave the candidates whatever the motive, because the package manager refuses to install them. A package or release that the package manager's own exclude list names keeps its releases. A CVE fix among them is offered to you as an exception: see [CVE fixes past the release cutoff](#cve-fixes-past-the-release-cutoff) |
 
 Two words recur in the tables. A release is *CVE-clear* when none of the exploitable CVEs found
 for the installed version affects it. A release is *aged* when it is at least as old as the
@@ -67,6 +67,76 @@ first, which `--yes` skips. See [The two prompts](the-cycle.md#the-two-prompts).
 In every other case, `plan` lists the pick under *Requires constraint widening* and `apply` leaves
 the package alone.
 
+(cve-fixes-past-the-release-cutoff)=
+## CVE fixes past the release cutoff
+
+**OSS IQ offers to exempt a CVE fix that only the release cutoff keeps out.** When every release
+that clears an exploitable CVE is past the cutoff, OSS IQ names the lowest one. The pick stays
+empty, because OSS IQ never recommends a release the package manager refuses. You decide whether
+to lift your cutoff for that one release.
+
+This holds at every tier, for direct and transitive packages. Only an `exploitable_cve` motive
+counts: a CVE scored below the EPSS noise floor never asks you to lift a cutoff.
+
+| Where | What it shows |
+|---|---|
+| `ossiq status` | The package reads `Check for the Fix`, and a *CVE Fixes Held by the Release Cutoff* block closes the report |
+| `ossiq upgrade plan` | The same block, after the holds |
+| `ossiq upgrade start` | At a terminal, one question per fix. Answer `y` to exempt that release |
+| JSON export | [`cutoff_held_fix`](../reference/export-and-agent-format.md#recommendation-fields) on the package entry, schema `1.8` |
+| Agent format and `upgrade --format agent` | [`held_cve_fixes`](../reference/export-and-agent-format.md#update-entries), each with the `command` to run |
+
+On a uv project whose `exclude-newer` is `2026-09-18`, `ossiq status` ends with this block:
+
+```text
+CVE fixes past the uv exclude-newer cutoff (2026-09-18 00:00 UTC):
+  certifi  2026.7.22 → 2026.10.18  fixes GHSA-6q48-6c7w-9gw2
+To exempt only those releases in [tool.uv] exclude-newer-package and install them, run:
+  ossiq upgrade start --override certifi==2026.10.18
+```
+
+The command keeps a tier other than `standard`, so a `security` run is not answered with a command
+that also takes every drift update. Running it, or answering `y`, forces the fix with
+[`--override`](../reference/update-rules.md#forced-versions) and writes the narrowest exception the
+package manager supports:
+
+| Package manager | Exception written | What it admits |
+|---|---|---|
+| uv | `certifi = "2026-10-19T00:00:00Z"` in `[tool.uv] exclude-newer-package` | That package's releases up to the next UTC midnight after the fix was published, so wheels uploaded later that day install too |
+| pnpm | `certifi@2026.10.18` in `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` | That version only |
+| npm | Nothing. `--min-release-age-exclude=certifi` goes on the `npm install` that OSS IQ runs | That version only, since OSS IQ writes the forced version as an exact spec |
+| pip | Nothing. pip has no per-package exception to `uploaded-prior-to` | Nothing, and OSS IQ offers no exception. The fix installs once your cutoff passes it |
+
+Your own cutoff stays as you wrote it, and OSS IQ keeps an entry that already admits the fix
+(`false`, or a later date). If the install fails, OSS IQ rolls the exception back with the rest of
+the step.
+
+On uv, OSS IQ records each exception it writes in `[tool.ossiq.metadata] exclude-newer-package`.
+Once your own `exclude-newer` covers the fix, the next update OSS IQ installs in the project
+removes the exception and its record. The `override-dependencies` pin that `--override` added for
+a transitive package stays, like every other `--override` pin: a package that requires a lower
+range would otherwise take the fix back. OSS IQ never removes an entry you wrote, or one you
+changed after OSS IQ wrote it.
+
+On uv, OSS IQ offers an exception only when uv reads the project's own `[tool.uv]` table. It offers
+none when a `uv.toml` sits beside `pyproject.toml`, when your uv settings live in a parent
+directory, or when `UV_CONFIG_FILE` or `UV_NO_CONFIG` is set. An exception written to
+`[tool.uv]` then would either be ignored or hide the settings uv reads. Such a fix is treated as on
+pip: it installs once your cutoff passes it.
+
+An update that runs with `UV_EXCLUDE_NEWER` set removes no exception. The variable replaces your
+`exclude-newer` for that run only, and runs without it still need every exception your own cutoff
+doesn't cover.
+
+On npm, OSS IQ offers an exception only when your npm knows `min-release-age-exclude`, which it
+checks with `npm config get`. The flag replaces your own `min-release-age-exclude` list for that
+run, so OSS IQ passes your list along with the fix. Nothing goes into `.npmrc`.
+
+Later `npm install` and `npm ci` runs keep the locked fix. `npm update` fails with `ETARGET` until
+the fix is older than your cutoff, as it does for any locked release younger than the cutoff. The
+flag exempts only the named package. If the fix needs a dependency release younger than your
+cutoff, npm refuses that release, and OSS IQ rolls the step back.
+
 (target-selection-security)=
 ## `security`: the lowest release that clears the CVE
 
@@ -80,7 +150,7 @@ wherever it sits. The CVE outranks the cooldown, so this tier never holds a pack
 | An exploitable CVE | the lowest CVE-clear release is outside the range, in the installed major | that release | **Widened within the major**, written after the second prompt |
 | An exploitable CVE | the lowest CVE-clear release is in a newer major | that release | **Crossed the major**, written after the second prompt |
 | An exploitable CVE | every release is still affected | the newest release | Flagged in `strategy.escalation`. Written if it is in range, otherwise listed under *Requires constraint widening* |
-| An exploitable CVE | all published after uv's cutoff | none | **Held** |
+| An exploitable CVE | all published after uv's cutoff | none | **Held**. OSS IQ offers to exempt the lowest CVE-clear one; see [CVE fixes past the release cutoff](#cve-fixes-past-the-release-cutoff) |
 | An exploitable CVE | none | none | **No target** |
 
 The same decisions as a flowchart:

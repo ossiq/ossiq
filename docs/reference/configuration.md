@@ -16,6 +16,7 @@ the [reference](../reference.md).
 | A question about which GitHub token a scan uses | [Token precedence](#token-precedence) |
 | A scan that asks for a login, or should not | [When a scan logs in](#when-a-scan-logs-in) |
 | A firewall or proxy to configure | [Data sources](#data-sources) |
+| A mirror or private registry to scan against | [Private registries and mirrors](#private-registries-and-mirrors) |
 
 For each setting, the first source that sets it wins:
 
@@ -110,6 +111,15 @@ the variable.
 | `OSSIQ_STABILITY` | `--stability` / `--no-stability` | on | Measure upstream repository stability |
 | `OSSIQ_STABILITY_RESPONSIVENESS` | `--stability-responsiveness` / `--no-stability-responsiveness` | on with a token | The GraphQL engagement-flow channel |
 | `OSSIQ_PROBE_RUNTIME` | `--probe-runtime` / `--no-probe-runtime` | on | Detect the installed Python, Node.js and npm or pnpm versions |
+| `OSSIQ_NPM_REGISTRY_URL` | — | `https://registry.npmjs.org` | npm registry. See [Private registries and mirrors](#private-registries-and-mirrors) |
+| `OSSIQ_PYPI_JSON_URL` | — | `https://pypi.org/pypi` | PyPI JSON API |
+| `OSSIQ_PYPI_SIMPLE_URL` | — | `https://pypi.org/simple` | PyPI Simple API |
+| `OSSIQ_OSV_API_URL` | — | `https://api.osv.dev/v1` | OSV API |
+| `OSSIQ_EPSS_API_URL` | — | `https://api.first.org/data/v1/epss` | EPSS API |
+| `OSSIQ_GITHUB_API_URL` | — | `https://api.github.com` | GitHub API. The login still uses github.com |
+| `OSSIQ_CHANGELOGIQ_API_URL` | — | `https://api.changelogiq.dev` | changelog IQ API |
+| `OSSIQ_PYPISTATS_API_URL` | — | `https://pypistats.org/api` | pypistats API |
+| `OSSIQ_NPM_DOWNLOADS_API_URL` | — | `https://api.npmjs.org/downloads` | npm download counts API |
 | — | `--engine ENGINE=VERSION` | — | State the runtime the project runs on, for example `--engine node=20.11.0` (repeatable). Replaces the probe for that engine |
 | — | `--config PATH` | `~/.config/ossiq/config` | Read this config file in place of the default one |
 | — | `--no-cache` | off | Skip the HTTP cache for this run |
@@ -178,15 +188,55 @@ The pending entry holds GitHub's device code, which stays secret until the login
 
 ## Data sources
 
-A scan reads public data from these hosts. Allow them through a firewall or proxy:
+A scan reads public data from these hosts. Allow them through a firewall or proxy, or point OSS IQ
+at a mirror with the variable in the last column:
 
-| Source | Host | Used for |
-|---|---|---|
-| [npm registry](https://www.npmjs.com/) | `registry.npmjs.org`, `api.npmjs.org` | Package metadata, version history and download counts for JavaScript packages |
-| [PyPI](https://pypi.org/) | `pypi.org`, `pypistats.org` | Package metadata, version history, project status, per-file build attestations and download counts for Python packages |
-| [OSV](https://osv.dev/) | `api.osv.dev` | Known vulnerabilities (CVEs and security advisories) |
-| [EPSS](https://www.first.org/epss/) | `api.first.org` | The probability that a CVE is exploited in the next 30 days |
-| [GitHub](https://github.com/) | `api.github.com` | Repository activity, releases, maintenance signals and how each direct dependency's default branch is protected |
+| Source | Host | Used for | Variable |
+|---|---|---|---|
+| [npm registry](https://www.npmjs.com/) | `registry.npmjs.org`, `api.npmjs.org` | Package metadata, version history and download counts for JavaScript packages | `OSSIQ_NPM_REGISTRY_URL`, `OSSIQ_NPM_DOWNLOADS_API_URL` |
+| [PyPI](https://pypi.org/) | `pypi.org`, `pypistats.org` | Package metadata, version history, project status, per-file build attestations and download counts for Python packages | `OSSIQ_PYPI_JSON_URL`, `OSSIQ_PYPI_SIMPLE_URL`, `OSSIQ_PYPISTATS_API_URL` |
+| [OSV](https://osv.dev/) | `api.osv.dev` | Known vulnerabilities (CVEs and security advisories) | `OSSIQ_OSV_API_URL` |
+| [EPSS](https://www.first.org/epss/) | `api.first.org` | The probability that a CVE is exploited in the next 30 days | `OSSIQ_EPSS_API_URL` |
+| [GitHub](https://github.com/) | `api.github.com` | Repository activity, releases, maintenance signals and how each direct dependency's default branch is protected | `OSSIQ_GITHUB_API_URL` |
+| [changelog IQ](https://changelogiq.dev/) | `api.changelogiq.dev` | The changelog between two versions, shown by `ossiq upgrade` | `OSSIQ_CHANGELOGIQ_API_URL` |
 
 When a source is unreachable, the scan still finishes and reports what is missing. See
 [Partial data](../recommendations/partial-data.md).
+
+## Private registries and mirrors
+
+A scan follows the registry your package manager installs from, so a project that uses a mirror gets
+its data from that mirror. OSS IQ reads the registry from the project's own config:
+
+| Package manager | OSS IQ reads |
+|---|---|
+| npm, pnpm | `registry` from the `npm_config_registry` variable, then the project `.npmrc`, your user `.npmrc` and the global `npmrc`. See [Which registry OSS IQ asks](npm-and-pnpm.md#which-registry-oss-iq-asks) |
+| uv | `UV_DEFAULT_INDEX`, then `UV_INDEX_URL`, then the `[[tool.uv.index]]` entry with `default = true`, then `index-url`, in the project's, your user's and the system's uv settings |
+| pip | `index-url` from `pip config list`: `PIP_INDEX_URL`, then the `[install]` section of your config, then `[global]` |
+
+A URL you set yourself wins. Set an `OSSIQ_*` variable from the [Settings](#settings) table, in the
+environment or the config file, and it replaces what the project names for that source. The other
+sources keep following the project.
+
+PyPI has two endpoints, and an index names only one. OSS IQ takes the Simple API from the index URL.
+When that URL ends in `/simple`, it also derives the JSON API: `https://mirror.example/simple` gives
+`https://mirror.example/pypi`. For any other URL, such as `https://mirror.example/root/pypi/+simple/`,
+OSS IQ changes neither PyPI setting. Set `OSSIQ_PYPI_SIMPLE_URL` and `OSSIQ_PYPI_JSON_URL` yourself.
+
+OSS IQ asks a registry without logging in, so it doesn't follow a registry that needs a login. The
+scan keeps its own setting, which is the public registry unless you set one, when:
+
+- the registry URL holds credentials (`https://user:pass@host/`);
+- the npm config sets `_authToken`, `_auth` or `_password` for the registry's host;
+- the URL isn't `http` or `https`, for example an unexpanded `${VAR}`;
+- the URL is a PyPI index that doesn't end in `/simple`.
+
+`--debug` logs each registry OSS IQ skips and why.
+
+These aren't supported:
+
+- scoped registries (`@scope:registry` in an `.npmrc`): a scoped package is still looked up in the
+  default registry;
+- `--index-url` lines inside a `requirements.txt`;
+- an index that serves only the Simple API, because OSS IQ reads package metadata from the PyPI JSON
+  API.

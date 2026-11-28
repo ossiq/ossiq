@@ -27,6 +27,7 @@ Each command answers one question about a dependency, in your terminal or throug
   - `--strategy-override <package>=<tier>` moves one package differently.
   - `apply --yes` skips the prompt in CI.
   - Under pnpm, `apply` and `add` run pnpm with the cooldown period as its `minimumReleaseAge`, so new transitive dependencies are held to the cooldown. `--cooldown-period 0` turns that off.
+  - When the project's release cutoff (uv `exclude-newer`, pnpm `minimumReleaseAge`, npm `min-release-age` or `before`) refuses the only releases that fix a CVE, `status` and `upgrade plan` name the fix, and `ossiq upgrade start --override <package>==<fix>` exempts that release only. On npm this needs an npm that knows `min-release-age-exclude`. pip's `uploaded-prior-to` is read but has no per-package exception. See [CVE fixes past the release cutoff](https://ossiq.dev/recommendations/target-selection.html#cve-fixes-past-the-release-cutoff).
 - `ossiq install skills`: Can my coding agent do all of this? It installs a skill for Claude Code, OpenAI Codex and GitHub Copilot, and registers a local MCP server for Claude Code and Codex. The agent asks OSS IQ before it adds or updates a dependency. The MCP tools (`ossiq_evaluate_dependency`, `ossiq_evaluate_updates`, `ossiq_update_context`) are read-only: nothing changes until you run `ossiq apply` and confirm. See [Coding agents](https://ossiq.dev/getting-started.html#coding-agents).
 
 ## Install and log in
@@ -63,12 +64,12 @@ Source: the Round 3 agent benchmark of 28 September 2026, with 60 sessions acros
 - [Cooldown](https://ossiq.dev/explanation/cooldown.html): Why a release must age 7 days before OSS IQ recommends it, and what skips the wait
 - [Reference](https://ossiq.dev/reference.html): Map of the reference pages, grouped by what you have in front of you: a command, a report, a rule, or code
 - [Commands](https://ossiq.dev/reference/commands.html): Every command with its arguments, options and exit codes
-- [Configuration](https://ossiq.dev/reference/configuration.html): Global flags, `OSSIQ_*` environment variables, the config file, GitHub token precedence, and the hosts a scan calls
+- [Configuration](https://ossiq.dev/reference/configuration.html): Global flags, `OSSIQ_*` environment variables, the config file, GitHub token precedence, the hosts a scan calls, and private registries and mirrors
 - [Console and HTML reports](https://ossiq.dev/reference/reports.html): Every column, marker and sub-row of `ossiq status`, `ossiq info` and the HTML report
 - [JSON export and agent format](https://ossiq.dev/reference/export-and-agent-format.html): Every field of the `ossiq export` file, the `--format agent` decision, and the MCP tools
 - [Update rules](https://ossiq.dev/reference/update-rules.html): The five update strategy tiers, the version ladder, and the solver's cooldown, CVE, peer and override rules
 - [Constraints, overrides and aliases](https://ossiq.dev/reference/constraints.html): The five constraint types, pip and uv constraint settings, npm and pnpm `overrides` and package aliases
-- [npm and pnpm projects](https://ossiq.dev/reference/npm-and-pnpm.html): How OSS IQ tells an npm project from a pnpm one, which files it reads, and what `apply` and `add` write and run
+- [npm and pnpm projects](https://ossiq.dev/reference/npm-and-pnpm.html): How OSS IQ tells an npm project from a pnpm one, which files and registry it reads, and what `apply` and `add` write and run
 - [Python API](https://ossiq.dev/reference/python-api.html): `scan()`, `ScanResult`, `ScanRecord`, `Settings` and the other types you can import
 - [Stability guarantees](https://ossiq.dev/reference/stability.html): What stays the same across releases: the export schema, the CLI interface and repeatable scans
 - [Tutorials](https://ossiq.dev/tutorials/): Step-by-step guides for common use cases

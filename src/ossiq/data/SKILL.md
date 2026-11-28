@@ -148,7 +148,9 @@ The top-level `next_action` is the most urgent one across the `updates` list, or
 `no action needed` when no entry has an action due. Each entry's `next_action` is one of:
 
 - **Check for the Fix** — a known CVE that `to` does not clear (or there is no `to`); check for a
-  patched release.
+  patched release. When the top-level `held_cve_fixes` names the package, the fix exists but the
+  project's own release cutoff (uv `exclude-newer`, pnpm `minimumReleaseAge`, npm `min-release-age`) refuses it; read
+  `held_cve_fixes` before you act.
 - **Review provenance** — the installed version breaks the user's own supply-chain policy (for
   example it was published without the build attestation earlier versions had), or the policy ruled
   out every newer version. `policy_violations` lists the reasons. Don't bump past it; tell the
@@ -185,6 +187,15 @@ don't bisect the release history one version at a time.
 
 `policy_violations` appears only when the installed version breaks the user's supply-chain policy.
 An entry that carries it never reads `no action needed`.
+
+`held_cve_fixes` (top level) lists CVE fixes that only the project's release cutoff keeps out, for
+direct and transitive packages alike. Each item names the `package`, the `fix` release, the CVE IDs
+it `fixes`, the `exception_setting` it writes and the `command` that exempts only that release.
+
+**Ask the user before you run the command**: it lifts their own supply-chain control for that
+release. Tell them the fix, the CVEs and the setting it writes. If they agree, run the command's
+arguments with `{{ossiq}}` (the `command` starts with `ossiq`). Never edit `exclude-newer` or
+`minimumReleaseAge` yourself.
 
 `dependency_name` appears only when the manifest declares the package under a different key
 than its registry name — npm aliases (`"uuid-v7": "npm:uuid@^7.0.0"`) are the only case today.
@@ -395,4 +406,5 @@ it holds the session.
 
 To see the steps without starting a session, run `{{ossiq}} upgrade plan <project_path> --format agent`.
 It prints `outcome` `PLANNED` and `steps`, each package with `is_security` (a CVE fix) and
-`needs_ack` (it widens the declared range or carries a known break), and changes nothing.
+`needs_ack` (it widens the declared range or carries a known break), and changes nothing. Every
+`upgrade` response also carries `held_cve_fixes`; ask the user before you run its `command`.

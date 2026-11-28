@@ -211,5 +211,13 @@ persists depends on the package manager:
 | uv | Specifier rewritten to `==version` | Persistent `override-dependencies` entry under `[tool.uv]` |
 | pip | Constraints-file pin for the run | Constraints-file pin for the run (not persistent) |
 
+On uv, pnpm and npm, a forced version published after the release cutoff still installs. `apply`
+writes an exception for that release in `[tool.uv] exclude-newer-package` or
+`minimumReleaseAgeExclude`, or passes `--min-release-age-exclude` to that `npm install`. On uv,
+once your `exclude-newer` covers the release, the next update removes the exception; the pin stays
+until you remove it. An npm that doesn't know `min-release-age-exclude` refuses the version until
+it is older than the cutoff, and so does pip, which has no exception to `uploaded-prior-to`. See
+[CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff).
+
 Later scans report a forced package with `ConstraintType.OVERRIDE`, so it stays visible until
 you remove the override. See [Constraints, overrides and aliases](constraints.md).

@@ -104,7 +104,7 @@ Each package gets at most one label. The rules run in this order, and the first 
 
 | Label | Code | Shown when |
 |---|---|---|
-| **Check for the Fix** | `Check fix` | The package has a CVE with an EPSS of 10% or more. |
+| **Check for the Fix** | `Check fix` | The package has a CVE with an EPSS of 10% or more, or, on uv, pnpm and npm, a CVE whose only fixes the release cutoff refuses. See [CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff). |
 | **Review provenance** | `Provenance` | The installed version breaks the [supply-chain policy](../how-to/set-a-supply-chain-policy.md) in your config file, or the policy ruled out every newer version so none can be recommended. |
 | **Find alternative** | `Refactor out` | The registry deprecated, archived or quarantined the package, or the package is at its latest version and upstream is abandoned or deprecated. |
 | **Consider alternative** | `Alternative` | Upstream is winding down. |

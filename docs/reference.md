@@ -16,7 +16,7 @@ see [Explanation](explanation/index.md).
 | Page | Look here for |
 |---|---|
 | [Commands](reference/commands.md) | Every command, with its arguments, options and exit codes |
-| [Configuration](reference/configuration.md) | Global flags, `OSSIQ_*` environment variables, the config file, GitHub tokens, and the hosts a scan calls |
+| [Configuration](reference/configuration.md) | Global flags, `OSSIQ_*` environment variables, the config file, GitHub tokens, the hosts a scan calls, and private registries |
 
 ```{toctree}
 :hidden:
@@ -47,7 +47,7 @@ reference/export-and-agent-format
 |---|---|
 | [Update rules](reference/update-rules.md) | The five update strategy tiers, the version ladder, and the solver's cooldown, CVE, peer and override rules |
 | [Constraints, overrides and aliases](reference/constraints.md) | The five constraint types, pip and uv constraint settings, npm and pnpm `overrides` and package aliases |
-| [npm and pnpm projects](reference/npm-and-pnpm.md) | How OSS IQ tells npm from pnpm, the files it reads, and what `apply` and `add` write and run |
+| [npm and pnpm projects](reference/npm-and-pnpm.md) | How OSS IQ tells npm from pnpm, the files and registry it reads, and what `apply` and `add` write and run |
 
 ```{toctree}
 :hidden:

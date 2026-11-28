@@ -30,18 +30,19 @@ In both outputs, `null` means the value could not be measured. It never means "n
 
 | Profile | Written by | Carries | Schema |
 |---|---|---|---|
-| Standard | `ossiq export` | Every direct dependency, the transitive packages that need attention, and the fields needed to decide what to do | [v1.7 standard](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.7_standard.json) |
-| Full | `ossiq export --full` | Every transitive package, the dependency tree, provenance URLs and the raw upstream signals | [v1.7](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.7.json) |
+| Standard | `ossiq export` | Every direct dependency, the transitive packages that need attention, and the fields needed to decide what to do | [v1.8 standard](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.8_standard.json) |
+| Full | `ossiq export --full` | Every transitive package, the dependency tree, provenance URLs and the raw upstream signals | [v1.8](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.8.json) |
 
 `metadata.profile` names the profile. The schema files list every field; the tables on this page
 say what each one means. A field marked *(`--full`)* appears in the full profile only.
 
 ### Schema versions
 
-`--schema-version` pins the document to one version. The default is the latest, `1.7`.
+`--schema-version` pins the document to one version. The default is the latest, `1.8`.
 
 | Version | Adds |
 |---|---|
+| `1.8` | `cutoff_held_fix` on package entries. A package that carries it reads `Check for the Fix` |
 | `1.7` | `package_manager` and `package_manager_version` in `runtime_context`; `npm_cli_version` stays, deprecated, and still reports npm only. `policy_violations` on package entries (also `build_provenance` and `source_level` in the full export), and the `next_action` label `Review provenance` |
 | `1.6` | `registry_status`, `deprecation_message`, `constraint_ossiq_authored` and `unresolved_peers` on package entries; `strategy.widening_authorized`; `peer_repairs` at the root |
 | `1.5` | The baseline. Schemas: [standard](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.5_standard.json), [full](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.5.json) |
@@ -95,6 +96,7 @@ Every entry in `production_packages` and `development_packages` is a `PackageMet
 | `recommended_from_rung` | [Version ladder](#version-ladder) rung the recommendation came from: `solver`, `in_range`, `in_major` or `latest` |
 | `requires_constraint_widening` | `true` when the rung is `in_major` or `latest`, so the target lies outside the declared range. `ossiq apply` writes it only when the tier is `latest` or `cutting-edge`, or `strategy.widening_authorized` is `true` |
 | `next_action` | The label the *What's Next* column and the HTML report show. `null` when nothing is due. See [What's Next labels](reports.md#whats-next-labels) |
+| `cutoff_held_fix` | The lowest release that clears the package's CVEs, when the release cutoff is all that refuses it: `version`, `published_at`, `refused_by` (`uv exclude-newer`, `pnpm minimumReleaseAge`, `npm min-release-age` or `npm before`), `cutoff`, `exception_setting` (where the exception goes), `fixes` (one CVE ID per advisory) and `command` (the `ossiq upgrade start` line that exempts only that release, with the project path and any tier other than `standard`). `null` otherwise. See [CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff). Schema `1.8` |
 | `strategy` | The [update strategy](#update-strategy) verdict: `motives`, `withheld_reason`, `requires_widening`, `escalation`, `widening_authorized`. `null` when the selector did not run for the package |
 | `latest_in_range` | Newest version the declared range admits. Equal to `installed_version` when the range admits nothing newer |
 | `latest_in_major` | Newest version on the installed major line, under the same rule |
@@ -256,6 +258,12 @@ satisfies the range is installed out of reach. Each repair has the `package` and
 `suggested_constraint` that `apply` adds to the manifest, `is_dev_dependency`, the `requirers`,
 and the `family_moves`. `unresolved_peers` and `peer_repairs` are omitted when empty. Run
 `ossiq plan` to review a repair and `ossiq apply` to make it.
+
+`held_cve_fixes` lists the CVE fixes the release cutoff refuses, for direct and transitive packages,
+and is omitted when there are none. Each fix has `package`, `installed`, `fix`, `fixes`,
+`refused_by`, `cutoff`, `exception_setting` and the `command` that exempts only that release.
+Running the command lifts the user's own cutoff for that release, so an agent asks the user first.
+Every `ossiq upgrade --format agent` response carries the same list, empty when nothing is held.
 
 ### Runtime
 

@@ -159,6 +159,15 @@ also construct `Settings(...)` directly, which reads only the environment.
 | `verbose` | `False` | Emit detailed progress output |
 | `debug` | `False` | Enable debug logging |
 | `traceback` | `False` | Show full traceback on error instead of logging to file |
+| `npm_registry_url` | `https://registry.npmjs.org` | npm registry base URL |
+| `pypi_json_url` | `https://pypi.org/pypi` | PyPI JSON API base URL |
+| `pypi_simple_url` | `https://pypi.org/simple` | PyPI Simple API base URL |
+| `osv_api_url` | `https://api.osv.dev/v1` | OSV API base URL |
+| `epss_api_url` | `https://api.first.org/data/v1/epss` | EPSS API URL |
+| `github_api_url` | `https://api.github.com` | GitHub API base URL. The login still uses github.com |
+| `changelogiq_api_url` | `https://api.changelogiq.dev` | changelog IQ API base URL |
+| `pypistats_api_url` | `https://pypistats.org/api` | pypistats API base URL |
+| `npm_downloads_api_url` | `https://api.npmjs.org/downloads` | npm download counts API base URL |
 | `skip_pypi_enrichment` | `False` | Disable PyPI metadata fetching for transitive constraint enrichment |
 | `cutoff_date` | `None` | Treat versions published after this date as invisible |
 | `cooldown_period` | `7` | Days a new version must age before the solver recommends it |

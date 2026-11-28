@@ -117,6 +117,11 @@ If the agent needs a GitHub login, it shows you the code and retries after you a
 Data comes from [OSV](https://osv.dev/), the [npm registry](https://www.npmjs.com/),
 [PyPI](https://pypi.org/) and [GitHub](https://github.com/).
 
+OSS IQ scans a project against the mirror or private registry it installs from. It reads the
+registry where your package manager does: `.npmrc` for npm and pnpm, the default index for uv, and
+pip's `index-url`. It skips a registry that needs a login and asks the public one.
+See [Private registries and mirrors](https://ossiq.dev/reference/configuration.html#private-registries-and-mirrors).
+
 ## Documentation
 
 - [Getting started](https://ossiq.dev/getting-started.html)
