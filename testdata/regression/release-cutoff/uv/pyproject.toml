@@ -1,0 +1,8 @@
+[project]
+name = "release-cutoff-uv"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["certifi>=1.0.0"]
+
+[tool.uv]
+exclude-newer = "7 days"
