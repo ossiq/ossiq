@@ -10,6 +10,7 @@ Tests focus on:
 5. Error handling
 """
 
+import dataclasses
 import os
 import subprocess
 import tempfile
@@ -23,15 +24,22 @@ from packaging.requirements import Requirement
 
 from ossiq.adapters.package_managers.api_uv import (
     UV_CONFIG_FILE_ENV,
+    UV_DEFAULT_INDEX_ENV,
     UV_EXCLUDE_NEWER_ENV,
+    UV_EXCLUDE_NEWER_EXCEPTION_SETTING,
+    UV_INDEX_URL_ENV,
     UV_NO_CONFIG_ENV,
     PackageManagerPythonUv,
+    exemption_instant,
     find_pyproject_direct_specifiers,
     locked_uv_settings,
     merge_uv_settings,
+    project_owns_uv_settings,
     project_uv_settings,
     release_cutoff_from_uv_settings,
+    update_exclude_newer_package,
     upsert_uv_override_dependencies,
+    uv_default_index,
     uv_settings_layers,
 )
 from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
@@ -1731,6 +1739,43 @@ class TestUvSettingsLayers:
         assert uv_settings_layers(project, self.environ(tmp_path, **{UV_NO_CONFIG_ENV: "1"})) == []
 
 
+class TestUvDefaultIndex:
+    entry = {
+        "index": [
+            {"name": "extra", "url": "http://extra.test/simple"},
+            {"url": "http://mirror.test/simple", "default": True},
+        ]
+    }
+
+    def test_the_default_entry_of_the_settings_wins_over_the_others(self):
+        assert uv_default_index([self.entry], {}) == "http://mirror.test/simple"
+
+    def test_the_environment_beats_the_settings_and_default_index_beats_index_url(self):
+        environ = {UV_DEFAULT_INDEX_ENV: "http://env.test/simple", UV_INDEX_URL_ENV: "http://old.test/simple"}
+
+        assert uv_default_index([self.entry], environ) == "http://env.test/simple"
+        assert uv_default_index([self.entry], {UV_INDEX_URL_ENV: "http://old.test/simple"}) == "http://old.test/simple"
+
+    def test_a_default_entry_beats_the_legacy_index_url_of_the_same_layer(self):
+        layer = {**self.entry, "index-url": "http://legacy.test/simple"}
+
+        assert uv_default_index([layer], {}) == "http://mirror.test/simple"
+        assert uv_default_index([{"index-url": "http://legacy.test/simple"}], {}) == "http://legacy.test/simple"
+
+    def test_the_higher_layer_wins(self):
+        assert uv_default_index([{"index-url": "http://high.test/simple"}, self.entry], {}) == "http://high.test/simple"
+
+    def test_nothing_named_is_none(self):
+        assert uv_default_index([{"index": [{"url": "http://extra.test/simple"}]}, {}], {}) is None
+
+    def test_reads_the_project_pyproject(self, tmp_path: Path):
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname = "p"\n\n[[tool.uv.index]]\nurl = "http://pypi:8080/simple"\ndefault = true\n'
+        )
+
+        assert PackageManagerPythonUv.registry_url(str(tmp_path)) == "http://pypi:8080/simple"
+
+
 class TestPackageManagerReleaseCutoff:
     """Reading the cutoff from a real project tree."""
 
@@ -1746,10 +1791,21 @@ class TestPackageManagerReleaseCutoff:
         cutoff = PackageManagerPythonUv(uv_project_with_lockfile, settings).release_cutoff()
         assert cutoff is not None
         assert cutoff.default == SEPT_18
+        # The project's own `[tool.uv]` is what uv reads, so an exception written there takes effect.
+        assert cutoff.exception_setting == UV_EXCLUDE_NEWER_EXCEPTION_SETTING
 
     def test_uv_toml_replaces_tool_uv(self, uv_project_with_lockfile, settings):
         self.append_pyproject(uv_project_with_lockfile, '\n[tool.uv]\nexclude-newer = "2026-09-01T00:00:00Z"\n')
         (Path(uv_project_with_lockfile) / "uv.toml").write_text('exclude-newer = "2026-09-18T00:00:00Z"\n')
+        cutoff = PackageManagerPythonUv(uv_project_with_lockfile, settings).release_cutoff()
+        assert cutoff is not None
+        assert cutoff.default == SEPT_18
+        # An exception written to `[tool.uv]` would be ignored, so none is offered.
+        assert cutoff.exception_setting is None
+
+    def test_an_unreadable_lockfile_leaves_the_settings_to_decide(self, uv_project_with_lockfile, settings):
+        self.append_pyproject(uv_project_with_lockfile, '\n[tool.uv]\nexclude-newer = "2026-09-18T00:00:00Z"\n')
+        (Path(uv_project_with_lockfile) / "uv.lock").write_text("not [valid toml")
         cutoff = PackageManagerPythonUv(uv_project_with_lockfile, settings).release_cutoff()
         assert cutoff is not None
         assert cutoff.default == SEPT_18
@@ -1775,3 +1831,326 @@ class TestPackageManagerReleaseCutoff:
         (Path(uv_project_with_lockfile) / "uv.toml").write_text("exclude-newer = \n")
         with pytest.raises(PackageManagerLockfileParsingError):
             PackageManagerPythonUv(uv_project_with_lockfile, settings).release_cutoff()
+
+
+class TestExemptionInstant:
+    def test_is_the_next_utc_midnight_so_wheels_uploaded_later_that_day_are_admitted(self):
+        assert exemption_instant(datetime(2026, 10, 18, 16, 21, 6, 276884, tzinfo=UTC)) == "2026-10-19T00:00:00Z"
+
+    def test_converts_to_utc_first(self):
+        tz = datetime(2026, 10, 18, 23, 30, tzinfo=UTC).astimezone(datetime.now().astimezone().tzinfo)
+        assert exemption_instant(tz) == "2026-10-19T00:00:00Z"
+
+
+class TestUpdateExcludeNewerPackage:
+    """Exempt one release from the uv cutoff; never loosen or lose anything the user wrote."""
+
+    NOW = datetime(2026, 11, 25, tzinfo=UTC)
+    GLOBAL = datetime(2026, 9, 18, tzinfo=UTC)
+    FIX = {"certifi": datetime(2026, 10, 18, 16, 21, tzinfo=UTC)}
+
+    def update(self, content: str, exemptions=None, global_cutoff=GLOBAL) -> str:
+        fixes = self.FIX if exemptions is None else exemptions
+        return update_exclude_newer_package(content, fixes, global_cutoff=global_cutoff, now=self.NOW)
+
+    def tables(self, text: str) -> tuple[dict, dict]:
+        tool = tomllib.loads(text)["tool"]
+        return tool["uv"].get("exclude-newer-package", {}), tool.get("ossiq", {}).get("metadata", {}).get(
+            "exclude-newer-package", {}
+        )
+
+    def test_adds_the_exemption_and_records_that_ossiq_wrote_it(self):
+        content = '[project]\nname = "demo"\n\n[tool.uv]\nexclude-newer = "2026-09-18T00:00:00Z"\n'
+
+        uv, recorded = self.tables(self.update(content))
+
+        assert uv == recorded == {"certifi": "2026-10-19T00:00:00Z"}
+
+    def test_creates_the_tool_uv_table_when_missing(self):
+        uv, _ = self.tables(self.update('[project]\nname = "demo"\n'))
+        assert uv == {"certifi": "2026-10-19T00:00:00Z"}
+
+    def test_extends_an_inline_table_and_keeps_the_other_entries_and_the_rest_of_the_file(self):
+        content = (
+            '[tool.uv]\n# deliberate\nexclude-newer = "2026-09-18T00:00:00Z"\n'
+            'exclude-newer-package = { ty = "2026-11-05T00:00:00Z", python-sat = false }\n'
+        )
+        text = self.update(content)
+
+        assert "# deliberate" in text
+        uv, recorded = self.tables(text)
+        assert uv == {"ty": "2026-11-05T00:00:00Z", "python-sat": False, "certifi": "2026-10-19T00:00:00Z"}
+        assert recorded == {"certifi": "2026-10-19T00:00:00Z"}  # the user's own entries are not OSS IQ's
+
+    def test_a_dotted_name_stays_one_quoted_key(self):
+        content = '[tool.uv]\nexclude-newer-package = { "ruamel.yaml" = false }\n'
+
+        text = self.update(content, {"zope.interface": datetime(2026, 10, 18, tzinfo=UTC)})
+
+        uv, recorded = self.tables(text)
+        assert uv == {"ruamel.yaml": False, "zope.interface": "2026-10-19T00:00:00Z"}
+        assert recorded == {"zope.interface": "2026-10-19T00:00:00Z"}
+
+    def test_moves_an_earlier_entry_forward_under_its_own_spelling(self):
+        content = '[tool.uv]\nexclude-newer-package = { Certifi = "2026-01-01T00:00:00Z" }\n'
+        assert self.tables(self.update(content))[0] == {"Certifi": "2026-10-19T00:00:00Z"}
+
+    def test_leaves_an_entry_that_already_admits_the_release(self):
+        for content in (
+            "[tool.uv]\nexclude-newer-package = { certifi = false }\n",
+            '[tool.uv]\nexclude-newer-package = { certifi = "2026-11-01T00:00:00Z" }\n',
+        ):
+            assert self.update(content) == content
+
+    def test_edits_the_sub_table_form_without_touching_the_same_name_in_a_later_table(self):
+        content = '[tool.uv.exclude-newer-package]\nty = "2026-11-05T00:00:00Z"\n\n[tool.other]\ncertifi = 1\n'
+        data = tomllib.loads(self.update(content, {**self.FIX, "idna": datetime(2026, 10, 1, tzinfo=UTC)}))
+
+        assert data["tool"]["uv"]["exclude-newer-package"] == {
+            "idna": "2026-10-02T00:00:00Z",
+            "certifi": "2026-10-19T00:00:00Z",
+            "ty": "2026-11-05T00:00:00Z",
+        }
+        assert data["tool"]["other"] == {"certifi": 1}
+
+    def written_once(self) -> str:
+        content = (
+            '[project]\nname = "demo"\n\n[tool.uv]\nexclude-newer = "2026-09-18T00:00:00Z"\n'
+            'exclude-newer-package = { ty = "2026-11-05T00:00:00Z" }\n\n[tool.ruff]\nline-length = 120\n'
+        )
+        return self.update(content)
+
+    def test_the_global_cutoff_catching_up_removes_the_exemption_and_its_record(self):
+        before = (
+            '[project]\nname = "demo"\n\n[tool.uv]\nexclude-newer = "2026-09-18T00:00:00Z"\n'
+            'exclude-newer-package = { ty = "2026-11-05T00:00:00Z" }\n\n[tool.ruff]\nline-length = 120\n'
+        )
+        bumped = self.written_once().replace('exclude-newer = "2026-09-18', 'exclude-newer = "2026-11-18')
+
+        text = self.update(bumped, {}, global_cutoff=datetime(2026, 11, 18, tzinfo=UTC))
+
+        # Back to the user's file, byte for byte, but for the cutoff they moved themselves.
+        assert text == before.replace('exclude-newer = "2026-09-18', 'exclude-newer = "2026-11-18')
+
+    def test_a_cutoff_not_yet_past_the_exemption_keeps_it(self):
+        written = self.written_once()
+        assert self.update(written, {}, global_cutoff=datetime(2026, 10, 1, tzinfo=UTC)) == written
+
+    def test_no_prune_keeps_what_the_global_cutoff_covers(self):
+        written = self.written_once()
+        later = datetime(2026, 12, 1, tzinfo=UTC)
+
+        kept = update_exclude_newer_package(written, {}, global_cutoff=later, now=self.NOW, prune=False)
+
+        assert kept == written
+
+    def test_the_users_own_covered_entries_are_never_removed(self):
+        text = self.update(self.written_once(), {}, global_cutoff=datetime(2026, 12, 1, tzinfo=UTC))
+
+        uv, recorded = self.tables(text)
+        assert uv == {"ty": "2026-11-05T00:00:00Z"} and recorded == {}
+
+    def test_an_entry_the_user_edited_is_theirs_so_only_the_record_goes(self):
+        edited = self.written_once().replace('certifi = "2026-10-19T00:00:00Z"', "certifi = false", 1)
+
+        uv, recorded = self.tables(self.update(edited, {}, global_cutoff=datetime(2026, 12, 1, tzinfo=UTC)))
+
+        assert uv["certifi"] is False and recorded == {}
+
+    def test_an_entry_the_user_deleted_takes_its_record_with_it(self):
+        deleted = self.written_once().replace(', certifi = "2026-10-19T00:00:00Z"', "", 1)
+
+        uv, recorded = self.tables(self.update(deleted, {}))
+
+        assert "certifi" not in uv and recorded == {}
+
+    def test_without_a_global_cutoff_every_exemption_is_redundant(self):
+        uv, recorded = self.tables(self.update(self.written_once(), {}, global_cutoff=None))
+        assert uv == {"ty": "2026-11-05T00:00:00Z"} and recorded == {}
+
+    def test_a_metadata_block_with_other_records_keeps_its_header(self):
+        content = self.written_once().replace(
+            "[tool.ossiq.metadata]\n", '[tool.ossiq.metadata]\noverrides = ["urllib3==2.0.7"]\n'
+        )
+
+        text = self.update(content, {}, global_cutoff=datetime(2026, 12, 1, tzinfo=UTC))
+
+        assert tomllib.loads(text)["tool"]["ossiq"]["metadata"] == {"overrides": ["urllib3==2.0.7"]}
+
+    def test_a_comment_after_the_table_header_still_finds_the_table(self):
+        text = self.update('[tool.uv]  # uv settings\nexclude-newer = "2026-09-18T00:00:00Z"\n')
+
+        assert text.startswith("[tool.uv]  # uv settings\n")
+        assert self.tables(text)[0] == {"certifi": "2026-10-19T00:00:00Z"}
+
+    def test_edits_a_dotted_key_in_place(self):
+        text = self.update('[tool]\nuv.exclude-newer-package = { ty = "2026-11-05T00:00:00Z" }\n')
+
+        assert self.tables(text)[0] == {"ty": "2026-11-05T00:00:00Z", "certifi": "2026-10-19T00:00:00Z"}
+
+
+class TestExecuteUpdateExemptsForcedReleases:
+    """A forced release past the uv cutoff installs: `[tool.uv] exclude-newer-package` admits exactly it."""
+
+    CONTENT = '[project]\nname = "demo"\nversion = "0.1.0"\n\n[tool.uv]\nexclude-newer = "2026-09-18T00:00:00Z"\n'
+
+    def plan(self, tmp_path, published_past_cutoff) -> UpdatePlan:
+        entry = UpdateEntry(
+            package_name="certifi",
+            current_version="2026.7.22",
+            recommended_version="2026.10.18",
+            is_direct=False,
+            reason=None,
+            constraint_type=ConstraintType.OVERRIDE,
+            is_forced=True,
+            published_past_cutoff=published_past_cutoff,
+        )
+        return UpdatePlan(
+            project_name="demo",
+            project_path=str(tmp_path),
+            registry_type="PYPI",
+            package_manager_name="uv",
+            direct_entries=[],
+            transitive_entries=[entry],
+        )
+
+    def test_writes_the_exemption_and_locks_the_release(self, tmp_path, settings):
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(self.CONTENT)
+        pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            pm.execute_update(self.plan(tmp_path, datetime(2026, 10, 18, 16, 21, tzinfo=UTC)))
+
+        uv = tomllib.loads(pyproject.read_text())["tool"]["uv"]
+        assert uv["exclude-newer-package"] == {"certifi": "2026-10-19T00:00:00Z"}
+        assert uv["exclude-newer"] == "2026-09-18T00:00:00Z"  # the user's own cutoff is untouched
+        assert "certifi==2026.10.18" in mock_run.call_args_list[0].args[0]
+
+    def test_a_release_inside_the_cutoff_writes_no_exemption(self, tmp_path, settings):
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(self.CONTENT)
+        pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            pm.execute_update(self.plan(tmp_path, None))
+
+        assert "exclude-newer-package" not in tomllib.loads(pyproject.read_text())["tool"]["uv"]
+
+    def test_a_failed_lock_takes_the_exemption_back(self, tmp_path, settings):
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(self.CONTENT)
+        pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
+
+        with patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, ["uv", "lock"])):
+            with pytest.raises(PackageManagerExecutionError):
+                pm.execute_update(self.plan(tmp_path, datetime(2026, 10, 18, 16, 21, tzinfo=UTC)))
+
+        assert pyproject.read_text() == self.CONTENT
+
+    def test_a_later_update_drops_the_exemption_once_the_global_cutoff_covers_it(self, tmp_path, settings):
+        """The whole life of an exemption: written with the fix, gone once the user's own cutoff catches up."""
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(self.CONTENT)
+        pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            pm.execute_update(self.plan(tmp_path, datetime(2026, 10, 18, 16, 21, tzinfo=UTC)))
+        assert "exclude-newer-package" in tomllib.loads(pyproject.read_text())["tool"]["ossiq"]["metadata"]
+
+        # The user moves their own cutoff past the fix; the next update OSS IQ installs tidies up.
+        pyproject.write_text(pyproject.read_text().replace("2026-09-18T00:00:00Z", "2026-11-18T00:00:00Z"))
+        later = dataclasses.replace(
+            self.plan(tmp_path, None),
+            transitive_entries=[],
+            direct_entries=[
+                UpdateEntry(
+                    package_name="idna",
+                    current_version="3.7",
+                    recommended_version="3.10",
+                    is_direct=True,
+                    reason=None,
+                    constraint_type=ConstraintType.DECLARED,
+                )
+            ],
+        )
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            pm.execute_update(later)
+
+        tool = tomllib.loads(pyproject.read_text())["tool"]
+        assert "exclude-newer-package" not in tool["uv"] and "exclude-newer-package" not in tool["ossiq"]["metadata"]
+        # The pin stays, as every `--override` pin does: without it a requirer's range could take the fix back.
+        assert tool["uv"]["override-dependencies"] == tool["ossiq"]["metadata"]["overrides"] == ["certifi==2026.10.18"]
+
+    def test_a_run_under_uv_exclude_newer_removes_no_exemption(self, tmp_path, settings, monkeypatch):
+        """UV_EXCLUDE_NEWER covers the fix in this run only; a run without it still needs the exemption."""
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(self.CONTENT)
+        pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            pm.execute_update(self.plan(tmp_path, datetime(2026, 10, 18, 16, 21, tzinfo=UTC)))
+        written = pyproject.read_text()
+
+        monkeypatch.setenv(UV_EXCLUDE_NEWER_ENV, "2026-12-01T00:00:00Z")
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            pm.execute_update(dataclasses.replace(self.plan(tmp_path, None), transitive_entries=[]))
+
+        assert pyproject.read_text() == written
+
+    def test_a_project_whose_uv_settings_live_elsewhere_gets_no_exemption(self, tmp_path, settings):
+        """uv reads `uv.toml` here, not `[tool.uv]`: an exemption written there would change nothing."""
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text('[project]\nname = "demo"\nversion = "0.1.0"\n')
+        (tmp_path / "uv.toml").write_text('exclude-newer = "2026-09-18T00:00:00Z"\n')
+        pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            pm.execute_update(self.plan(tmp_path, datetime(2026, 10, 18, 16, 21, tzinfo=UTC)))
+
+        assert "exclude-newer-package" not in pyproject.read_text()
+
+
+class TestProjectOwnsUvSettings:
+    """An exemption goes into this project's `[tool.uv]` only when that is what uv reads."""
+
+    def project(self, root: Path, pyproject: str = '[project]\nname = "demo"\n') -> Path:
+        project = root / "demo"
+        project.mkdir()
+        (project / "pyproject.toml").write_text(pyproject)
+        return project
+
+    def test_its_own_tool_uv_table(self, tmp_path):
+        project = self.project(tmp_path, '[project]\nname = "demo"\n\n[tool.uv]\nexclude-newer = "7 days"\n')
+        assert project_owns_uv_settings(project, {}) is True
+
+    def test_no_project_level_settings_anywhere(self, tmp_path):
+        assert project_owns_uv_settings(self.project(tmp_path), {}) is True
+
+    def test_a_uv_toml_beside_it_wins(self, tmp_path):
+        project = self.project(tmp_path, '[project]\nname = "demo"\n\n[tool.uv]\n')
+        (project / "uv.toml").write_text('exclude-newer = "7 days"\n')
+        assert project_owns_uv_settings(project, {}) is False
+
+    def test_settings_in_a_parent_directory_would_be_hidden_by_a_new_table(self, tmp_path):
+        (tmp_path / "uv.toml").write_text('exclude-newer = "7 days"\n')
+        assert project_owns_uv_settings(self.project(tmp_path), {}) is False
+
+    def test_a_config_file_or_no_config_takes_project_settings_away(self, tmp_path):
+        project = self.project(tmp_path, '[project]\nname = "demo"\n\n[tool.uv]\n')
+        assert project_owns_uv_settings(project, {UV_CONFIG_FILE_ENV: str(tmp_path / "ci.toml")}) is False
+        assert project_owns_uv_settings(project, {UV_NO_CONFIG_ENV: "1"}) is False
+
+    def test_the_cutoff_then_names_no_exception_setting(self, tmp_path, settings):
+        project = self.project(tmp_path)
+        (tmp_path / "uv.toml").write_text('exclude-newer = "2026-09-18T00:00:00Z"\n')
+
+        cutoff = PackageManagerPythonUv(str(project), settings).release_cutoff()
+
+        assert cutoff is not None and cutoff.default == SEPT_18
+        assert cutoff.exception_setting is None

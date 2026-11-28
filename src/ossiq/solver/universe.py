@@ -184,6 +184,7 @@ def filter_eligible_versions(
     allow_deprecated: bool = True,
     blocked: Collection[str] = (),
     within: Sequence[str] = (),
+    exempt: Collection[str] = (),
 ) -> list[PackageVersion]:
     """Return candidates newest-first: the newest CANDIDATE_CAP, plus the newest CANDIDATE_CAP inside `within`.
 
@@ -194,7 +195,8 @@ def filter_eligible_versions(
 
     Drops yanked, unpublished, pre-release (when disallowed), deprecated (when disallowed),
     downgrades, versions published after `now`, versions published after `release_cutoff` —
-    the package manager's own limit for this package — and `blocked` versions, which a supply-chain
+    the package manager's own limit for this package, which lets the `exempt` versions through —
+    and `blocked` versions, which a supply-chain
     policy rules out. The installed version survives those last two filters: the package manager
     keeps a locked version past its cutoff and a policy cannot un-install it, they only refuse to
     move to one.
@@ -214,6 +216,7 @@ def filter_eligible_versions(
         and is_published_before(pv.published_date_iso, now)
         and (
             is_published_before(pv.published_date_iso, release_cutoff)
+            or pv.version in exempt
             or (bool(installed_version) and registry.compare_versions(pv.version, installed_version) == 0)
         )
         and (
@@ -339,6 +342,7 @@ class SolvablePool:
                     allow_deprecated=allow_deprecated,
                     blocked=(version_blocks or {}).get(name, {}),
                     within=constraints[name].hard_specs,
+                    exempt=release_cutoff.exempt_for(name) if release_cutoff else (),
                 ),
                 (cves_by_package or {}).get(name, ()),
                 _now,

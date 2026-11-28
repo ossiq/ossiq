@@ -26,13 +26,14 @@ from ossiq.adapters.package_managers.api_pnpm import (
     fetch_declared_ranges,
     fetch_publish_dates,
 )
-from ossiq.clients.client_npm import NpmBatchStrategy
+from ossiq.adapters.package_managers.pnpm.settings import MINIMUM_RELEASE_AGE_EXCEPTION_SETTING
 from ossiq.domain.exceptions import (
     PackageManagerExecutionError,
     PackageManagerLockfileParsingError,
     PackageManagerUpdateIncomplete,
 )
 from ossiq.domain.packages_manager import PNPM
+from ossiq.settings import Settings
 from tests.adapters.package_managers.npm.helpers import (
     make_npm_update_entry,
     make_npm_update_plan,
@@ -210,14 +211,12 @@ class TestProjectInfoWithLockfile:
 
 
 @pytest.fixture
-def registry_url(httpserver, monkeypatch) -> str:
-    url = httpserver.url_for("/").rstrip("/")
-    monkeypatch.setattr(NpmBatchStrategy, "BASE_URL", url)
-    return url
+def registry_settings(httpserver) -> Settings:
+    return Settings(npm_registry_url=httpserver.url_for("/").rstrip("/"))
 
 
 class TestFetchDeclaredRanges:
-    def test_reads_dependencies_and_optional_dependencies(self, registry_url, httpserver, settings):
+    def test_reads_dependencies_and_optional_dependencies(self, httpserver, registry_settings):
         httpserver.expect_request("/a").respond_with_json(
             {
                 "name": "a",
@@ -229,22 +228,22 @@ class TestFetchDeclaredRanges:
             }
         )
 
-        ranges = fetch_declared_ranges([("a", "1.0.0"), ("a", "2.0.0")], settings)
+        ranges = fetch_declared_ranges([("a", "1.0.0"), ("a", "2.0.0")], registry_settings)
 
         assert ranges == {("a", "1.0.0"): {"b": "^2", "c": "~1.0.0"}, ("a", "2.0.0"): {"b": "^3"}}
 
-    def test_registry_that_cannot_answer_yields_nothing(self, registry_url, httpserver, settings):
+    def test_registry_that_cannot_answer_yields_nothing(self, httpserver, registry_settings):
         httpserver.expect_request("/a").respond_with_data("missing", status=404)
 
-        assert fetch_declared_ranges([("a", "1.0.0")], settings) == {}
+        assert fetch_declared_ranges([("a", "1.0.0")], registry_settings) == {}
 
-    def test_nothing_to_look_up_makes_no_request(self, registry_url, httpserver, settings):
-        assert fetch_declared_ranges([], settings) == {}
+    def test_nothing_to_look_up_makes_no_request(self, httpserver, registry_settings):
+        assert fetch_declared_ranges([], registry_settings) == {}
         assert httpserver.log == []
 
 
 class TestFetchPublishDates:
-    def test_reads_the_publish_time_of_each_release(self, registry_url, httpserver, settings):
+    def test_reads_the_publish_time_of_each_release(self, httpserver, registry_settings):
         httpserver.expect_request("/a").respond_with_json(
             {
                 "name": "a",
@@ -254,31 +253,29 @@ class TestFetchPublishDates:
             }
         )
 
-        dates = fetch_publish_dates([("a", "1.0.0"), ("a", "2.0.0")], settings)
+        dates = fetch_publish_dates([("a", "1.0.0"), ("a", "2.0.0")], registry_settings)
 
         # 2.0.0 has no time, so it is left out rather than guessed.
         assert dates == {("a", "1.0.0"): datetime(2026, 1, 1, tzinfo=UTC)}
 
-    def test_a_package_the_registry_cannot_load_goes_undated_and_the_rest_are_kept(
-        self, registry_url, httpserver, settings
-    ):
+    def test_a_package_the_registry_cannot_load_goes_undated_and_the_rest_are_kept(self, httpserver, registry_settings):
         # A private or unpublished package must not cost the other packages their dates.
         httpserver.expect_request("/private").respond_with_data("missing", status=404)
         httpserver.expect_request("/a").respond_with_json(
             {"name": "a", "versions": {"1.0.0": {}}, "time": {"1.0.0": "2026-01-01T00:00:00.000Z"}}
         )
 
-        dates = fetch_publish_dates([("a", "1.0.0"), ("private", "1.0.0")], settings)
+        dates = fetch_publish_dates([("a", "1.0.0"), ("private", "1.0.0")], registry_settings)
 
         assert dates == {("a", "1.0.0"): datetime(2026, 1, 1, tzinfo=UTC)}
 
-    def test_a_registry_that_cannot_answer_dates_nothing(self, registry_url, httpserver, settings):
+    def test_a_registry_that_cannot_answer_dates_nothing(self, httpserver, registry_settings):
         httpserver.expect_request("/a").respond_with_data("missing", status=404)
 
-        assert fetch_publish_dates([("a", "1.0.0")], settings) == {}
+        assert fetch_publish_dates([("a", "1.0.0")], registry_settings) == {}
 
-    def test_nothing_to_look_up_makes_no_request(self, registry_url, httpserver, settings):
-        assert fetch_publish_dates([], settings) == {}
+    def test_nothing_to_look_up_makes_no_request(self, httpserver, registry_settings):
+        assert fetch_publish_dates([], registry_settings) == {}
         assert httpserver.log == []
 
 
@@ -322,7 +319,12 @@ class TestReleaseCutoff:
         assert before <= cutoff.default <= after
         assert cutoff.cutoff_for("lodash") is None  # excluded by name
         assert cutoff.cutoff_for("loose-envify") is None  # excluded by glob
-        assert cutoff.cutoff_for("debug") == cutoff.default  # `debug@4.4.3` is a version entry: ignored
+        # `debug@4.4.3` names a release, not the package: the cutoff still holds every other debug release.
+        assert cutoff.cutoff_for("debug") == cutoff.default
+        assert cutoff.exempt_for("debug") == frozenset({"4.4.3"})
+        assert cutoff.admits("debug", datetime.now(UTC), "4.4.3")
+        assert not cutoff.admits("debug", datetime.now(UTC), "4.4.4")
+        assert cutoff.exception_setting == MINIMUM_RELEASE_AGE_EXCEPTION_SETTING
 
     def test_project_without_settings_has_no_cutoff(self, settings):
         assert PackageManagerJsPnpm(str(TESTDATA / "pnpm" / "project1"), settings).release_cutoff() is None

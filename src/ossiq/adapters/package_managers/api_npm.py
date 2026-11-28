@@ -5,10 +5,12 @@ Support of NPM package manager
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import os
 import subprocess
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -17,6 +19,14 @@ from ossiq.adapters.package_managers.npm import manifest
 from ossiq.adapters.package_managers.npm.constants import MANIFEST_FILE
 from ossiq.adapters.package_managers.npm.engines import declared_engine_floors
 from ossiq.adapters.package_managers.npm.lockfile import NPMTreeBuilderV3
+from ossiq.adapters.package_managers.npm.settings import (
+    MIN_RELEASE_AGE_EXCEPTION_SETTING,
+    npm_config_layers,
+    npm_supports_release_age_exclude,
+    registry_from_npm_layers,
+    release_age_exclude_args,
+    release_cutoff_from_npm_layers,
+)
 from ossiq.adapters.package_managers.npm.writer import (
     add_peer_repairs,
     apply_direct_specs,
@@ -26,6 +36,7 @@ from ossiq.adapters.package_managers.utils import find_lockfile_parser
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import NPM, PackageManagerType
 from ossiq.domain.project import Dependency, Project
+from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.update_plan import UpdatePlan
 from ossiq.settings import Settings
 
@@ -72,6 +83,10 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         project_files = PackageManagerJsNpm.project_files(project_path)
 
         return os.path.exists(project_files.manifest)
+
+    @staticmethod
+    def registry_url(project_path: str) -> str | None:
+        return registry_from_npm_layers(npm_config_layers(Path(project_path), os.environ))
 
     @staticmethod
     def parse_npm_alias(version: str) -> tuple[str | None, str]:
@@ -163,8 +178,25 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
             declares_esm=project_data.get("type") == "module",
         )
 
+    def release_cutoff(self) -> ReleaseCutoff | None:
+        """Return the `before` or `min-release-age` cutoff `npm install` will enforce for this project.
+
+        Reads the environment `apply` runs npm with, so OSS IQ never recommends a release npm refuses.
+        A per-release exception is offered only when this npm knows `min-release-age-exclude`.
+        """
+        project_path = Path(self.project_path)
+        cutoff = release_cutoff_from_npm_layers(npm_config_layers(project_path, os.environ), now=datetime.now(UTC))
+        if cutoff is None or not npm_supports_release_age_exclude(project_path):
+            return cutoff
+        return dataclasses.replace(cutoff, exception_setting=MIN_RELEASE_AGE_EXCEPTION_SETTING)
+
     def run_npm_install(
-        self, project_path: str, specs: Sequence[str], original_manifest: str, lock_only: bool = False
+        self,
+        project_path: str,
+        specs: Sequence[str],
+        original_manifest: str,
+        lock_only: bool = False,
+        extra_flags: Sequence[str] = (),
     ) -> None:
         """Run `npm install` for *specs* without lifecycle scripts, restoring package.json if npm fails.
 
@@ -176,11 +208,12 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
             specs: Package specs to install; empty installs everything package.json declares.
             original_manifest: The text of package.json to restore on failure.
             lock_only: Resolve and write package-lock.json without touching node_modules.
+            extra_flags: More flags for this run, such as `--min-release-age-exclude=<name>`.
 
         Raises:
             PackageManagerExecutionError: npm is not installed, or exited non-zero.
         """
-        flags = ["--ignore-scripts", *(["--package-lock-only"] if lock_only else [])]
+        flags = ["--ignore-scripts", *(["--package-lock-only"] if lock_only else []), *extra_flags]
         try:
             subprocess.run(["npm", "install", *flags, *specs], cwd=project_path, check=True)
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
@@ -191,6 +224,25 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
                     hint="Install npm and put it on PATH. The project files were left as they were.",
                 ) from exc
             raise PackageManagerExecutionError(f"npm install failed (exit {exc.returncode})") from exc
+
+    def release_age_exclude_flags(self, plan: UpdatePlan) -> list[str]:
+        """Return the `npm install` flags that exempt the versions this plan forces past the cutoff.
+
+        The user forced them (`--override`, or yes to a CVE-fix prompt). The forced spec is exact, so
+        exempting the whole package for these runs admits only that release. npm keeps a locked
+        version its cutoff refuses, so later installs need no exception.
+        """
+        forced = [
+            entry.package_name
+            for entry in plan.all_entries
+            if entry.is_forced and entry.published_past_cutoff is not None
+        ]
+        if not forced:
+            return []
+        cutoff = self.release_cutoff()
+        if cutoff is None or cutoff.exception_setting is None:
+            return []
+        return release_age_exclude_args(npm_config_layers(Path(self.project_path), os.environ), forced)
 
     def execute_update(self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None) -> None:
         """Apply manifest changes pass by pass, then npm install. Restores package.json and the lockfile on failure.
@@ -217,6 +269,7 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         except json.JSONDecodeError as exc:
             raise PackageManagerExecutionError(f"package.json is not valid JSON: {exc}") from exc
 
+        exclude = self.release_age_exclude_flags(plan)
         total, number = plan.pass_count, 1
         try:
             for number in range(1, total + 1):
@@ -227,7 +280,9 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
                 add_peer_repairs(draft, step)
                 write_transitive_overrides(draft, step)
                 manifest_path.write_text(json.dumps(draft, indent=2) + "\n", encoding="utf-8")
-                self.run_npm_install(plan.project_path, [], original_content, lock_only=number < total)
+                self.run_npm_install(
+                    plan.project_path, [], original_content, lock_only=number < total, extra_flags=exclude
+                )
         except PackageManagerExecutionError as exc:
             # run_npm_install put package.json back; a lock-only pass may have rewritten the lockfile.
             if original_lock is None:

@@ -16,14 +16,17 @@ its own adapter (manifest parsing, poetry.lock format, non-PEP508 constraint syn
 
 import tomllib
 from collections import namedtuple
+from datetime import UTC, datetime
 from pathlib import Path
 
 from packaging.requirements import InvalidRequirement, Requirement
 
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
+from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_release_cutoff
 from ossiq.domain.common import normalize_dist_name
 from ossiq.domain.packages_manager import PEP621, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
+from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.version import classify_pypi_specifier, normalize_version
 from ossiq.settings import Settings
 
@@ -68,10 +71,18 @@ class PackageManagerPythonPep621(AbstractPackageManagerApi):
             return False
         return bool(data.get("project", {}).get("dependencies"))
 
+    @staticmethod
+    def registry_url(project_path: str) -> str | None:
+        return pip_index_url(project_path)
+
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()
         self.settings = settings
         self.project_path = project_path
+
+    def release_cutoff(self) -> ReleaseCutoff | None:
+        """Return the `uploaded-prior-to` cutoff pip will enforce, so OSS IQ never recommends a release pip refuses."""
+        return pip_release_cutoff(self.project_path, now=datetime.now(UTC))
 
     @staticmethod
     def _build_dependencies(dep_strings: list[str], category: str | None, source_file: str) -> dict[str, Dependency]:

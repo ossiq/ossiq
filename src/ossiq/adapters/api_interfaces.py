@@ -130,9 +130,6 @@ class AbstractPackageManagerApi(abc.ABC):
     # True when `execute_update` and `install_package` hold packages entering the tree to the cooldown
     # period themselves, so the plan need not warn that such packages sit outside it.
     enforces_cooldown_on_install: bool = False
-    # True when `execute_update` exempts an `--override` version from the package manager's own
-    # release cutoff, so the forced version installs even though the cutoff refuses it.
-    exempts_forced_versions: bool = False
     # True when `ossiq upgrade` can roll a step back: `execute_update` writes only snapshot_files().
     supports_upgrade_session: bool = False
 
@@ -143,6 +140,15 @@ class AbstractPackageManagerApi(abc.ABC):
         Detect that package manager is used in a project_path
         """
         pass
+
+    @staticmethod
+    def registry_url(project_path: str) -> str | None:
+        """Return the registry this project's own package-manager config installs from, or None.
+
+        None means the config names none, or names one OSS IQ cannot ask anonymously, so the
+        registry setting stays as it is. Static because the registries are built when the adapter is.
+        """
+        return None
 
     @abc.abstractmethod
     def project_info(self) -> Project:

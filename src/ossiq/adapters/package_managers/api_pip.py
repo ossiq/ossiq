@@ -6,15 +6,18 @@ import os
 import tomllib
 from collections import namedtuple
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
 from ossiq.adapters.package_managers.api_pypi import enrich_registry_constraints
+from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_release_cutoff
 from ossiq.adapters.package_managers.utils import extract_min_python_version, find_lockfile_parser
 from ossiq.domain.common import ConstraintType, normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import PIP, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
+from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.version import classify_pypi_specifier
 from ossiq.settings import Settings
 from ossiq.tree.builder import LockfileTreeBuilder
@@ -141,6 +144,10 @@ class PackageManagerPythonPip(AbstractPackageManagerApi):
 
         return False
 
+    @staticmethod
+    def registry_url(project_path: str) -> str | None:
+        return pip_index_url(project_path)
+
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()
         self.settings = settings
@@ -152,6 +159,10 @@ class PackageManagerPythonPip(AbstractPackageManagerApi):
                 raise TypeError(
                     f"There's no handler for {version_handler} for the version condition: {version_condition}"
                 )
+
+    def release_cutoff(self) -> ReleaseCutoff | None:
+        """Return the `uploaded-prior-to` cutoff pip will enforce, so OSS IQ never recommends a release pip refuses."""
+        return pip_release_cutoff(self.project_path, now=datetime.now(UTC))
 
     def parse_lockfile_v1_0(self, project_package_name: str, pylock_data: dict) -> tuple[Dependency, dict]:
         """
@@ -285,6 +296,7 @@ class PackageManagerPythonPip(AbstractPackageManagerApi):
                 registry,
                 python_floor=engine_constraints["python"] if engine_constraints else None,
                 root=dependency_tree,
+                base_url=self.settings.pypi_json_url,
             )
 
         return Project(

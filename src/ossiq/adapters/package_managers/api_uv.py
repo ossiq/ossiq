@@ -11,12 +11,15 @@ import re
 import subprocess
 import tomllib
 from collections import defaultdict, namedtuple
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import UTC, datetime
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import tomlkit
 from packaging.requirements import InvalidRequirement, Requirement
+from tomlkit import TOMLDocument
+from tomlkit.items import Table
 
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
@@ -43,7 +46,10 @@ UvProject = namedtuple("UvProject", ["manifest", "lockfile"])
 UV_EXCLUDE_NEWER_ENV = "UV_EXCLUDE_NEWER"
 UV_CONFIG_FILE_ENV = "UV_CONFIG_FILE"
 UV_NO_CONFIG_ENV = "UV_NO_CONFIG"
+UV_DEFAULT_INDEX_ENV = "UV_DEFAULT_INDEX"
+UV_INDEX_URL_ENV = "UV_INDEX_URL"
 UV_EXCLUDE_NEWER_SOURCE = "uv exclude-newer"
+UV_EXCLUDE_NEWER_EXCEPTION_SETTING = "[tool.uv] exclude-newer-package"
 # uv tags an extra's entries in [package.metadata].requires-dist with this marker.
 UV_EXTRA_MARKER = re.compile(r"extra == '([^']+)'")
 
@@ -176,57 +182,169 @@ def _parse_toml_array_specs(data: dict, table_path: tuple[str, ...], key: str) -
     return specs
 
 
+def toml_table(doc: TOMLDocument, path: Sequence[str]) -> TOMLDocument | Table:
+    """Return the table at `path` in `doc`, adding the missing ones so that only the last gets a `[header]`."""
+    node: Any = doc
+    for depth, part in enumerate(path):
+        if part not in node:
+            node[part] = tomlkit.table(is_super_table=depth < len(path) - 1)
+        node = node[part]
+    return node
+
+
+def toml_setdefault(doc: TOMLDocument, path: Sequence[str], default: Any) -> Any:
+    """Return the value at `path` in `doc`, setting it to `default` first when it is missing."""
+    *parents, key = path
+    owner = toml_table(doc, parents)
+    if key not in owner:
+        fresh = not owner
+        owner[key] = default
+        if fresh:
+            # tomlkit may slot a new table between two others; without this it runs into the next header.
+            owner.add(tomlkit.nl())
+    return owner[key]
+
+
+def dump_toml(doc: TOMLDocument, content: str) -> str:
+    """Return `doc` as text ending in one newline, or `content` itself when the edits changed nothing."""
+    text = doc.as_string()
+    # A blank line belongs to the table above it, so adding or removing the last table leaves one at the end.
+    return content if text == content else text.rstrip("\n") + "\n"
+
+
 def upsert_toml_array(content: str, table_path: tuple[str, ...], key: str, overrides: dict[str, str]) -> str:
     """Merge forced pkg==version entries into a `key = [...]` array under `[table_path]` in pyproject.toml.
 
-    Existing entries for other packages are preserved; an entry for a forced package is replaced.
-    The table and the array key are created when missing. Editing is text-based so the rest of the
-    file stays byte-identical; the result is re-parsed to guarantee valid TOML before it is returned.
+    An entry for a forced package is replaced in place and the others are kept; the table and the array
+    are created when missing. The rest of the file stays as written.
     """
     if not overrides:
         return content
 
-    data = tomllib.loads(content)
-    table_data: dict = data
-    for part in table_path:
-        table_data = table_data.get(part, {})
-    existing_specs: list[str] = table_data.get(key, [])
-
-    merged: dict[str, str] = {}
-    for spec in existing_specs:
-        try:
-            merged[normalize_dist_name(Requirement(spec).name)] = spec
-        except InvalidRequirement:
-            merged[spec] = spec
+    doc = tomlkit.parse(content)
+    existing = _parse_toml_array_specs(doc, table_path, key)
+    specs = toml_setdefault(doc, (*table_path, key), tomlkit.array().multiline(True))
     for name, version in overrides.items():
-        merged[normalize_dist_name(name)] = f"{name}=={version}"
-
-    entries = "\n".join(f'    "{spec}",' for spec in merged.values())
-    block = f"{key} = [\n{entries}\n]"
-
-    table_header = ".".join(table_path)
-    key_present = key in table_data
-
-    if key_present:
-        new_content = re.sub(rf"{re.escape(key)}\s*=\s*\[.*?\]", lambda match: block, content, count=1, flags=re.DOTALL)
-    elif re.search(rf"^\[{re.escape(table_header)}\]\s*$", content, flags=re.MULTILINE):
-        new_content = re.sub(
-            rf"^\[{re.escape(table_header)}\]\s*$",
-            lambda match: f"[{table_header}]\n{block}",
-            content,
-            count=1,
-            flags=re.MULTILINE,
-        )
-    else:
-        new_content = f"{content.rstrip()}\n\n[{table_header}]\n{block}\n"
-
-    tomllib.loads(new_content)  # raises TOMLDecodeError when the edit produced invalid TOML
-    return new_content
+        norm, spec = normalize_dist_name(name), f"{name}=={version}"
+        if norm in existing:
+            specs[specs.index(existing[norm])] = spec
+        else:
+            specs.append(spec)
+        existing[norm] = spec
+    return dump_toml(doc, content)
 
 
 def upsert_uv_override_dependencies(content: str, overrides: dict[str, str]) -> str:
     """Merge forced pkg==version entries into [tool.uv] override-dependencies in pyproject.toml."""
     return upsert_toml_array(content, ("tool", "uv"), "override-dependencies", overrides)
+
+
+def exemption_instant(published_at: datetime) -> str:
+    """The `exclude-newer-package` value that admits a release published at `published_at`, RFC 3339 in UTC.
+
+    shortcut: the next UTC midnight covers wheels uploaded hours after the sdist; a release whose
+    files trickle in past midnight still loses those, so widen it if users hit a missing wheel.
+    """
+    day = published_at.astimezone(UTC).date() + timedelta(days=1)
+    return f"{day.isoformat()}T00:00:00Z"
+
+
+def edit_toml_table_entries(
+    doc: TOMLDocument, path: Sequence[str], set_entries: Mapping[str, object], drop: Collection[str] = ()
+) -> None:
+    """Set and drop entries of the table at `path` in `doc`, writing it inline (`key = { ... }`) when missing.
+
+    A table the edit leaves empty is removed, and so is each parent table it leaves empty.
+
+    Args:
+        doc: pyproject.toml, parsed by tomlkit; edited in place.
+        path: The table's dotted path, e.g. ("tool", "uv", "exclude-newer-package").
+        set_entries: {name: value} to write; a value is a string or False.
+        drop: Names to remove.
+    """
+    if not set_entries and not drop:
+        return
+    entries = toml_setdefault(doc, path, tomlkit.inline_table())
+    entries.update(set_entries)
+    for name in drop:
+        entries.pop(name, None)
+    for depth in range(len(path), 0, -1):
+        parent = toml_table(doc, path[: depth - 1])
+        if parent[path[depth - 1]]:
+            break
+        del parent[path[depth - 1]]
+
+
+def stale_exemptions(content: str, global_cutoff: datetime | None, *, now: datetime) -> set[str]:
+    """The exemptions OSS IQ recorded that the global cutoff now covers, by name as written.
+
+    Only an entry still holding the value OSS IQ wrote counts: one the user edited or deleted is theirs.
+    No global cutoff at all makes every recorded exemption redundant.
+    """
+    key = "exclude-newer-package"
+    tool = tomllib.loads(content).get("tool", {})
+    current: dict[str, Any] = tool.get("uv", {}).get(key, {})
+    recorded: dict[str, Any] = tool.get("ossiq", {}).get("metadata", {}).get(key, {})
+    stale: set[str] = set()
+    for name, value in recorded.items():
+        if current.get(name) != value:
+            continue
+        instant = resolve_exclude_newer(value, now=now)
+        if global_cutoff is None or (instant is not None and global_cutoff >= instant):
+            stale.add(name)
+    return stale
+
+
+def update_exclude_newer_package(
+    content: str,
+    exemptions: Mapping[str, datetime],
+    *,
+    global_cutoff: datetime | None,
+    now: datetime,
+    prune: bool = True,
+) -> str:
+    """Exempt each release from the uv cutoff, and remove the exemptions OSS IQ wrote that the global cutoff now covers.
+
+    What OSS IQ writes to `[tool.uv] exclude-newer-package` is recorded in `[tool.ossiq.metadata]`, the way its
+    override-dependencies are. Only a recorded entry still holding the value OSS IQ wrote is ever removed: one the
+    user edited or deleted is theirs, so only its record goes. An entry that already admits a release (`false`, or a
+    later instant) is kept as written; one that does not is moved forward to it.
+
+    Args:
+        content: pyproject.toml as text.
+        exemptions: {package: publish instant of the release to admit}.
+        global_cutoff: The cutoff `exclude-newer` applies to every other package; None when there is none, which
+            makes every recorded exemption redundant.
+        now: The instant a relative span ("7 days") counts back from.
+        prune: Whether to remove the exemptions `global_cutoff` covers. False when `global_cutoff` is
+            not what the files set, so it cannot say what they need.
+
+    Returns:
+        The edited text, unchanged when there is nothing to add or remove.
+    """
+    key = "exclude-newer-package"
+    data = tomllib.loads(content).get("tool", {})
+    current: dict[str, Any] = data.get("uv", {}).get(key, {})
+    recorded: dict[str, Any] = data.get("ossiq", {}).get("metadata", {}).get(key, {})
+    by_norm = {normalize_dist_name(name): name for name in current}
+
+    wanted: dict[str, str] = {}
+    for package, published_at in exemptions.items():
+        name = by_norm.get(normalize_dist_name(package), package)
+        raw = current.get(name)
+        admitted = raw is False or (
+            raw is not None and (cutoff := resolve_exclude_newer(raw, now=now)) is not None and cutoff >= published_at
+        )
+        if not admitted:
+            wanted[name] = exemption_instant(published_at)
+
+    stale = (stale_exemptions(content, global_cutoff, now=now) if prune else set()) - set(wanted)
+    forgotten = {name for name, value in recorded.items() if name not in wanted and current.get(name) != value}
+
+    doc = tomlkit.parse(content)
+    edit_toml_table_entries(doc, ("tool", "uv", key), wanted, stale)
+    edit_toml_table_entries(doc, ("tool", "ossiq", "metadata", key), wanted, stale | forgotten)
+    return dump_toml(doc, content)
 
 
 def upsert_ossiq_metadata_overrides(content: str, overrides: dict[str, str]) -> str:
@@ -384,6 +502,22 @@ def uv_settings_layers(project_path: Path, environ: Mapping[str, str]) -> list[d
     return layers
 
 
+def project_owns_uv_settings(project_path: Path, environ: Mapping[str, str]) -> bool:
+    """Whether uv reads `[tool.uv]` from this project's own pyproject.toml, so an entry written there applies.
+
+    It does not when `UV_CONFIG_FILE` or `UV_NO_CONFIG` take project settings away, when a `uv.toml` beside
+    it wins, or when the nearest settings sit in a parent directory: a `[tool.uv]` added then hides them.
+    """
+    if environ.get(UV_CONFIG_FILE_ENV) or is_env_flag_set(environ.get(UV_NO_CONFIG_ENV)):
+        return False
+    if (project_path / "uv.toml").is_file():
+        return False
+    pyproject = project_path / "pyproject.toml"
+    if pyproject.is_file() and "uv" in read_toml_settings(pyproject).get("tool", {}):
+        return True
+    return project_uv_settings(project_path) is None
+
+
 def merge_uv_settings(layers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Combine uv settings layers, highest precedence first, as uv does for the `exclude-newer` keys.
 
@@ -400,6 +534,28 @@ def merge_uv_settings(layers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     if per_package:
         merged["exclude-newer-package"] = per_package
     return merged
+
+
+def uv_default_index(layers: Sequence[Mapping[str, Any]], environ: Mapping[str, str]) -> str | None:
+    """Return the index uv resolves from by default, or None when nothing names one (uv then uses PyPI).
+
+    The order is uv's: `UV_DEFAULT_INDEX`, then the deprecated `UV_INDEX_URL`, then each settings
+    layer's `[[tool.uv.index]]` entry with `default = true`, then its legacy `index-url`.
+
+    Args:
+        layers: The settings tables, highest precedence first (see `uv_settings_layers`).
+        environ: The environment uv will run with.
+    """
+    for variable in (UV_DEFAULT_INDEX_ENV, UV_INDEX_URL_ENV):
+        if environ.get(variable):
+            return environ[variable]
+    for layer in layers:
+        for index in layer.get("index", []):
+            if index.get("default") is True and index.get("url"):
+                return index["url"]
+        if layer.get("index-url"):
+            return layer["index-url"]
+    return None
 
 
 def locked_uv_settings(lock_options: Mapping[str, Any]) -> dict[str, Any]:
@@ -436,6 +592,7 @@ def release_cutoff_from_uv_settings(
     *,
     env_exclude_newer: str | None,
     now: datetime,
+    exception_setting: str | None = UV_EXCLUDE_NEWER_EXCEPTION_SETTING,
 ) -> ReleaseCutoff | None:
     """Build the cutoff `uv lock` will apply from the project's merged uv settings.
 
@@ -449,6 +606,8 @@ def release_cutoff_from_uv_settings(
         lock_options: The `[options]` table of `uv.lock`.
         env_exclude_newer: `UV_EXCLUDE_NEWER`, which overrides every settings layer.
         now: The instant relative spans count back from.
+        exception_setting: Where an exception for one release goes; None when OSS IQ cannot write one
+            that uv would read (see `project_owns_uv_settings`).
 
     Returns:
         The cutoff, or None when uv applies none.
@@ -475,7 +634,12 @@ def release_cutoff_from_uv_settings(
 
     if default is None and not any(per_package.values()):
         return None
-    return ReleaseCutoff(source=UV_EXCLUDE_NEWER_SOURCE, default=default, per_package=per_package)
+    return ReleaseCutoff(
+        source=UV_EXCLUDE_NEWER_SOURCE,
+        default=default,
+        per_package=per_package,
+        exception_setting=exception_setting,
+    )
 
 
 class PackageManagerPythonUv(AbstractPackageManagerApi):
@@ -512,6 +676,10 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
             return True
 
         return False
+
+    @staticmethod
+    def registry_url(project_path: str) -> str | None:
+        return uv_default_index(uv_settings_layers(Path(project_path), os.environ), os.environ)
 
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()
@@ -628,13 +796,21 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
         Reads what uv reads — `UV_EXCLUDE_NEWER`, then the project's, the user's and the system's
         settings — since `apply` runs uv with this process's environment.
         """
-        _, uv_lock_data = self.load_pyproject_data()
-        layers = uv_settings_layers(Path(self.project_path), os.environ)
+        lockfile = Path(PackageManagerPythonUv.project_files(self.project_path).lockfile)
+        # The lock's options are only a fallback: a project not locked yet, or a lock uv cannot read
+        # either, leaves the settings alone to decide the cutoff.
+        try:
+            lock_options = tomllib.loads(lockfile.read_text(encoding="utf-8")).get("options", {})
+        except (FileNotFoundError, tomllib.TOMLDecodeError):
+            lock_options = {}
+        project_path = Path(self.project_path)
+        owned = project_owns_uv_settings(project_path, os.environ)
         return release_cutoff_from_uv_settings(
-            merge_uv_settings(layers),
-            uv_lock_data.get("options", {}),
+            merge_uv_settings(uv_settings_layers(project_path, os.environ)),
+            lock_options,
             env_exclude_newer=os.environ.get(UV_EXCLUDE_NEWER_ENV) or None,
             now=datetime.now(UTC),
+            exception_setting=UV_EXCLUDE_NEWER_EXCEPTION_SETTING if owned else None,
         )
 
     def installer_caps(self) -> dict[str, str]:
@@ -679,6 +855,7 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
                 registry,
                 python_floor=engine_constraints["python"] if engine_constraints else None,
                 root=dependency_tree,
+                base_url=self.settings.pypi_json_url,
             )
 
         # Constraint/Override settings from [tool.uv] section
@@ -771,6 +948,27 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
             if to_write:
                 content = upsert_uv_override_dependencies(content, to_write)
                 content = upsert_ossiq_metadata_overrides(content, to_write)
+
+        # The user forced these past the cutoff (`--override`, or yes to a CVE-fix prompt): admit exactly them,
+        # and drop the earlier ones the global cutoff has caught up with. A cutoff with no exception setting is
+        # read from somewhere else, where a `[tool.uv]` entry written here is ignored or hides what uv reads.
+        cutoff = self.release_cutoff()
+        if cutoff is None or cutoff.exception_setting is not None:
+            exemptions = {
+                entry.package_name: entry.published_past_cutoff
+                for entry in plan.all_entries
+                if entry.is_forced and entry.published_past_cutoff is not None
+            }
+            global_cutoff = cutoff.default if cutoff else None
+            content = update_exclude_newer_package(
+                content,
+                exemptions,
+                global_cutoff=global_cutoff,
+                now=datetime.now(UTC),
+                # UV_EXCLUDE_NEWER replaces the files' cutoff for this run only, and runs without it still need
+                # every exemption that the files' own cutoff does not cover.
+                prune=not os.environ.get(UV_EXCLUDE_NEWER_ENV),
+            )
 
         if content != original_content:
             manifest_path.write_text(content, encoding="utf-8")

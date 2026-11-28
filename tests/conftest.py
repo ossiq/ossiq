@@ -41,6 +41,9 @@ def clean_ossiq_env(monkeypatch):
         if key.startswith("OSSIQ_"):
             monkeypatch.delenv(key)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    # The package managers' own registry settings: a developer's mirror must not steer a scan under test.
+    for name in ("npm_config_registry", "NPM_CONFIG_REGISTRY", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "PIP_INDEX_URL"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("OSSIQ_GITHUB_AUTH", "off")
 
 
@@ -73,3 +76,27 @@ def clean_uv_env(monkeypatch, empty_config_dir: Path):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(empty_config_dir))
     monkeypatch.setenv("XDG_CONFIG_DIRS", str(empty_config_dir))
+
+
+@pytest.fixture(autouse=True)
+def clean_npm_pip_env(monkeypatch, empty_config_dir: Path):
+    """Keep the host's npm and pip release cutoffs out of every scan, as clean_uv_env does for uv's."""
+    cutoff_keys = {
+        "npm_config_min_release_age",
+        "npm_config_before",
+        "npm_config_min_release_age_exclude",
+        # pnpm reads both prefixes.
+        *(
+            f"{prefix}_config_{name}"
+            for prefix in ("npm", "pnpm")
+            for name in ("minimum_release_age", "minimum_release_age_strict", "minimum_release_age_exclude")
+        ),
+    }
+    for key in list(os.environ):
+        # npm reads its variables in any case.
+        if key.lower() in cutoff_keys or key == "PIP_UPLOADED_PRIOR_TO":
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("npm_config_userconfig", str(empty_config_dir / "npmrc"))
+    # Also spares every npm scan from asking npm where its global npmrc lives.
+    monkeypatch.setenv("npm_config_globalconfig", str(empty_config_dir / "global-npmrc"))
+    monkeypatch.setenv("PIP_CONFIG_FILE", os.devnull)

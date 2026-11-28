@@ -947,6 +947,7 @@ dependencies = [
     { name = "ruamel-yaml" },
     { name = "semver" },
     { name = "termcolor" },
+    { name = "tomlkit" },
     { name = "typer" },
     { name = "univers" },
 ]
@@ -999,6 +1000,7 @@ requires-dist = [
     { name = "sphinx-immaterial", marker = "extra == 'docs'", specifier = ">=0.13.9" },
     { name = "sphinxext-opengraph", marker = "extra == 'docs'", specifier = ">=0.13.0" },
     { name = "termcolor", specifier = ">=2.0.0" },
+    { name = "tomlkit", specifier = ">=0.15.1" },
     { name = "typer", specifier = ">=0.9.0" },
     { name = "univers", specifier = ">=32.0.1" },
 ]

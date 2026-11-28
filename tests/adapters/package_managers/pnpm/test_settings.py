@@ -82,13 +82,23 @@ class TestReleaseCutoffFromPnpmSettings:
         assert cutoff.cutoff_for("loose-envify") is None
         assert cutoff.cutoff_for("loose") == NOW - timedelta(days=7)
 
-    def test_versioned_entries_are_ignored(self):
-        exclude = ["nx@21.6.5", "@scope/pkg@1.0.0", "webpack@4.47.0 || 5.102.1"]
+    def test_versioned_entries_admit_only_those_versions(self):
+        exclude = ["nx@21.6.5", "@scope/pkg@1.0.0", "webpack@4.47.0 || 5.102.1", "esbuild@0.25.0+build.7"]
         cutoff = release_cutoff_from_pnpm_settings(
             [{"minimumReleaseAge": WEEK, "minimumReleaseAgeExclude": exclude}], now=NOW
         )
         assert cutoff is not None
         assert cutoff.per_package == {}
+        young = NOW - timedelta(hours=1)
+        assert cutoff.admits("nx", young, "21.6.5")
+        assert not cutoff.admits("nx", young, "21.6.6")
+        assert cutoff.admits("@scope/pkg", young, "1.0.0")
+        assert cutoff.admits("webpack", young, "4.47.0") and cutoff.admits("webpack", young, "5.102.1")
+        assert not cutoff.admits("webpack", young, "5.102.2")
+        # pnpm ignores build metadata in an exact version.
+        assert cutoff.admits("esbuild", young, "0.25.0")
+        # Without a version, nothing says the release is the exempt one.
+        assert not cutoff.admits("nx", young)
 
     def test_exclude_that_is_not_a_list_is_ignored(self):
         layers = [{"minimumReleaseAge": WEEK, "minimumReleaseAgeExclude": "lodash"}]

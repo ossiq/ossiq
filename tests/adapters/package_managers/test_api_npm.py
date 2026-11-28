@@ -4,9 +4,11 @@ Tests for PackageManagerJsNpm: project detection, lockfile version selection, pr
 with and without a lockfile, execute_update() and install_package().
 """
 
+import dataclasses
 import json
 import os
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -501,6 +503,46 @@ class TestExecuteUpdate:
         pkg = read_package_json(temp_project_dir)
         assert pkg["dependencies"]["express"] == "4.19.2"
 
+    def forced_past_cutoff(self, temp_project_dir: str, npmrc: str):
+        write_package_json(
+            temp_project_dir, {"name": "app", "version": "1.0.0", "dependencies": {"express": "^4.18.0"}}
+        )
+        Path(temp_project_dir, ".npmrc").write_text(npmrc)
+        entry = make_npm_update_entry("express", "4.18.0", "4.19.2", version_defined="^4.18.0", is_forced=True)
+        published = datetime(2026, 11, 26, tzinfo=UTC)
+        return make_npm_update_plan(
+            direct=[dataclasses.replace(entry, published_past_cutoff=published)], project_path=temp_project_dir
+        )
+
+    def test_forced_version_past_the_cutoff_is_exempted_for_the_install(self, npm, temp_project_dir):
+        plan = self.forced_past_cutoff(temp_project_dir, "min-release-age=7\nmin-release-age-exclude[]=@myorg/*\n")
+        # `npm config get` answering with the list: this npm knows the key.
+        knows_the_key = subprocess.CompletedProcess([], 0, stdout="@myorg/*\n")
+
+        with patch("ossiq.adapters.package_managers.api_npm.subprocess.run", return_value=knows_the_key) as mock_run:
+            npm.execute_update(plan)
+
+        # The flag replaces the project's list for the run, so the list rides along.
+        assert mock_run.call_args[0][0] == [
+            "npm",
+            "install",
+            "--ignore-scripts",
+            "--min-release-age-exclude=@myorg/*",
+            "--min-release-age-exclude=express",
+        ]
+        # The spec is exact, so exempting the package admits only the forced release.
+        assert read_package_json(temp_project_dir)["dependencies"]["express"] == "4.19.2"
+        assert "express" not in Path(temp_project_dir, ".npmrc").read_text()
+
+    def test_an_npm_without_the_exclude_list_gets_no_flag(self, npm, temp_project_dir):
+        plan = self.forced_past_cutoff(temp_project_dir, "min-release-age=7\n")
+        unknown_key = subprocess.CompletedProcess([], 0, stdout="undefined\n")
+
+        with patch("ossiq.adapters.package_managers.api_npm.subprocess.run", return_value=unknown_key) as mock_run:
+            npm.execute_update(plan)
+
+        assert mock_run.call_args[0][0] == ["npm", "install", "--ignore-scripts"]
+
     def test_transitive_update_persists_in_overrides(self, npm, temp_project_dir):
         write_package_json(
             temp_project_dir, {"name": "app", "version": "1.0.0", "dependencies": {"express": "^4.18.0"}}
@@ -699,6 +741,32 @@ class TestExecuteUpdate:
             {"vue-router": "^5.4.0", "pinia": "^4.1.0"},
         ]
         assert announced == [(1, 2), (2, 2)]
+
+    def test_a_forced_version_past_the_cutoff_is_exempted_on_every_pass(self, npm, temp_project_dir):
+        write_package_json(
+            temp_project_dir,
+            {"name": "app", "version": "1.0.0", "dependencies": {"vue-router": "^5.1.0", "pinia": "^3.0.4"}},
+        )
+        Path(temp_project_dir, ".npmrc").write_text("min-release-age=7\n")
+        forced = dataclasses.replace(
+            make_npm_update_entry("pinia", "3.0.4", "4.1.0", version_defined="^3.0.4", install_pass=2, is_forced=True),
+            published_past_cutoff=datetime(2026, 11, 26, tzinfo=UTC),
+        )
+        plan = make_npm_update_plan(
+            direct=[make_npm_update_entry("vue-router", "5.1.0", "5.4.0", version_defined="^5.1.0"), forced],
+            project_path=temp_project_dir,
+        )
+        knows_the_key = subprocess.CompletedProcess([], 0, stdout="\n")
+
+        with patch("ossiq.adapters.package_managers.api_npm.subprocess.run", return_value=knows_the_key) as mock_run:
+            npm.execute_update(plan)
+
+        installs = [call.args[0] for call in mock_run.call_args_list if call.args[0][:3] != ["npm", "config", "get"]]
+        # Each pass resolves again, so a pass that stopped exempting would refuse the fix.
+        assert installs == [
+            ["npm", "install", "--ignore-scripts", "--package-lock-only", "--min-release-age-exclude=pinia"],
+            ["npm", "install", "--ignore-scripts", "--min-release-age-exclude=pinia"],
+        ]
 
     def test_a_one_pass_plan_never_announces_a_pass(self, npm, temp_project_dir):
         write_package_json(

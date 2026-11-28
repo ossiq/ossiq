@@ -335,6 +335,23 @@ class TestReleaseCutoffFiltering:
         problem = SolvablePool.build([_FakeDep("pkg", "1.0.0")], registry, {}, release_cutoff=exempting)
         assert [cv.version for cv in problem.candidates["pkg"]] == ["2.0.0", "1.0.0"]
 
+    def test_an_exempt_release_is_a_candidate_and_its_neighbours_are_not(self) -> None:
+        """pnpm's `minimumReleaseAgeExclude: ["pkg@2.0.0"]` admits that release only."""
+        exempting = ReleaseCutoff(
+            "pnpm minimumReleaseAge", default=_UV_CUTOFF.default, exempt_versions={"pkg": frozenset({"2.0.0"})}
+        )
+        registry = _make_registry(
+            {
+                "pkg": [
+                    _pv("1.0.0", published="2024-01-01T00:00:00Z"),
+                    _pv("2.0.0", published="2024-01-20T00:00:00Z"),
+                    _pv("2.1.0", published="2024-01-25T00:00:00Z"),
+                ]
+            }
+        )
+        problem = SolvablePool.build([_FakeDep("pkg", "1.0.0")], registry, {}, release_cutoff=exempting)
+        assert [cv.version for cv in problem.candidates["pkg"]] == ["2.0.0", "1.0.0"]
+
     def test_ages_still_count_from_now_not_the_cutoff(self) -> None:
         registry = _make_registry({"pkg": [_pv("1.0.0", published="2024-01-01T00:00:00Z")]})
         problem = SolvablePool.build(

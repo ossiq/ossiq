@@ -24,6 +24,7 @@ from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.package_managers.npm import manifest
 from ossiq.adapters.package_managers.npm.constants import MANIFEST_FILE
 from ossiq.adapters.package_managers.npm.engines import declared_engine_floors
+from ossiq.adapters.package_managers.npm.settings import npm_config_layers, registry_from_npm_layers
 from ossiq.adapters.package_managers.npm.writer import add_peer_repairs, apply_direct_specs
 from ossiq.adapters.package_managers.pnpm.constants import WORKSPACE_FILE
 from ossiq.adapters.package_managers.pnpm.lockfile import (
@@ -243,8 +244,6 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
     project_path: str
     # `apply` and `add` run pnpm with a minimumReleaseAge, so a package entering the tree is held to the cooldown.
     enforces_cooldown_on_install = True
-    # An `--override` version goes into minimumReleaseAgeExclude even past the project's own age.
-    exempts_forced_versions = True
     supports_upgrade_session = True
 
     # Lockfile version -> the parser method; v9 is what pnpm 9 to 12 write.
@@ -267,6 +266,11 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
         if declared:
             return declared == "pnpm"
         return (root / PNPM_LOCKFILE.name).exists() or (root / WORKSPACE_FILE).exists()
+
+    @staticmethod
+    def registry_url(project_path: str) -> str | None:
+        # pnpm reads the same `.npmrc` layers for `registry` as npm does.
+        return registry_from_npm_layers(npm_config_layers(Path(project_path), os.environ))
 
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()

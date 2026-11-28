@@ -26,6 +26,7 @@ from ossiq.tree.builder import NodeKey
 logger = logging.getLogger(__name__)
 
 MINIMUM_RELEASE_AGE_SOURCE = "pnpm minimumReleaseAge"
+MINIMUM_RELEASE_AGE_EXCEPTION_SETTING = "minimumReleaseAgeExclude in pnpm-workspace.yaml"
 
 MINUTES_PER_DAY = 1440
 
@@ -157,15 +158,25 @@ def release_cutoff_from_pnpm_settings(layers: Sequence[Mapping[str, Any]], *, no
 
     exclude = effective_setting(layers, "minimumReleaseAgeExclude")
     per_package: dict[str, datetime | None] = {}
+    exempt: dict[str, set[str]] = {}
     for entry in exclude if isinstance(exclude, list) else []:
-        entry = str(entry).strip()
-        # shortcut: versioned entries (`nx@21.6.5`) are ignored, so OSS IQ holds a version pnpm would
-        # allow; extend ReleaseCutoff with exempt versions if users hit it.
-        if "@" in entry[1:]:
-            continue
+        name, at, versions = str(entry).strip().rpartition("@")
+        if not at or not name:  # a bare name, or a scope with no version (`@org/*`)
+            name, versions = str(entry).strip(), ""
         # Globs stay raw: normalize_dist_name("react-*") would cut it to "react".
-        per_package[entry.lower() if "*" in entry else normalize_dist_name(entry)] = None
-    return ReleaseCutoff(MINIMUM_RELEASE_AGE_SOURCE, default=now - timedelta(minutes=minutes), per_package=per_package)
+        key = name.lower() if "*" in name else normalize_dist_name(name)
+        if not versions:
+            per_package[key] = None
+            continue
+        # `webpack@4.47.0 || 5.102.1`; pnpm ignores build metadata in an exact version.
+        exempt.setdefault(key, set()).update(v.strip().partition("+")[0] for v in versions.split("||") if v.strip())
+    return ReleaseCutoff(
+        MINIMUM_RELEASE_AGE_SOURCE,
+        default=now - timedelta(minutes=minutes),
+        per_package=per_package,
+        exempt_versions={key: frozenset(versions) for key, versions in exempt.items()},
+        exception_setting=MINIMUM_RELEASE_AGE_EXCEPTION_SETTING,
+    )
 
 
 @dataclass(frozen=True)
@@ -224,7 +235,9 @@ def install_cooldown(
     """
     cutoff = release_cutoff_from_pnpm_settings(layers, now=now)
     overridden = {
-        key for key in forced if key in published and cutoff is not None and not cutoff.admits(key[0], published[key])
+        key
+        for key in forced
+        if key in published and cutoff is not None and not cutoff.admits(key[0], published[key], key[1])
     }
     if days <= 0:
         return InstallCooldown(None, [f"{n}@{v}" for n, v in sorted(overridden)]) if overridden else None
@@ -233,7 +246,7 @@ def install_cooldown(
     except (TypeError, ValueError):
         project_minutes = 0
     minutes = max(project_minutes, days * MINUTES_PER_DAY)
-    admitted = {key: at for key, at in published.items() if cutoff is None or cutoff.admits(key[0], at)}
+    admitted = {key: at for key, at in published.items() if cutoff is None or cutoff.admits(key[0], at, key[1])}
 
     def younger_than(age: int) -> set[NodeKey]:
         return {key for key, at in admitted.items() if at > now - timedelta(minutes=age)}

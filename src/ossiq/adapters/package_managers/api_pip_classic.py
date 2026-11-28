@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 from collections import namedtuple
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -22,10 +23,12 @@ from packaging.requirements import InvalidRequirement, Requirement
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
 from ossiq.adapters.package_managers.api_pypi import batch_fetch_requires_dist, make_session
 from ossiq.adapters.package_managers.api_uv import PackageManagerPythonUv
+from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_release_cutoff
 from ossiq.domain.common import normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import PIP_CLASSIC, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
+from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.update_plan import UpdatePlan
 from ossiq.domain.version import classify_pypi_specifier, normalize_version
 from ossiq.settings import Settings
@@ -127,10 +130,18 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
         project_files = PackageManagerPythonPipClassic.project_files(project_path)
         return os.path.exists(project_files.manifest)
 
+    @staticmethod
+    def registry_url(project_path: str) -> str | None:
+        return pip_index_url(project_path)
+
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()
         self.settings = settings
         self.project_path = project_path
+
+    def release_cutoff(self) -> ReleaseCutoff | None:
+        """Return the `uploaded-prior-to` cutoff pip will enforce, so OSS IQ never recommends a release pip refuses."""
+        return pip_release_cutoff(self.project_path, now=datetime.now(UTC))
 
     def read_requirements_lines(self, manifest_path: str) -> list[str]:
         """
@@ -332,7 +343,7 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
         pkg_lookup: dict[str, Dependency] = {dep.canonical_name: dep for dep in dependencies.values()}
 
         packages = [(dep.canonical_name, dep.version_installed) for dep in dependencies.values()]
-        requires_dist_map = batch_fetch_requires_dist(packages, make_session())
+        requires_dist_map = batch_fetch_requires_dist(packages, make_session(), self.settings.pypi_json_url)
 
         is_child: set[str] = set()
 

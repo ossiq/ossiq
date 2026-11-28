@@ -168,7 +168,7 @@ def select_target(
     # could only ever fail at `apply`, however urgent the motive behind it.
     refused: list[Candidate] = []
     if release_cutoff is not None:
-        resolvable = [c for c in candidates if release_cutoff.admits(facts.package_name, c.published_at)]
+        resolvable = [c for c in candidates if release_cutoff.admits(facts.package_name, c.published_at, c.version)]
         refused = [c for c in candidates if c not in resolvable]
         if len(resolvable) != len(candidates):
             if not resolvable:

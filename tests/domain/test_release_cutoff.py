@@ -60,3 +60,33 @@ class TestAdmits:
     def test_exempt_package_admits_anything(self):
         cutoff = ReleaseCutoff(SOURCE, default=GLOBAL, per_package={"six": None})
         assert cutoff.admits("six", LATER)
+
+
+class TestExemptVersions:
+    """A release the package manager names outright is admitted whenever it was published."""
+
+    PUBLISHED = LATER + timedelta(days=1)
+
+    def cutoff(self) -> ReleaseCutoff:
+        return ReleaseCutoff(SOURCE, default=GLOBAL, exempt_versions={"nx": frozenset({"21.6.5"})})
+
+    def test_an_exempt_release_is_admitted_past_the_cutoff(self):
+        assert self.cutoff().admits("nx", self.PUBLISHED, "21.6.5")
+
+    def test_its_neighbours_are_still_refused(self):
+        assert not self.cutoff().admits("nx", self.PUBLISHED, "21.6.6")
+
+    def test_without_a_version_nothing_says_the_release_is_the_exempt_one(self):
+        assert not self.cutoff().admits("nx", self.PUBLISHED)
+
+    def test_another_package_with_the_same_version_is_refused(self):
+        assert not self.cutoff().admits("webpack", self.PUBLISHED, "21.6.5")
+
+    def test_the_package_name_is_normalized(self):
+        cutoff = ReleaseCutoff(SOURCE, default=GLOBAL, exempt_versions={"typing-extensions": frozenset({"4.12.0"})})
+
+        assert cutoff.exempt_for("Typing_Extensions") == frozenset({"4.12.0"})
+        assert cutoff.admits("Typing_Extensions", self.PUBLISHED, "4.12.0")
+
+    def test_a_package_with_no_entry_exempts_nothing(self):
+        assert self.cutoff().exempt_for("idna") == frozenset()
