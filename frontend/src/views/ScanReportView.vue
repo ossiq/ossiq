@@ -98,6 +98,7 @@ function handleSelectPackage(row: ReportRow) {
     build_provenance: row.pkg.build_provenance ?? null,
     source_level: row.pkg.source_level ?? null,
     policy_violations: row.pkg.policy_violations ?? [],
+    cutoff_held_fix: row.pkg.cutoff_held_fix ?? null,
   }
 
   const transitives = store.report?.transitive_packages ?? []

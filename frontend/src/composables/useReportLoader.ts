@@ -1,14 +1,14 @@
 import { onMounted, onUnmounted } from 'vue'
 import { useOssiqStore } from '@/stores/ossiq'
-import type { OSSIQExportSchemaV17 } from '@/types/report'
+import type { OSSIQExportSchemaV18 } from '@/types/report'
 
 const SCRIPT_TYPE = 'json/oss-iq-report'
 
-function parseReportScript(el: HTMLScriptElement): OSSIQExportSchemaV17 | null {
+function parseReportScript(el: HTMLScriptElement): OSSIQExportSchemaV18 | null {
   const text = el.textContent?.trim()
   if (!text) return null
   try {
-    return JSON.parse(text) as OSSIQExportSchemaV17
+    return JSON.parse(text) as OSSIQExportSchemaV18
   } catch {
     return null
   }

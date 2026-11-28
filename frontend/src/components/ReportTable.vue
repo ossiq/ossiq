@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import type { ReportRow, SortColumn, SortDirection } from '@/composables/useReportFilters'
 import { WHATS_NEXT_CLASS } from '@/composables/useReportFilters'
 import { buildBadge, sourceBadge } from '@/composables/provenanceBadges'
+import { heldFixReason } from '@/composables/cutoffHeldFix'
 import type { PackageMetrics, TransitiveImpactExport } from '@/types/report'
 import { constraintCircleClasses, effectiveConstraintType } from '@/explorer/nodeStyle'
 
@@ -230,6 +231,12 @@ function spdxUrl(spdxId: string): string {
                   class="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-red-700 text-white"
                   :title="row.pkg.policy_violations!.join('\n')"
                 >policy</span>
+                <span
+                  v-if="row.pkg.cutoff_held_fix"
+                  class="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-amber-100 text-amber-800"
+                  :title="heldFixReason(row.pkg.cutoff_held_fix)"
+                  data-testid="cutoff-held-fix-badge"
+                >fix held</span>
                 <span
                   v-if="row.hasTransitiveCve"
                   class="text-orange-500 font-black leading-none text-xs"

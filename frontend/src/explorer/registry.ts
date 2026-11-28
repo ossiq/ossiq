@@ -1,5 +1,5 @@
 import { markRaw } from 'vue'
-import type { OSSIQExportSchemaV17, CVEInfo, DependencyTreeNode } from '@/types/report'
+import type { OSSIQExportSchemaV18, CVEInfo, DependencyTreeNode } from '@/types/report'
 import type { ConstraintType, DirectEntry, EdgeData, PackageRegistry, RegistryEntry, Severity } from '@/types/registry'
 import { effectiveConstraintType } from '@/explorer/nodeStyle'
 
@@ -12,7 +12,7 @@ function maxSeverity(cves: CVEInfo[]): Severity | null {
   ).severity as Severity
 }
 
-export function buildPackageRegistry(report: OSSIQExportSchemaV17): PackageRegistry {
+export function buildPackageRegistry(report: OSSIQExportSchemaV18): PackageRegistry {
   const constraintTypeMap = report.constraint_type_map
 
   // Step 1: Build transitive package lookup by id
@@ -64,6 +64,7 @@ export function buildPackageRegistry(report: OSSIQExportSchemaV17): PackageRegis
       build_provenance: pkg.build_provenance ?? null,
       source_level: pkg.source_level ?? null,
       policy_violations: pkg.policy_violations ?? [],
+      cutoff_held_fix: pkg.cutoff_held_fix ?? null,
       childEdges: new Map(),
     })
   }
@@ -139,6 +140,7 @@ export function buildPackageRegistry(report: OSSIQExportSchemaV17): PackageRegis
       build_provenance: pkg.build_provenance ?? null,
       source_level: pkg.source_level ?? null,
       policy_violations: pkg.policy_violations ?? [],
+      cutoff_held_fix: pkg.cutoff_held_fix ?? null,
       childRefs: [],
     })
   }

@@ -1,5 +1,5 @@
 import type { HierarchyPointNode } from 'd3'
-import type { CVEInfo, UnresolvedPeerExport } from '@/types/report'
+import type { CVEInfo, CutoffHeldFixExport, UnresolvedPeerExport } from '@/types/report'
 
 export interface DependencyNode {
   name: string
@@ -63,6 +63,8 @@ export interface DependencyNode {
   build_provenance?: string | null
   source_level?: string | null
   policy_violations?: string[]
+  // The CVE fix the package manager's release cutoff refuses, and where to exempt it (schema 1.8+).
+  cutoff_held_fix?: CutoffHeldFixExport | null
   dependencies?: Record<string, DependencyNode>
   optional_dependencies?: Record<string, DependencyNode>
 }
@@ -136,6 +138,8 @@ export interface SelectedNodeDetail {
   build_provenance?: string | null
   source_level?: string | null
   policy_violations?: string[]
+  // The CVE fix the package manager's release cutoff refuses, and where to exempt it (schema 1.8+).
+  cutoff_held_fix?: CutoffHeldFixExport | null
   dependencies?: Record<string, DependencyNode>
   optional_dependencies?: Record<string, DependencyNode>
 }

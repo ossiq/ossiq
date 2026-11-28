@@ -6,9 +6,9 @@
  */
 
 /**
- * Schema for OSS-IQ project metrics export data (v1.5 adds epss to PackageMetrics, TransitivePackageMetrics and CVEInfo, runs_code_at_install/install_execution_reason to PackageMetrics and TransitivePackageMetrics, fix_age_days to CVEInfo, project_epss/packages_with_epss/packages_with_unscored_cves to summary, declares update_transitive_impacts, and replaces the phi_i/phi_p/phi_a CSI channels with the maintenance-state model: maintenance_state, maintenance_risk, maintenance_coverage, flow_trend, engagement_buckets, deprecation_signals and deprecation_successor and dependency_health_action on PackageMetrics and TransitivePackageMetrics, and packages_unmaintained/packages_deprecated on summary; and adds latest_compatible_major, module_system, recommended_module_system to PackageMetrics and TransitivePackageMetrics, and breaking_change to PackageMetrics; and adds engine_requirement, engine_compatible, engine_context_source to PackageMetrics and TransitivePackageMetrics; and adds metadata.warnings and a scan-level runtime_context block, moving engine_context_source off the per-package models; and adds next_action to PackageMetrics and TransitivePackageMetrics and requires_constraint_widening to PackageMetrics, so every surface reads one next-action label instead of re-deriving it; and adds latest_preserving_module_system and module_system_note to PackageMetrics and TransitivePackageMetrics; and adds the standard/full profile split: metadata.profile, summary.transitive_packages, runtime_context.runtime_mismatch, affected_ranges/fixed_in on CVEInfo, recommended_version/required_by on TransitivePackageMetrics, and ignored_packages/upgrade_paths/manifest_lock_divergent at the root - the standard profile validates against export_schema_v1.6_standard.json) v1.6 adds unresolved_peers to PackageMetrics and TransitivePackageMetrics (peers a package declares that nothing installed within its reach satisfies) and peer_repairs at the root (how `ossiq apply` puts them back), and registry_status and deprecation_message to PackageMetrics and TransitivePackageMetrics (the registry's own verdict on the whole package, and the note behind it). v1.7 adds package_manager and package_manager_version to runtime_context (the CLI the project's package manager is driven through, and its detected version) and deprecates npm_cli_version, which they supersede; it also adds build_provenance, source_level and policy_violations to PackageMetrics and TransitivePackageMetrics (the registry's build evidence for the installed release, how well its source repository protects its history, and why it breaks the supply-chain policy set in the config file) and the next_action label 'Review provenance'. A document that declares an earlier version omits the new fields and never emits that label.
+ * Schema for OSS-IQ project metrics export data (v1.5 adds epss to PackageMetrics, TransitivePackageMetrics and CVEInfo, runs_code_at_install/install_execution_reason to PackageMetrics and TransitivePackageMetrics, fix_age_days to CVEInfo, project_epss/packages_with_epss/packages_with_unscored_cves to summary, declares update_transitive_impacts, and replaces the phi_i/phi_p/phi_a CSI channels with the maintenance-state model: maintenance_state, maintenance_risk, maintenance_coverage, flow_trend, engagement_buckets, deprecation_signals and deprecation_successor and dependency_health_action on PackageMetrics and TransitivePackageMetrics, and packages_unmaintained/packages_deprecated on summary; and adds latest_compatible_major, module_system, recommended_module_system to PackageMetrics and TransitivePackageMetrics, and breaking_change to PackageMetrics; and adds engine_requirement, engine_compatible, engine_context_source to PackageMetrics and TransitivePackageMetrics; and adds metadata.warnings and a scan-level runtime_context block, moving engine_context_source off the per-package models; and adds next_action to PackageMetrics and TransitivePackageMetrics and requires_constraint_widening to PackageMetrics, so every surface reads one next-action label instead of re-deriving it; and adds latest_preserving_module_system and module_system_note to PackageMetrics and TransitivePackageMetrics; and adds the standard/full profile split: metadata.profile, summary.transitive_packages, runtime_context.runtime_mismatch, affected_ranges/fixed_in on CVEInfo, recommended_version/required_by on TransitivePackageMetrics, and ignored_packages/upgrade_paths/manifest_lock_divergent at the root - the standard profile validates against export_schema_v1.6_standard.json) v1.6 adds unresolved_peers to PackageMetrics and TransitivePackageMetrics (peers a package declares that nothing installed within its reach satisfies) and peer_repairs at the root (how `ossiq apply` puts them back), and registry_status and deprecation_message to PackageMetrics and TransitivePackageMetrics (the registry's own verdict on the whole package, and the note behind it). v1.7 adds package_manager and package_manager_version to runtime_context (the CLI the project's package manager is driven through, and its detected version) and deprecates npm_cli_version, which they supersede; it also adds build_provenance, source_level and policy_violations to PackageMetrics and TransitivePackageMetrics (the registry's build evidence for the installed release, how well its source repository protects its history, and why it breaks the supply-chain policy set in the config file) and the next_action label 'Review provenance'. A document that declares an earlier version omits the new fields and never emits that label. v1.8 adds cutoff_held_fix to PackageMetrics and TransitivePackageMetrics (the nearest release that clears the package's CVEs when the package manager's release cutoff is the only thing refusing it, where an exception for that one release is written, and the command that writes it), and such a package reads 'Check for the Fix'. A document that declares an earlier version omits the field and keeps its earlier next_action.
  */
-export interface OSSIQExportSchemaV17 {
+export interface OSSIQExportSchemaV18 {
   /**
    * Metadata about the export itself
    */
@@ -16,7 +16,7 @@ export interface OSSIQExportSchemaV17 {
     /**
      * Version of the export schema format
      */
-    schema_version: "1.7";
+    schema_version: "1.8";
     /**
      * How much of the scan this document carries. Absent means full, the only profile this schema describes; a standard document validates against export_schema_v1.6_standard.json
      */
@@ -423,6 +423,10 @@ export interface PackageMetrics {
     | "Withheld by strategy"
     | null;
   /**
+   * The nearest release that clears this package's CVEs when the package manager's release cutoff is the only thing refusing it; null otherwise. Such a package reads 'Check for the Fix'
+   */
+  cutoff_held_fix?: CutoffHeldFixExport | null;
+  /**
    * Whether the installed version is a pre-release (alpha/beta/rc/dev)
    */
   is_prerelease: boolean;
@@ -615,6 +619,40 @@ export interface CVEInfo {
   [k: string]: unknown;
 }
 /**
+ * A release that clears the package's CVEs, refused only by the package manager's release cutoff.
+ */
+export interface CutoffHeldFixExport {
+  /**
+   * The nearest release that clears every qualifying CVE of the installed version
+   */
+  version: string;
+  /**
+   * When that release was published, ISO 8601
+   */
+  published_at: string;
+  /**
+   * The setting that refuses it, e.g. 'uv exclude-newer' or 'pnpm minimumReleaseAge'
+   */
+  refused_by: string;
+  /**
+   * The newest publish instant that setting admits for this package, ISO 8601
+   */
+  cutoff: string | null;
+  /**
+   * Where an exception for this one release is written, e.g. '[tool.uv] exclude-newer-package'
+   */
+  exception_setting: string;
+  /**
+   * IDs of the qualifying CVEs the release clears, one per advisory
+   */
+  fixes: string[];
+  /**
+   * The `ossiq upgrade start --override <package>==<version>` line that writes the exception and installs the release, carrying the project path and a non-default update-strategy tier
+   */
+  command: string;
+  [k: string]: unknown;
+}
+/**
  * Transitive impact of a direct dependency update on a single transitive package
  */
 export interface TransitiveImpactExport {
@@ -794,6 +832,10 @@ export interface TransitivePackageMetrics {
     | "Constrained. Check newer version"
     | "Withheld by strategy"
     | null;
+  /**
+   * The nearest release that clears this package's CVEs when the package manager's release cutoff is the only thing refusing it; null otherwise. Such a package reads 'Check for the Fix'
+   */
+  cutoff_held_fix?: CutoffHeldFixExport | null;
   /**
    * Releases that would have been the recommendation but were held back by a requires-consistency conflict; capped at one per ladder rung
    */

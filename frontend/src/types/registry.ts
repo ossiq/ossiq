@@ -1,4 +1,4 @@
-import type { CVEInfo, UnresolvedPeerExport } from './report'
+import type { CVEInfo, CutoffHeldFixExport, UnresolvedPeerExport } from './report'
 
 export type ConstraintType = 'DECLARED' | 'NARROWED' | 'PINNED' | 'ADDITIVE' | 'OVERRIDE'
 export type Severity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
@@ -57,6 +57,7 @@ export interface RegistryEntry {
   build_provenance: string | null
   source_level: string | null
   policy_violations: string[]
+  cutoff_held_fix: CutoffHeldFixExport | null
   childEdges: Map<number, EdgeData>
 }
 
@@ -113,6 +114,7 @@ export interface DirectEntry {
   build_provenance: string | null
   source_level: string | null
   policy_violations: string[]
+  cutoff_held_fix: CutoffHeldFixExport | null
   childRefs: Array<{ ref: number; edgeData: EdgeData }>
 }
 

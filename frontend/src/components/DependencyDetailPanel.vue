@@ -4,6 +4,7 @@ import type { SelectedNodeDetail, DependencyNode } from '@/types/dependency-tree
 import type { CVEInfo } from '@/types/report'
 import { computeDriftStatus, formatTimeLag, WHATS_NEXT_CLASS } from '@/composables/useReportFilters'
 import { buildBadge, sourceBadge } from '@/composables/provenanceBadges'
+import { heldFixReason } from '@/composables/cutoffHeldFix'
 
 const props = defineProps<{
   node: SelectedNodeDetail | null
@@ -135,6 +136,8 @@ const unresolvedPeers = computed(() => props.node?.unresolved_peers ?? [])
 const buildProvenance = computed(() => (props.node ? buildBadge(props.node) : null))
 const sourceProvenance = computed(() => (props.node ? sourceBadge(props.node) : null))
 const policyViolations = computed(() => props.node?.policy_violations ?? [])
+
+const cutoffHeldFix = computed(() => props.node?.cutoff_held_fix ?? null)
 
 const triageConfig: Record<string, { text: string; label: string }> = {
   evict: { text: 'text-red-700', label: 'EVICT' },
@@ -653,6 +656,19 @@ const transitiveCVEGroups = computed<TransitiveCVEGroup[]>(() => {
               </div>
               <p class="text-[11px] text-slate-500 leading-snug">{{ cve.summary }}</p>
             </div>
+          </div>
+
+          <!-- The fix exists; only the package manager's release cutoff keeps it out -->
+          <div
+            v-if="node && cutoffHeldFix"
+            class="mt-3 p-2 rounded border border-amber-200 bg-amber-50"
+            data-testid="cutoff-held-fix"
+          >
+            <p class="text-[11px] text-amber-900 leading-snug">{{ heldFixReason(cutoffHeldFix) }}.</p>
+            <p class="text-[11px] text-amber-900 leading-snug mt-1">
+              Exempt only that release in {{ cutoffHeldFix.exception_setting }} and install it:
+            </p>
+            <code class="block mt-1 font-mono text-[10px] text-slate-700 break-all">{{ cutoffHeldFix.command }}</code>
           </div>
 
           <!-- Via Transitive Dependencies -->

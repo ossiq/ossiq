@@ -8169,6 +8169,12 @@ function violationBadge(known, violations) {
 		title: violations.join("\n")
 	};
 }
+// src/composables/cutoffHeldFix.ts
+/** Why the fix is not installed, worded as `ossiq status` words it. */
+function heldFixReason(fix) {
+	const cutoff = fix.cutoff ? ` (cutoff ${fix.cutoff.slice(0, 10)})` : "";
+	return `${fix.version} fixes ${fix.fixes.join(", ")}, but ${fix.refused_by} refuses it${cutoff}`;
+}
 // src/explorer/config.ts
 var TREE_CONFIG = {
 	layout: {
@@ -8397,6 +8403,7 @@ function buildD3DataFromVisibleState(registry, state, ancestorNames = /* @__PURE
 				build_provenance: de?.build_provenance ?? null,
 				source_level: de?.source_level ?? null,
 				policy_violations: de?.policy_violations ?? [],
+				cutoff_held_fix: de?.cutoff_held_fix ?? null,
 				categories: ["production"],
 				children: children.length ? children : null,
 				_key: key,
@@ -8449,6 +8456,7 @@ function buildD3DataFromVisibleState(registry, state, ancestorNames = /* @__PURE
 			build_provenance: re?.build_provenance ?? null,
 			source_level: re?.source_level ?? null,
 			policy_violations: re?.policy_violations ?? [],
+			cutoff_held_fix: re?.cutoff_held_fix ?? null,
 			repo_url: re?.repo_url ?? null,
 			homepage_url: re?.homepage_url ?? null,
 			package_url: re?.package_url ?? null,
@@ -8650,118 +8658,119 @@ var _hoisted_11$2 = { class: "flex flex-wrap items-center gap-x-1.5 gap-y-0.5" }
 var _hoisted_12$2 = ["title"];
 var _hoisted_13$2 = ["onClick"];
 var _hoisted_14$2 = ["title"];
-var _hoisted_15$1 = {
-	key: 2,
+var _hoisted_15$1 = ["title"];
+var _hoisted_16$1 = {
+	key: 3,
 	class: "text-orange-500 font-black leading-none text-xs",
 	title: "Has transitive dependency CVEs"
 };
-var _hoisted_16$1 = {
-	key: 3,
+var _hoisted_17$1 = {
+	key: 4,
 	class: "material-symbols-rounded text-base text-zinc-400",
 	title: "Development dependency"
 };
-var _hoisted_17$1 = { class: "px-2 py-2 text-center" };
-var _hoisted_18$1 = ["href"];
-var _hoisted_19$1 = { class: "px-2 py-2" };
-var _hoisted_20$1 = { class: "flex items-center gap-1" };
-var _hoisted_21$1 = { class: "material-symbols-rounded text-base text-zinc-400" };
-var _hoisted_22$1 = { class: "px-2 py-2 text-xs text-zinc-800" };
-var _hoisted_23$1 = { class: "font-mono" };
-var _hoisted_24$1 = {
-	key: 0,
-	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-red-100 text-red-700 border border-red-300 rounded"
-};
+var _hoisted_18$1 = { class: "px-2 py-2 text-center" };
+var _hoisted_19$1 = ["href"];
+var _hoisted_20$1 = { class: "px-2 py-2" };
+var _hoisted_21$1 = { class: "flex items-center gap-1" };
+var _hoisted_22$1 = { class: "material-symbols-rounded text-base text-zinc-400" };
+var _hoisted_23$1 = { class: "px-2 py-2 text-xs text-zinc-800" };
+var _hoisted_24$1 = { class: "font-mono" };
 var _hoisted_25$1 = {
-	key: 1,
+	key: 0,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-red-100 text-red-700 border border-red-300 rounded"
 };
 var _hoisted_26$1 = {
-	key: 2,
+	key: 1,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-red-100 text-red-700 border border-red-300 rounded"
 };
 var _hoisted_27$1 = {
+	key: 2,
+	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-red-100 text-red-700 border border-red-300 rounded"
+};
+var _hoisted_28$1 = {
 	key: 3,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-yellow-100 text-yellow-700 border border-yellow-300 rounded"
 };
-var _hoisted_28$1 = {
+var _hoisted_29$1 = {
 	key: 4,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-yellow-100 text-yellow-700 border border-yellow-300 rounded"
 };
-var _hoisted_29$1 = {
+var _hoisted_30$1 = {
 	key: 5,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 border border-amber-300 rounded"
 };
-var _hoisted_30$1 = { class: "px-2 py-2 text-xs font-mono text-zinc-700" };
-var _hoisted_31$1 = ["title"];
-var _hoisted_32$1 = { class: "px-2 py-2 text-xs text-zinc-700" };
-var _hoisted_33$1 = { class: "px-2 py-2" };
+var _hoisted_31$1 = { class: "px-2 py-2 text-xs font-mono text-zinc-700" };
+var _hoisted_32$1 = ["title"];
+var _hoisted_33$1 = { class: "px-2 py-2 text-xs text-zinc-700" };
 var _hoisted_34$1 = { class: "px-2 py-2" };
-var _hoisted_35$1 = { class: "px-2 py-2 text-xs text-center" };
-var _hoisted_36$1 = { class: "px-2 py-2 text-center" };
-var _hoisted_37$1 = ["title"];
-var _hoisted_38$1 = {
+var _hoisted_35$1 = { class: "px-2 py-2" };
+var _hoisted_36$1 = { class: "px-2 py-2 text-xs text-center" };
+var _hoisted_37$1 = { class: "px-2 py-2 text-center" };
+var _hoisted_38$1 = ["title"];
+var _hoisted_39$1 = {
 	key: 1,
 	class: "text-zinc-300"
 };
-var _hoisted_39$1 = { class: "px-2 py-2 text-center" };
-var _hoisted_40$1 = ["title"];
-var _hoisted_41$1 = {
+var _hoisted_40$1 = { class: "px-2 py-2 text-center" };
+var _hoisted_41$1 = ["title"];
+var _hoisted_42$1 = {
 	key: 1,
 	class: "text-zinc-300"
 };
-var _hoisted_42$1 = { class: "px-2 py-2 text-xs" };
-var _hoisted_43$1 = {
+var _hoisted_43$1 = { class: "px-2 py-2 text-xs" };
+var _hoisted_44$1 = {
 	key: 0,
 	class: "font-mono font-semibold text-violet-700"
 };
-var _hoisted_44$1 = {
+var _hoisted_45$1 = {
 	key: 1,
 	class: "text-zinc-300"
 };
-var _hoisted_45$1 = ["title"];
-var _hoisted_46$1 = { class: "px-2 py-2 text-xs" };
-var _hoisted_47$1 = {
+var _hoisted_46$1 = ["title"];
+var _hoisted_47$1 = { class: "px-2 py-2 text-xs" };
+var _hoisted_48$1 = {
 	key: 1,
 	class: "text-zinc-300"
 };
-var _hoisted_48$1 = { class: "px-2 py-2" };
-var _hoisted_49$1 = { class: "flex flex-wrap gap-0.5" };
-var _hoisted_50$1 = ["href"];
-var _hoisted_51$1 = {
+var _hoisted_49$1 = { class: "px-2 py-2" };
+var _hoisted_50$1 = { class: "flex flex-wrap gap-0.5" };
+var _hoisted_51$1 = ["href"];
+var _hoisted_52$1 = {
 	key: 0,
 	class: "text-[9px] text-zinc-400 self-center"
 };
-var _hoisted_52$1 = {
+var _hoisted_53$1 = {
 	key: 1,
 	class: "text-xs text-zinc-300"
 };
-var _hoisted_53$1 = { class: "px-2 py-2 text-center" };
-var _hoisted_54$1 = ["title", "onClick"];
-var _hoisted_55$1 = {
+var _hoisted_54$1 = { class: "px-2 py-2 text-center" };
+var _hoisted_55$1 = ["title", "onClick"];
+var _hoisted_56$1 = {
 	key: 0,
 	class: "bg-stone-50"
 };
-var _hoisted_56$1 = {
+var _hoisted_57$1 = {
 	colspan: "15",
 	class: "px-6 py-3"
 };
-var _hoisted_57$1 = {
+var _hoisted_58$1 = {
 	key: 0,
 	class: "text-xs text-zinc-500 mb-2"
 };
-var _hoisted_58$1 = { class: "font-mono font-semibold text-zinc-700" };
-var _hoisted_59$1 = { class: "font-mono font-semibold text-violet-700" };
-var _hoisted_60$1 = { class: "w-full border-collapse text-xs" };
-var _hoisted_61$1 = { class: "font-mono px-2 py-1 text-zinc-700" };
+var _hoisted_59$1 = { class: "font-mono font-semibold text-zinc-700" };
+var _hoisted_60$1 = { class: "font-mono font-semibold text-violet-700" };
+var _hoisted_61$1 = { class: "w-full border-collapse text-xs" };
 var _hoisted_62$1 = { class: "font-mono px-2 py-1 text-zinc-700" };
 var _hoisted_63$1 = { class: "font-mono px-2 py-1 text-zinc-700" };
-var _hoisted_64$1 = { class: "font-mono px-2 py-1 text-zinc-500" };
-var _hoisted_65$1 = { class: "px-2 py-1 text-zinc-700" };
-var _hoisted_66$1 = {
+var _hoisted_64$1 = { class: "font-mono px-2 py-1 text-zinc-700" };
+var _hoisted_65$1 = { class: "font-mono px-2 py-1 text-zinc-500" };
+var _hoisted_66$1 = { class: "px-2 py-1 text-zinc-700" };
+var _hoisted_67$1 = {
 	key: 1,
 	class: "mt-2 text-xs text-red-600 font-medium"
 };
-var _hoisted_67$1 = { key: 0 };
+var _hoisted_68$1 = { key: 0 };
 // src/components/ReportTable.vue
 var ReportTable_default = /* @__PURE__ */ defineComponent({
 	__name: "ReportTable",
@@ -8984,67 +8993,73 @@ var ReportTable_default = /* @__PURE__ */ defineComponent({
 							class: "px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-red-700 text-white",
 							title: row.pkg.policy_violations.join("\n")
 						}, "policy", 8, _hoisted_14$2)) : createCommentVNode("", true),
-						row.hasTransitiveCve ? (openBlock(), createElementBlock("span", _hoisted_15$1, "*")) : createCommentVNode("", true),
-						row.isDev ? (openBlock(), createElementBlock("span", _hoisted_16$1, "logo_dev")) : createCommentVNode("", true)
+						row.pkg.cutoff_held_fix ? (openBlock(), createElementBlock("span", {
+							key: 2,
+							class: "px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-amber-100 text-amber-800",
+							title: unref(heldFixReason)(row.pkg.cutoff_held_fix),
+							"data-testid": "cutoff-held-fix-badge"
+						}, "fix held", 8, _hoisted_15$1)) : createCommentVNode("", true),
+						row.hasTransitiveCve ? (openBlock(), createElementBlock("span", _hoisted_16$1, "*")) : createCommentVNode("", true),
+						row.isDev ? (openBlock(), createElementBlock("span", _hoisted_17$1, "logo_dev")) : createCommentVNode("", true)
 					])]),
-					createBaseVNode("td", _hoisted_17$1, [row.cveCount > 0 ? (openBlock(), createElementBlock("a", {
+					createBaseVNode("td", _hoisted_18$1, [row.cveCount > 0 ? (openBlock(), createElementBlock("a", {
 						key: 0,
 						href: osvUrl(row.pkg.package_name, __props.registry),
 						target: "_blank",
 						class: "inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold text-white bg-[#ff4d00]"
-					}, [_cache[6] || (_cache[6] = createBaseVNode("span", { class: "material-symbols-rounded text-sm" }, "security", -1)), createTextVNode(" " + toDisplayString(row.cveCount), 1)], 8, _hoisted_18$1)) : createCommentVNode("", true)]),
-					createBaseVNode("td", _hoisted_19$1, [createBaseVNode("div", _hoisted_20$1, [createBaseVNode("span", _hoisted_21$1, toDisplayString(driftIcon(row.driftStatus)), 1), createBaseVNode("span", { class: normalizeClass(["px-2 py-0.5 rounded-full text-[10px] font-bold", driftClasses(row.driftStatus)]) }, toDisplayString(driftLabel(row.driftStatus)), 3)])]),
-					createBaseVNode("td", _hoisted_22$1, [createBaseVNode("span", _hoisted_23$1, toDisplayString(row.pkg.installed_version), 1), row.isPackageUnpublished ? (openBlock(), createElementBlock("span", _hoisted_24$1, "unpublished")) : row.isYanked ? (openBlock(), createElementBlock("span", _hoisted_25$1, "yanked")) : row.registryStatus === "quarantined" ? (openBlock(), createElementBlock("span", _hoisted_26$1, "quarantined")) : row.registryStatus === "archived" ? (openBlock(), createElementBlock("span", _hoisted_27$1, "archived")) : row.isDeprecated ? (openBlock(), createElementBlock("span", _hoisted_28$1, "deprecated")) : row.isPrerelease ? (openBlock(), createElementBlock("span", _hoisted_29$1, "pre")) : createCommentVNode("", true)]),
-					createBaseVNode("td", _hoisted_30$1, [createBaseVNode("div", null, toDisplayString(row.pkg.latest_version ?? "—"), 1), (openBlock(true), createElementBlock(Fragment, null, renderList(reachableRungs(row.pkg), (rung) => {
+					}, [_cache[6] || (_cache[6] = createBaseVNode("span", { class: "material-symbols-rounded text-sm" }, "security", -1)), createTextVNode(" " + toDisplayString(row.cveCount), 1)], 8, _hoisted_19$1)) : createCommentVNode("", true)]),
+					createBaseVNode("td", _hoisted_20$1, [createBaseVNode("div", _hoisted_21$1, [createBaseVNode("span", _hoisted_22$1, toDisplayString(driftIcon(row.driftStatus)), 1), createBaseVNode("span", { class: normalizeClass(["px-2 py-0.5 rounded-full text-[10px] font-bold", driftClasses(row.driftStatus)]) }, toDisplayString(driftLabel(row.driftStatus)), 3)])]),
+					createBaseVNode("td", _hoisted_23$1, [createBaseVNode("span", _hoisted_24$1, toDisplayString(row.pkg.installed_version), 1), row.isPackageUnpublished ? (openBlock(), createElementBlock("span", _hoisted_25$1, "unpublished")) : row.isYanked ? (openBlock(), createElementBlock("span", _hoisted_26$1, "yanked")) : row.registryStatus === "quarantined" ? (openBlock(), createElementBlock("span", _hoisted_27$1, "quarantined")) : row.registryStatus === "archived" ? (openBlock(), createElementBlock("span", _hoisted_28$1, "archived")) : row.isDeprecated ? (openBlock(), createElementBlock("span", _hoisted_29$1, "deprecated")) : row.isPrerelease ? (openBlock(), createElementBlock("span", _hoisted_30$1, "pre")) : createCommentVNode("", true)]),
+					createBaseVNode("td", _hoisted_31$1, [createBaseVNode("div", null, toDisplayString(row.pkg.latest_version ?? "—"), 1), (openBlock(true), createElementBlock(Fragment, null, renderList(reachableRungs(row.pkg), (rung) => {
 						return openBlock(), createElementBlock("div", {
 							key: rung.label,
 							class: "text-[9px] text-zinc-400",
 							title: `${rung.version} is the newest version reachable ${rung.label}`
-						}, toDisplayString(rung.label) + " " + toDisplayString(rung.version), 9, _hoisted_31$1);
+						}, toDisplayString(rung.label) + " " + toDisplayString(rung.version), 9, _hoisted_32$1);
 					}), 128))]),
-					createBaseVNode("td", _hoisted_32$1, toDisplayString(row.pkg.releases_lag ?? 0), 1),
-					createBaseVNode("td", _hoisted_33$1, [createBaseVNode("strong", { class: normalizeClass(["text-xs font-semibold", timeLagColor(row.pkg.time_lag_days)]) }, toDisplayString(row.timeLagDisplay), 3)]),
-					createBaseVNode("td", _hoisted_34$1, [createBaseVNode("strong", { class: normalizeClass(["text-xs font-semibold", timeLagColor(row.pkg.version_age_days)]) }, toDisplayString(row.versionAgeDisplay), 3)]),
-					createBaseVNode("td", _hoisted_35$1, [createBaseVNode("strong", { class: normalizeClass(["font-semibold", epssColor(row.pkg.epss)]) }, toDisplayString(formatEpss(row.pkg.epss)), 3)]),
-					createBaseVNode("td", _hoisted_36$1, [unref(buildBadge)(row.pkg) ? (openBlock(), createElementBlock("span", {
+					createBaseVNode("td", _hoisted_33$1, toDisplayString(row.pkg.releases_lag ?? 0), 1),
+					createBaseVNode("td", _hoisted_34$1, [createBaseVNode("strong", { class: normalizeClass(["text-xs font-semibold", timeLagColor(row.pkg.time_lag_days)]) }, toDisplayString(row.timeLagDisplay), 3)]),
+					createBaseVNode("td", _hoisted_35$1, [createBaseVNode("strong", { class: normalizeClass(["text-xs font-semibold", timeLagColor(row.pkg.version_age_days)]) }, toDisplayString(row.versionAgeDisplay), 3)]),
+					createBaseVNode("td", _hoisted_36$1, [createBaseVNode("strong", { class: normalizeClass(["font-semibold", epssColor(row.pkg.epss)]) }, toDisplayString(formatEpss(row.pkg.epss)), 3)]),
+					createBaseVNode("td", _hoisted_37$1, [unref(buildBadge)(row.pkg) ? (openBlock(), createElementBlock("span", {
 						key: 0,
 						class: normalizeClass(["inline-block whitespace-nowrap", unref(buildBadge)(row.pkg).classes]),
 						title: unref(buildBadge)(row.pkg).title
-					}, toDisplayString(unref(buildBadge)(row.pkg).label), 11, _hoisted_37$1)) : (openBlock(), createElementBlock("span", _hoisted_38$1, "—"))]),
-					createBaseVNode("td", _hoisted_39$1, [unref(sourceBadge)(row.pkg) ? (openBlock(), createElementBlock("span", {
+					}, toDisplayString(unref(buildBadge)(row.pkg).label), 11, _hoisted_38$1)) : (openBlock(), createElementBlock("span", _hoisted_39$1, "—"))]),
+					createBaseVNode("td", _hoisted_40$1, [unref(sourceBadge)(row.pkg) ? (openBlock(), createElementBlock("span", {
 						key: 0,
 						class: normalizeClass(["inline-block whitespace-nowrap", unref(sourceBadge)(row.pkg).classes]),
 						title: unref(sourceBadge)(row.pkg).title
-					}, toDisplayString(unref(sourceBadge)(row.pkg).label), 11, _hoisted_40$1)) : (openBlock(), createElementBlock("span", _hoisted_41$1, "—"))]),
-					createBaseVNode("td", _hoisted_42$1, [row.pkg.recommended_version ? (openBlock(), createElementBlock("span", _hoisted_43$1, toDisplayString(row.pkg.recommended_version), 1)) : (openBlock(), createElementBlock("span", _hoisted_44$1, "—")), widensConstraint(row.pkg) ? (openBlock(), createElementBlock("span", {
+					}, toDisplayString(unref(sourceBadge)(row.pkg).label), 11, _hoisted_41$1)) : (openBlock(), createElementBlock("span", _hoisted_42$1, "—"))]),
+					createBaseVNode("td", _hoisted_43$1, [row.pkg.recommended_version ? (openBlock(), createElementBlock("span", _hoisted_44$1, toDisplayString(row.pkg.recommended_version), 1)) : (openBlock(), createElementBlock("span", _hoisted_45$1, "—")), widensConstraint(row.pkg) ? (openBlock(), createElementBlock("span", {
 						key: 2,
 						class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 border border-amber-300 rounded",
 						title: widenTitle(row.pkg)
-					}, "widen", 8, _hoisted_45$1)) : createCommentVNode("", true)]),
-					createBaseVNode("td", _hoisted_46$1, [row.whatsNext ? (openBlock(), createElementBlock("span", {
+					}, "widen", 8, _hoisted_46$1)) : createCommentVNode("", true)]),
+					createBaseVNode("td", _hoisted_47$1, [row.whatsNext ? (openBlock(), createElementBlock("span", {
 						key: 0,
 						class: normalizeClass(["font-semibold", unref(WHATS_NEXT_CLASS)[row.whatsNext] ?? ""])
-					}, toDisplayString(row.whatsNext), 3)) : (openBlock(), createElementBlock("span", _hoisted_47$1, "—"))]),
-					createBaseVNode("td", _hoisted_48$1, [createBaseVNode("div", _hoisted_49$1, [row.license.length > 0 ? (openBlock(), createElementBlock(Fragment, { key: 0 }, [createBaseVNode("a", {
+					}, toDisplayString(row.whatsNext), 3)) : (openBlock(), createElementBlock("span", _hoisted_48$1, "—"))]),
+					createBaseVNode("td", _hoisted_49$1, [createBaseVNode("div", _hoisted_50$1, [row.license.length > 0 ? (openBlock(), createElementBlock(Fragment, { key: 0 }, [createBaseVNode("a", {
 						href: spdxUrl(row.license[0]),
 						target: "_blank",
 						rel: "noopener noreferrer",
 						class: "inline-flex px-1 py-0.5 rounded text-[9px] font-bold font-mono bg-zinc-100 text-zinc-600 hover:text-[#ff4d00] transition-colors border border-zinc-200"
-					}, toDisplayString(row.license[0]), 9, _hoisted_50$1), row.license.length > 1 ? (openBlock(), createElementBlock("span", _hoisted_51$1, "+" + toDisplayString(row.license.length - 1), 1)) : createCommentVNode("", true)], 64)) : (openBlock(), createElementBlock("span", _hoisted_52$1, "—"))])]),
-					createBaseVNode("td", _hoisted_53$1, [hasImpacts(row) ? (openBlock(), createElementBlock("button", {
+					}, toDisplayString(row.license[0]), 9, _hoisted_51$1), row.license.length > 1 ? (openBlock(), createElementBlock("span", _hoisted_52$1, "+" + toDisplayString(row.license.length - 1), 1)) : createCommentVNode("", true)], 64)) : (openBlock(), createElementBlock("span", _hoisted_53$1, "—"))])]),
+					createBaseVNode("td", _hoisted_54$1, [hasImpacts(row) ? (openBlock(), createElementBlock("button", {
 						key: 0,
 						class: normalizeClass(["inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors", hasConflict(row) ? "bg-yellow-100 text-amber-800 border-yellow-300 hover:bg-yellow-200" : "bg-violet-100 text-violet-800 border-violet-300 hover:bg-violet-200"]),
 						title: hasConflict(row) ? "Transitive conflict — click to expand" : "Transitive impacts — click to expand",
 						onClick: withModifiers(($event) => toggleImpact(row.pkg.package_name), ["stop"])
-					}, [createBaseVNode("span", null, toDisplayString(hasConflict(row) ? "⚠" : "↳"), 1), createBaseVNode("span", null, toDisplayString(row.pkg.update_transitive_impacts.length), 1)], 10, _hoisted_54$1)) : createCommentVNode("", true)])
-				]), hasImpacts(row) && expandedImpacts.value.has(row.pkg.package_name) ? (openBlock(), createElementBlock("tr", _hoisted_55$1, [createBaseVNode("td", _hoisted_56$1, [
-					row.pkg.recommended_version ? (openBlock(), createElementBlock("p", _hoisted_57$1, [
+					}, [createBaseVNode("span", null, toDisplayString(hasConflict(row) ? "⚠" : "↳"), 1), createBaseVNode("span", null, toDisplayString(row.pkg.update_transitive_impacts.length), 1)], 10, _hoisted_55$1)) : createCommentVNode("", true)])
+				]), hasImpacts(row) && expandedImpacts.value.has(row.pkg.package_name) ? (openBlock(), createElementBlock("tr", _hoisted_56$1, [createBaseVNode("td", _hoisted_57$1, [
+					row.pkg.recommended_version ? (openBlock(), createElementBlock("p", _hoisted_58$1, [
 						_cache[7] || (_cache[7] = createTextVNode(" Recommended update: ", -1)),
-						createBaseVNode("span", _hoisted_58$1, toDisplayString(row.pkg.installed_version), 1),
+						createBaseVNode("span", _hoisted_59$1, toDisplayString(row.pkg.installed_version), 1),
 						_cache[8] || (_cache[8] = createTextVNode(" → ", -1)),
-						createBaseVNode("span", _hoisted_59$1, toDisplayString(row.pkg.recommended_version), 1)
+						createBaseVNode("span", _hoisted_60$1, toDisplayString(row.pkg.recommended_version), 1)
 					])) : createCommentVNode("", true),
-					createBaseVNode("table", _hoisted_60$1, [_cache[9] || (_cache[9] = createBaseVNode("thead", null, [createBaseVNode("tr", null, [
+					createBaseVNode("table", _hoisted_61$1, [_cache[9] || (_cache[9] = createBaseVNode("thead", null, [createBaseVNode("tr", null, [
 						createBaseVNode("th", { class: "px-2 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-zinc-400 border-b border-zinc-200" }, "Package"),
 						createBaseVNode("th", { class: "px-2 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-zinc-400 border-b border-zinc-200" }, "Current"),
 						createBaseVNode("th", { class: "px-2 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-zinc-400 border-b border-zinc-200" }, "Projected"),
@@ -9055,16 +9070,16 @@ var ReportTable_default = /* @__PURE__ */ defineComponent({
 							key: impact.package_name,
 							class: normalizeClass(impactRowClass(impact))
 						}, [
-							createBaseVNode("td", _hoisted_61$1, toDisplayString(impact.package_name), 1),
-							createBaseVNode("td", _hoisted_62$1, toDisplayString(impact.current_version ?? "(new)"), 1),
-							createBaseVNode("td", _hoisted_63$1, toDisplayString(impact.projected_version ?? "—"), 1),
-							createBaseVNode("td", _hoisted_64$1, toDisplayString(impact.new_constraint), 1),
-							createBaseVNode("td", _hoisted_65$1, toDisplayString(impactStatus(impact)), 1)
+							createBaseVNode("td", _hoisted_62$1, toDisplayString(impact.package_name), 1),
+							createBaseVNode("td", _hoisted_63$1, toDisplayString(impact.current_version ?? "(new)"), 1),
+							createBaseVNode("td", _hoisted_64$1, toDisplayString(impact.projected_version ?? "—"), 1),
+							createBaseVNode("td", _hoisted_65$1, toDisplayString(impact.new_constraint), 1),
+							createBaseVNode("td", _hoisted_66$1, toDisplayString(impactStatus(impact)), 1)
 						], 2);
 					}), 128))])]),
-					row.pkg.update_transitive_impacts.some((i) => i.has_conflict) ? (openBlock(), createElementBlock("p", _hoisted_66$1, " ✗ No conflict-free candidate found — this recommendation may not be fully actionable. ")) : createCommentVNode("", true)
+					row.pkg.update_transitive_impacts.some((i) => i.has_conflict) ? (openBlock(), createElementBlock("p", _hoisted_67$1, " ✗ No conflict-free candidate found — this recommendation may not be fully actionable. ")) : createCommentVNode("", true)
 				])])) : createCommentVNode("", true)], 64);
-			}), 128)), __props.rows.length === 0 ? (openBlock(), createElementBlock("tr", _hoisted_67$1, [..._cache[10] || (_cache[10] = [createBaseVNode("td", {
+			}), 128)), __props.rows.length === 0 ? (openBlock(), createElementBlock("tr", _hoisted_68$1, [..._cache[10] || (_cache[10] = [createBaseVNode("td", {
 				colspan: "15",
 				class: "px-6 py-8 text-center text-sm text-zinc-400"
 			}, " No dependencies match the current filters. ", -1)])])) : createCommentVNode("", true)])])])]);
@@ -9482,27 +9497,35 @@ var _hoisted_124 = { class: "bg-slate-100 px-1 rounded text-[8px] font-medium te
 var _hoisted_125 = { class: "text-[11px] text-slate-500 leading-snug" };
 var _hoisted_126 = {
 	key: 2,
+	class: "mt-3 p-2 rounded border border-amber-200 bg-amber-50",
+	"data-testid": "cutoff-held-fix"
+};
+var _hoisted_127 = { class: "text-[11px] text-amber-900 leading-snug" };
+var _hoisted_128 = { class: "text-[11px] text-amber-900 leading-snug mt-1" };
+var _hoisted_129 = { class: "block mt-1 font-mono text-[10px] text-slate-700 break-all" };
+var _hoisted_130 = {
+	key: 3,
 	class: "mt-6"
 };
-var _hoisted_127 = { class: "flex items-center gap-2 mb-3" };
-var _hoisted_128 = { class: "px-2 py-0.5 bg-slate-100 text-slate-500 text-[9px] font-bold rounded-full border border-slate-200" };
-var _hoisted_129 = { class: "space-y-5 divide-y divide-slate-100" };
-var _hoisted_130 = { class: "flex items-center gap-2 mb-0" };
-var _hoisted_131 = ["title", "onClick"];
-var _hoisted_132 = { class: "text-[10px] font-mono text-slate-400 shrink-0" };
-var _hoisted_133 = { class: "px-1.5 py-0.5 bg-rose-100 text-rose-600 text-[9px] font-bold rounded-full ml-auto shrink-0" };
-var _hoisted_134 = { class: "divide-y divide-slate-100" };
-var _hoisted_135 = { class: "flex items-center gap-2 mb-1" };
-var _hoisted_136 = ["href"];
-var _hoisted_137 = { class: "hover:underline" };
-var _hoisted_138 = { class: "bg-slate-100 px-1 rounded text-[8px] font-medium text-slate-600 border border-slate-200 uppercase ml-auto shrink-0" };
-var _hoisted_139 = { class: "text-[11px] text-slate-500 leading-snug" };
-var _hoisted_140 = {
+var _hoisted_131 = { class: "flex items-center gap-2 mb-3" };
+var _hoisted_132 = { class: "px-2 py-0.5 bg-slate-100 text-slate-500 text-[9px] font-bold rounded-full border border-slate-200" };
+var _hoisted_133 = { class: "space-y-5 divide-y divide-slate-100" };
+var _hoisted_134 = { class: "flex items-center gap-2 mb-0" };
+var _hoisted_135 = ["title", "onClick"];
+var _hoisted_136 = { class: "text-[10px] font-mono text-slate-400 shrink-0" };
+var _hoisted_137 = { class: "px-1.5 py-0.5 bg-rose-100 text-rose-600 text-[9px] font-bold rounded-full ml-auto shrink-0" };
+var _hoisted_138 = { class: "divide-y divide-slate-100" };
+var _hoisted_139 = { class: "flex items-center gap-2 mb-1" };
+var _hoisted_140 = ["href"];
+var _hoisted_141 = { class: "hover:underline" };
+var _hoisted_142 = { class: "bg-slate-100 px-1 rounded text-[8px] font-medium text-slate-600 border border-slate-200 uppercase ml-auto shrink-0" };
+var _hoisted_143 = { class: "text-[11px] text-slate-500 leading-snug" };
+var _hoisted_144 = {
 	key: 0,
 	class: "flex flex-wrap gap-2"
 };
-var _hoisted_141 = ["href"];
-var _hoisted_142 = {
+var _hoisted_145 = ["href"];
+var _hoisted_146 = {
 	key: 1,
 	class: "text-[10px] text-slate-400 italic"
 };
@@ -9664,6 +9687,7 @@ var DependencyDetailPanel_default = /* @__PURE__ */ defineComponent({
 		const buildProvenance = computed(() => props.node ? buildBadge(props.node) : null);
 		const sourceProvenance = computed(() => props.node ? sourceBadge(props.node) : null);
 		const policyViolations = computed(() => props.node?.policy_violations ?? []);
+		const cutoffHeldFix = computed(() => props.node?.cutoff_held_fix ?? null);
 		const triageConfig = {
 			evict: {
 				text: "text-red-700",
@@ -9916,44 +9940,49 @@ var DependencyDetailPanel_default = /* @__PURE__ */ defineComponent({
 							createBaseVNode("span", _hoisted_124, toDisplayString(cve.source), 1)
 						]), createBaseVNode("p", _hoisted_125, toDisplayString(cve.summary), 1)]);
 					}), 128))])),
-					transitiveCVEGroups.value.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_126, [createBaseVNode("div", _hoisted_127, [_cache[45] || (_cache[45] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Via Transitive Dependencies", -1)), createBaseVNode("span", _hoisted_128, toDisplayString(transitiveCVEGroups.value.length), 1)]), createBaseVNode("div", _hoisted_129, [(openBlock(true), createElementBlock(Fragment, null, renderList(transitiveCVEGroups.value, (group) => {
-						return openBlock(), createElementBlock("div", { key: `${group.name}@${group.version}` }, [createBaseVNode("div", _hoisted_130, [
+					__props.node && cutoffHeldFix.value ? (openBlock(), createElementBlock("div", _hoisted_126, [
+						createBaseVNode("p", _hoisted_127, toDisplayString(unref(heldFixReason)(cutoffHeldFix.value)) + ".", 1),
+						createBaseVNode("p", _hoisted_128, " Exempt only that release in " + toDisplayString(cutoffHeldFix.value.exception_setting) + " and install it: ", 1),
+						createBaseVNode("code", _hoisted_129, toDisplayString(cutoffHeldFix.value.command), 1)
+					])) : createCommentVNode("", true),
+					transitiveCVEGroups.value.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_130, [createBaseVNode("div", _hoisted_131, [_cache[45] || (_cache[45] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Via Transitive Dependencies", -1)), createBaseVNode("span", _hoisted_132, toDisplayString(transitiveCVEGroups.value.length), 1)]), createBaseVNode("div", _hoisted_133, [(openBlock(true), createElementBlock(Fragment, null, renderList(transitiveCVEGroups.value, (group) => {
+						return openBlock(), createElementBlock("div", { key: `${group.name}@${group.version}` }, [createBaseVNode("div", _hoisted_134, [
 							createBaseVNode("button", {
 								class: "font-mono text-[11px] font-bold text-slate-700 hover:text-sky-600 transition-colors text-left truncate cursor-pointer",
 								title: `Navigate to ${group.name}`,
 								onClick: ($event) => emit("selectNode", group.name)
-							}, toDisplayString(group.name), 9, _hoisted_131),
-							createBaseVNode("span", _hoisted_132, "v" + toDisplayString(group.version), 1),
-							createBaseVNode("span", _hoisted_133, toDisplayString(group.cves.length), 1)
-						]), createBaseVNode("div", _hoisted_134, [(openBlock(true), createElementBlock(Fragment, null, renderList(group.cves, (cve) => {
+							}, toDisplayString(group.name), 9, _hoisted_135),
+							createBaseVNode("span", _hoisted_136, "v" + toDisplayString(group.version), 1),
+							createBaseVNode("span", _hoisted_137, toDisplayString(group.cves.length), 1)
+						]), createBaseVNode("div", _hoisted_138, [(openBlock(true), createElementBlock(Fragment, null, renderList(group.cves, (cve) => {
 							return openBlock(), createElementBlock("div", {
 								key: cve.id,
 								class: "py-1"
-							}, [createBaseVNode("div", _hoisted_135, [
+							}, [createBaseVNode("div", _hoisted_139, [
 								createBaseVNode("span", { class: normalizeClass(["text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase shrink-0", cveStyle(cve.severity).badge]) }, toDisplayString(cve.severity), 3),
 								createBaseVNode("a", {
 									href: cve.link,
 									target: "_blank",
 									rel: "noopener noreferrer",
 									class: "font-mono text-[10px] text-sky-600 font-bold inline-flex items-center gap-0.5"
-								}, [createBaseVNode("span", _hoisted_137, toDisplayString(cve.id), 1), _cache[46] || (_cache[46] = createBaseVNode("span", {
+								}, [createBaseVNode("span", _hoisted_141, toDisplayString(cve.id), 1), _cache[46] || (_cache[46] = createBaseVNode("span", {
 									class: "material-symbols-rounded leading-none hover:no-underline text-slate-400",
 									style: { "font-size": "14px" }
-								}, "open_in_new", -1))], 8, _hoisted_136),
-								createBaseVNode("span", _hoisted_138, toDisplayString(cve.source), 1)
-							]), createBaseVNode("p", _hoisted_139, toDisplayString(cve.summary), 1)]);
+								}, "open_in_new", -1))], 8, _hoisted_140),
+								createBaseVNode("span", _hoisted_142, toDisplayString(cve.source), 1)
+							]), createBaseVNode("p", _hoisted_143, toDisplayString(cve.summary), 1)]);
 						}), 128))])]);
 					}), 128))])])) : createCommentVNode("", true)
 				]),
-				createBaseVNode("section", null, [_cache[47] || (_cache[47] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-2" }, "License", -1)), __props.node.license && __props.node.license.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_140, [(openBlock(true), createElementBlock(Fragment, null, renderList(__props.node.license, (lic) => {
+				createBaseVNode("section", null, [_cache[47] || (_cache[47] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-2" }, "License", -1)), __props.node.license && __props.node.license.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_144, [(openBlock(true), createElementBlock(Fragment, null, renderList(__props.node.license, (lic) => {
 					return openBlock(), createElementBlock("a", {
 						key: lic,
 						href: `https://spdx.org/licenses/${lic}.html`,
 						target: "_blank",
 						rel: "noopener noreferrer",
 						class: "inline-flex items-center px-2 py-0.5 text-[9px] font-bold font-mono bg-slate-100 text-slate-600 border border-slate-200 hover:bg-sky-50 hover:text-sky-600 hover:border-sky-200 transition-colors"
-					}, toDisplayString(lic), 9, _hoisted_141);
-				}), 128))])) : (openBlock(), createElementBlock("p", _hoisted_142, "License data not available."))])
+					}, toDisplayString(lic), 9, _hoisted_145);
+				}), 128))])) : (openBlock(), createElementBlock("p", _hoisted_146, "License data not available."))])
 			])])) : createCommentVNode("", true)], 2);
 		};
 	}
@@ -10069,7 +10098,8 @@ var ScanReportView_default = /* @__PURE__ */ defineComponent({
 				unresolved_peers: row.pkg.unresolved_peers ?? [],
 				build_provenance: row.pkg.build_provenance ?? null,
 				source_level: row.pkg.source_level ?? null,
-				policy_violations: row.pkg.policy_violations ?? []
+				policy_violations: row.pkg.policy_violations ?? [],
+				cutoff_held_fix: row.pkg.cutoff_held_fix ?? null
 			};
 			const transitives = store.report?.transitive_packages ?? [];
 			const subtreePackages = [];
@@ -15028,6 +15058,7 @@ function useD3Tree(options) {
 			build_provenance: d.data.build_provenance,
 			source_level: d.data.source_level,
 			policy_violations: d.data.policy_violations,
+			cutoff_held_fix: d.data.cutoff_held_fix,
 			dependencies: d.data.dependencies,
 			optional_dependencies: d.data.optional_dependencies
 		});
@@ -16864,6 +16895,7 @@ function buildPackageRegistry(report) {
 		build_provenance: pkg.build_provenance ?? null,
 		source_level: pkg.source_level ?? null,
 		policy_violations: pkg.policy_violations ?? [],
+		cutoff_held_fix: pkg.cutoff_held_fix ?? null,
 		childEdges: /* @__PURE__ */ new Map()
 	});
 	const cveMap = /* @__PURE__ */ new Map();
@@ -16932,6 +16964,7 @@ function buildPackageRegistry(report) {
 		build_provenance: pkg.build_provenance ?? null,
 		source_level: pkg.source_level ?? null,
 		policy_violations: pkg.policy_violations ?? [],
+		cutoff_held_fix: pkg.cutoff_held_fix ?? null,
 		childRefs: []
 	});
 	function walkNode(treeNode, parentRegistryId, parentDirectName) {
@@ -17239,7 +17272,7 @@ var TransitiveDependenciesView_vue_vue_type_script_setup_true_lang_default = /*@
 					showLegend.value ? (openBlock(), createElementBlock("div", _hoisted_7, [createBaseVNode("div", _hoisted_8, [_cache[20] || (_cache[20] = createBaseVNode("span", { class: "font-semibold text-slate-900 uppercase tracking-wide text-[10px]" }, "Legend", -1)), createBaseVNode("button", {
 						class: "text-slate-400 hover:text-slate-700 leading-none",
 						onClick: _cache[6] || (_cache[6] = ($event) => showLegend.value = false)
-					}, [..._cache[19] || (_cache[19] = [createBaseVNode("span", { class: "material-symbols-rounded text-base leading-none" }, "close", -1)])])]), _cache[21] || (_cache[21] = createStaticVNode("<div data-v-c688b550><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-c688b550>Node colors</p><div class=\"space-y-1.5\" data-v-c688b550><div class=\"flex items-center gap-2\" data-v-c688b550><span class=\"inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0 text-[8px] font-bold\" style=\"background:#fecaca;outline:2px solid #dc2626;outline-offset:-1px;\" data-v-c688b550>!</span><span data-v-c688b550><strong class=\"text-slate-800\" data-v-c688b550>CVE detected</strong> — known vulnerability</span></div><div class=\"flex items-center gap-2\" data-v-c688b550><span class=\"inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0 text-[8px] font-bold text-white\" style=\"background:#f3e8ff;outline:2px dashed #7e22ce;outline-offset:-1px;\" data-v-c688b550>✕</span><span data-v-c688b550><strong class=\"text-slate-800\" data-v-c688b550>Yanked</strong> — version retracted by publisher</span></div><div class=\"flex items-center gap-2\" data-v-c688b550><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fef08a;outline:2px dashed #a16207;outline-offset:-1px;\" data-v-c688b550></span><span data-v-c688b550><strong class=\"text-slate-800\" data-v-c688b550>Narrowed</strong> — bounded range (e.g. <code data-v-c688b550>&lt;y</code>)</span></div><div class=\"flex items-center gap-2\" data-v-c688b550><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#ffedd5;outline:3px solid #c2410c;outline-offset:-1px;\" data-v-c688b550></span><span data-v-c688b550><strong class=\"text-slate-800\" data-v-c688b550>Pinned</strong> — exact version (e.g. <code data-v-c688b550>1.2.3</code>)</span></div><div class=\"flex items-center gap-2\" data-v-c688b550><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fed7aa;outline:3px dashed #ea580c;outline-offset:-1px;\" data-v-c688b550></span><span data-v-c688b550><strong class=\"text-slate-800\" data-v-c688b550>Override</strong> — forced version replacement</span></div><div class=\"flex items-center gap-2\" data-v-c688b550><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#bbf7d0;outline:2px dotted #16a34a;outline-offset:-1px;\" data-v-c688b550></span><span data-v-c688b550><strong class=\"text-slate-800\" data-v-c688b550>Additive</strong> — external constraint file</span></div><div class=\"flex items-center gap-2\" data-v-c688b550><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fef3c7;outline:2px dotted #b45309;outline-offset:-1px;\" data-v-c688b550></span><span data-v-c688b550><strong class=\"text-slate-800\" data-v-c688b550>Pre-release</strong> — alpha/beta/rc version installed</span></div><div class=\"flex items-center gap-2\" data-v-c688b550><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#bfdbfe;outline:2px solid #1d4ed8;outline-offset:-1px;\" data-v-c688b550></span><span data-v-c688b550><strong class=\"text-slate-800\" data-v-c688b550>Default</strong> — no specific concern</span></div></div></div><div data-v-c688b550><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-c688b550>Interactions</p><ul class=\"space-y-1 text-slate-600 leading-snug\" data-v-c688b550><li data-v-c688b550>Click a <strong data-v-c688b550>tree edge</strong> → selects the child node</li><li data-v-c688b550>Click a <strong data-v-c688b550>dashed line</strong> → selects the connected duplicate</li><li data-v-c688b550>Click a <strong data-v-c688b550>folded node</strong> → navigate into its subtree</li><li data-v-c688b550>Click <strong data-v-c688b550>phantom root</strong> or back line → go back one step</li><li data-v-c688b550>Click <strong data-v-c688b550>background</strong> → exit focus mode</li></ul></div><div data-v-c688b550><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-c688b550>Duplicate packages</p><p class=\"text-slate-600 leading-snug\" data-v-c688b550> Dashed curved lines connect nodes sharing the same <em data-v-c688b550>name@version</em> across different subtrees. Clicking any one highlights all occurrences. </p></div>", 3))])) : createCommentVNode("", true)
+					}, [..._cache[19] || (_cache[19] = [createBaseVNode("span", { class: "material-symbols-rounded text-base leading-none" }, "close", -1)])])]), _cache[21] || (_cache[21] = createStaticVNode("<div data-v-b793e49f><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-b793e49f>Node colors</p><div class=\"space-y-1.5\" data-v-b793e49f><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0 text-[8px] font-bold\" style=\"background:#fecaca;outline:2px solid #dc2626;outline-offset:-1px;\" data-v-b793e49f>!</span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>CVE detected</strong> — known vulnerability</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0 text-[8px] font-bold text-white\" style=\"background:#f3e8ff;outline:2px dashed #7e22ce;outline-offset:-1px;\" data-v-b793e49f>✕</span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Yanked</strong> — version retracted by publisher</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fef08a;outline:2px dashed #a16207;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Narrowed</strong> — bounded range (e.g. <code data-v-b793e49f>&lt;y</code>)</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#ffedd5;outline:3px solid #c2410c;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Pinned</strong> — exact version (e.g. <code data-v-b793e49f>1.2.3</code>)</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fed7aa;outline:3px dashed #ea580c;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Override</strong> — forced version replacement</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#bbf7d0;outline:2px dotted #16a34a;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Additive</strong> — external constraint file</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fef3c7;outline:2px dotted #b45309;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Pre-release</strong> — alpha/beta/rc version installed</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#bfdbfe;outline:2px solid #1d4ed8;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Default</strong> — no specific concern</span></div></div></div><div data-v-b793e49f><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-b793e49f>Interactions</p><ul class=\"space-y-1 text-slate-600 leading-snug\" data-v-b793e49f><li data-v-b793e49f>Click a <strong data-v-b793e49f>tree edge</strong> → selects the child node</li><li data-v-b793e49f>Click a <strong data-v-b793e49f>dashed line</strong> → selects the connected duplicate</li><li data-v-b793e49f>Click a <strong data-v-b793e49f>folded node</strong> → navigate into its subtree</li><li data-v-b793e49f>Click <strong data-v-b793e49f>phantom root</strong> or back line → go back one step</li><li data-v-b793e49f>Click <strong data-v-b793e49f>background</strong> → exit focus mode</li></ul></div><div data-v-b793e49f><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-b793e49f>Duplicate packages</p><p class=\"text-slate-600 leading-snug\" data-v-b793e49f> Dashed curved lines connect nodes sharing the same <em data-v-b793e49f>name@version</em> across different subtrees. Clicking any one highlights all occurrences. </p></div>", 3))])) : createCommentVNode("", true)
 				]),
 				unref(canGoBack) ? (openBlock(), createBlock(NavigationBreadcrumb_default, {
 					key: 0,
@@ -17292,7 +17325,7 @@ var _plugin_vue_export_helper_default = (sfc, props) => {
 	return target;
 };
 // src/views/TransitiveDependenciesView.vue
-var TransitiveDependenciesView_default = /*#__PURE__*/ _plugin_vue_export_helper_default(TransitiveDependenciesView_vue_vue_type_script_setup_true_lang_default, [["__scopeId", "data-v-c688b550"]]);
+var TransitiveDependenciesView_default = /*#__PURE__*/ _plugin_vue_export_helper_default(TransitiveDependenciesView_vue_vue_type_script_setup_true_lang_default, [["__scopeId", "data-v-b793e49f"]]);
 // src/router/index.ts
 var router = createRouter({
 	history: createWebHashHistory(),
@@ -17874,6 +17907,10 @@ app.mount("#app");</script>
 
   .mt-2 {
     margin-top: calc(var(--spacing) * 2);
+  }
+
+  .mt-3 {
+    margin-top: calc(var(--spacing) * 3);
   }
 
   .mt-4 {
@@ -18664,6 +18701,10 @@ app.mount("#app");</script>
 
   .p-1 {
     padding: var(--spacing);
+  }
+
+  .p-2 {
+    padding: calc(var(--spacing) * 2);
   }
 
   .p-3 {
@@ -19560,39 +19601,39 @@ body {
   border-bottom-color: #4800E2;
 }
 
-[data-v-c688b550] .node {
+[data-v-b793e49f] .node {
   cursor: pointer;
 }
-[data-v-c688b550] .node circle {
+[data-v-b793e49f] .node circle {
   stroke-width: 2.5px;
   transition: all 0.2s;
 }
-[data-v-c688b550] .node:hover circle {
+[data-v-b793e49f] .node:hover circle {
   r: 8px;
   filter: brightness(1.1);
 }
-[data-v-c688b550] .node text {
+[data-v-b793e49f] .node text {
   font: 12px sans-serif;
   transition: opacity 0.2s;
 }
-[data-v-c688b550] .node-label {
+[data-v-b793e49f] .node-label {
   font-size: 12px;
   font-weight: bold;
   fill: #1e293b;
 }
-[data-v-c688b550] .version-label {
+[data-v-b793e49f] .version-label {
   font-size: 10px;
   fill: #64748b;
   font-weight: normal;
 }
-[data-v-c688b550] .link {
+[data-v-b793e49f] .link {
   fill: none;
   stroke: #cbd5e1;
   stroke-width: 2.5px;
   opacity: 0.7;
   transition: all 0.3s;
 }
-[data-v-c688b550] .link-same-version {
+[data-v-b793e49f] .link-same-version {
   fill: none;
   stroke: #94a3b8;
   stroke-width: 1px;

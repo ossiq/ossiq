@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { isActionable, useReportFilters, type ReportRow } from '../composables/useReportFilters'
 import { useOssiqStore } from '../stores/ossiq'
-import type { OSSIQExportSchemaV17, PackageMetrics } from '../types/report'
+import type { OSSIQExportSchemaV18, PackageMetrics } from '../types/report'
 
 function row(over: Partial<PackageMetrics>, rowOver: Partial<ReportRow> = {}): ReportRow {
   const pkg = {
@@ -37,7 +37,7 @@ function row(over: Partial<PackageMetrics>, rowOver: Partial<ReportRow> = {}): R
   }
 }
 
-function reportWith(pkg: Partial<PackageMetrics>): OSSIQExportSchemaV17 {
+function reportWith(pkg: Partial<PackageMetrics>): OSSIQExportSchemaV18 {
   return {
     project: { name: 'demo', registry: 'npm' },
     production_packages: [
@@ -57,7 +57,7 @@ function reportWith(pkg: Partial<PackageMetrics>): OSSIQExportSchemaV17 {
     development_packages: [],
     transitive_packages: [],
     dependency_tree: [],
-  } as unknown as OSSIQExportSchemaV17
+  } as unknown as OSSIQExportSchemaV18
 }
 
 describe("the report's What's Next column", () => {
