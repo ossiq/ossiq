@@ -1,10 +1,11 @@
 """Shared Rich-rendering utilities for transitive impact display."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from rich.table import Table
 
-from ossiq.domain.common import RegistryStatus, RejectionDetail
+from ossiq.domain.common import CutoffHeldFix, RegistryStatus, RejectionDetail
 from ossiq.domain.provenance import SourceLevel, TrustTier
 from ossiq.domain.update_plan import ImpactKind, TransitiveImpact
 from ossiq.domain.version import (
@@ -16,8 +17,10 @@ from ossiq.domain.version import (
     VERSION_LATEST,
     VersionsDifference,
 )
+from ossiq.messages import HELP_CUTOFF_HELD_FIX, HELP_CUTOFF_HELD_FIX_HEADER, HELP_CUTOFF_HELD_FIX_HINT
 from ossiq.risk.maintenance import NOT_MAINTAINED, MaintenanceState
 from ossiq.risk.triage import ACTION_EVICT, ACTION_PATCH, ACTION_REFACTOR, ACTION_RETAIN, TriageResult
+from ossiq.service.project.cutoff_fixes import exemption_command
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.project.next_action import (
     CHECK_FOR_THE_FIX,
@@ -97,6 +100,46 @@ def format_cutoff(cutoff: datetime) -> str:
     misreport which side of it a same-day release falls on.
     """
     return cutoff.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def cutoff_fix_lines(
+    fixes: Sequence[CutoffHeldFix], project_path: str, update_strategy: str | None = None
+) -> list[str]:
+    """The block that closes a report holding CVE fixes the release cutoff refuses: which, then one command.
+
+    Plain text with no markup, so a caller escapes it before handing it to Rich.
+
+    Args:
+        fixes: The held fixes; a package listed twice is shown and exempted once.
+        project_path: The scanned project, named in the command.
+        update_strategy: The tier the report was made under, carried into the command.
+
+    Returns:
+        A header, one line per fix, the explanation and the `ossiq upgrade start --override ...` command,
+        or [] when nothing is held.
+    """
+    by_package = {fix.package_name: fix for fix in fixes}
+    if not by_package:
+        return []
+    first = next(iter(by_package.values()))
+    cutoffs = {fix.cutoff for fix in by_package.values()}
+    # Per-package cutoffs can differ; a single date is only stated when it is the one that applies to all.
+    cutoff = f" ({format_cutoff(first.cutoff)})" if len(cutoffs) == 1 and first.cutoff is not None else ""
+    return [
+        HELP_CUTOFF_HELD_FIX_HEADER.format(setting=first.enforced_by, cutoff=cutoff),
+        *(
+            "  "
+            + HELP_CUTOFF_HELD_FIX.format(
+                package=fix.package_name,
+                installed=fix.installed_version,
+                version=fix.version,
+                fixes=", ".join(fix.fixes),
+            )
+            for fix in by_package.values()
+        ),
+        HELP_CUTOFF_HELD_FIX_HINT.format(exception_setting=first.exception_setting),
+        "  " + exemption_command(project_path, by_package.values(), update_strategy),
+    ]
 
 
 def format_time_delta(days: int | None, lag_threshold_days: int) -> str:

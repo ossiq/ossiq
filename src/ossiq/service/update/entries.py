@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from datetime import datetime
 
 from ossiq.domain.common import WIDENING_RUNGS, ConstraintType, CooldownHold
 from ossiq.domain.update_plan import ImpactKind, RecommendationReason, TransitiveImpact, UpdateEntry
@@ -67,7 +68,9 @@ def cooldown_entry_from_record(record: ScanRecord, hold: CooldownHold) -> Update
     )
 
 
-def forced_entry_from_record(record: ScanRecord, forced_version: str, is_direct: bool) -> UpdateEntry:
+def forced_entry_from_record(
+    record: ScanRecord, forced_version: str, is_direct: bool, published_past_cutoff: datetime | None = None
+) -> UpdateEntry:
     """Build an UpdateEntry for a --override version, bypassing solver output.
 
     Transitive entries are marked OVERRIDE so writers persist them (package.json `overrides`,
@@ -91,6 +94,7 @@ def forced_entry_from_record(record: ScanRecord, forced_version: str, is_direct:
         constraint_type=constraint_type,
         is_security=bool(record.cve),
         is_forced=True,
+        published_past_cutoff=published_past_cutoff,
     )
 
 

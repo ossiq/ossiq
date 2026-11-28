@@ -16,6 +16,7 @@ from typing import Literal
 from ossiq.domain.common import (
     DEFAULT_STRATEGY,
     ConstraintType,
+    CutoffHeldFix,
     OverrideHold,
     PassOrdering,
     PeerHold,
@@ -176,6 +177,11 @@ class UpdateEntry:
     # admits. Nothing OSS IQ decides lifts that hold.
     held_by: str | None = None
     held_cutoff: datetime | None = None
+    # Set on a forced entry whose version the package manager's release cutoff refuses: that release's
+    # publish instant. A manager with a per-release exception (uv, pnpm, npm) exempts it; one without
+    # (pip, or an npm that does not know `min-release-age-exclude`) leaves the install to fail, and
+    # the plan warns first.
+    published_past_cutoff: datetime | None = None
     # npm only: the range an override for this entry is keyed to, when the installed version alone is
     # not enough (see override_bump_entry). None keys it to current_version.
     override_key: str | None = None
@@ -244,6 +250,9 @@ class UpdatePlan:
     # Peers installed only out of their requirers' reach. Each is added to the manifest, and its
     # family's stale copies move with it (those moves are in transitive_entries).
     peer_repairs: list[PeerRepair] = field(default_factory=list)
+    # CVE fixes the release cutoff refuses, for packages this plan does not already force: what the
+    # user is offered to exempt.
+    held_cve_fixes: list[CutoffHeldFix] = field(default_factory=list)
     # Why entries span several install passes; empty for a one-pass plan.
     pass_orderings: list[PassOrdering] = field(default_factory=list)
     # (requirer, peer) move keys a step must not split: the requirer's target peer-requires a range

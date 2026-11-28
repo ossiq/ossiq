@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from rich.console import Console, Group
+from rich.markup import escape
 from rich.padding import Padding
 from rich.rule import Rule
 from rich.table import Table
@@ -33,6 +34,7 @@ from ossiq.service.project.next_action import CONSTRAINED_CHECK_NEWER, engine_mi
 from ossiq.settings import Settings
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
 from ossiq.ui.renderers.impact_utils import (
+    cutoff_fix_lines,
     format_build_provenance,
     format_cutoff,
     format_lag_status,
@@ -548,7 +550,11 @@ class ConsoleStatusRenderer(AbstractUserInterfaceRenderer):
         )
         # A package held back with a reason is shown too: a blank with no row is the silence the reason ends.
         transitive_shown = sorted(
-            (r for r in data.transitive_packages if r.recommended_version is not None or r.rejected_candidates),
+            (
+                r
+                for r in data.transitive_packages
+                if r.recommended_version is not None or r.rejected_candidates or r.cutoff_held_fix is not None
+            ),
             key=lambda r: r.package_name,
         )
 
@@ -607,6 +613,17 @@ class ConsoleStatusRenderer(AbstractUserInterfaceRenderer):
             else:
                 self.console.print(self.transitive_table(transitive_shown))
                 self.console.print()
+
+        # Outside the tables, so the command never wraps mid-word and copies whole.
+        all_records = data.production_packages + data.optional_packages + data.transitive_packages
+        held_fixes = [r.cutoff_held_fix for r in all_records if r.cutoff_held_fix is not None]
+        tier = str(update_strategy) if update_strategy is not None else None
+        if lines := cutoff_fix_lines(held_fixes, data.project_path, tier):
+            self.console.print(Rule("CVE Fixes Held by the Release Cutoff", style="dim"))
+            self.console.print()
+            for line in lines:
+                self.console.print(f"  {escape(line)}", soft_wrap=True)
+            self.console.print()
 
         if full and (data.production_packages or data.optional_packages or transitive_shown):
             source_legend, build_legend = provenance_legend()

@@ -4,6 +4,7 @@ import dataclasses
 import json
 import subprocess
 import sys
+from datetime import UTC, datetime
 
 import pytest
 import typer
@@ -11,8 +12,17 @@ import typer.main
 from typer.testing import CliRunner
 
 from ossiq.cli import app
-from ossiq.commands.upgrade import ENGINE_CALLS, menu_line, run_interactive, stdout_to_stderr
+from ossiq.commands.upgrade import (
+    ENGINE_CALLS,
+    menu_line,
+    offer_cve_fix_exemptions,
+    run_interactive,
+    stdout_to_stderr,
+)
+from ossiq.domain.common import CutoffHeldFix
 from ossiq.domain.exceptions import UpgradeSessionError
+from ossiq.domain.update_plan import UpdatePlan
+from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import store
 from ossiq.service.upgrade.engine import PASSING_COMMANDS
 from ossiq.settings import Settings
@@ -238,3 +248,108 @@ class TestInteractiveMenu:
         assert "w web" in pending and "n next step" not in pending
         assert "t test" in failing and "a apply" not in failing and "w web" not in failing
         assert "n next step" in menu_line(PASSING_COMMANDS)
+
+
+FIX = CutoffHeldFix(
+    package_name="certifi",
+    installed_version="2026.7.22",
+    version="2026.10.18",
+    published_at=datetime(2026, 10, 18, 16, 21, tzinfo=UTC),
+    enforced_by="uv exclude-newer",
+    exception_setting="[tool.uv] exclude-newer-package",
+    cutoff=datetime(2026, 9, 18, tzinfo=UTC),
+    fixes=("GHSA-6q48-6c7w-9gw2",),
+)
+
+
+def held_fix_planned():
+    plan = UpdatePlan(
+        project_name="demo",
+        project_path=".",
+        registry_type="PYPI",
+        package_manager_name="uv",
+        direct_entries=[],
+        transitive_entries=[],
+        held_cve_fixes=[FIX],
+    )
+    return object(), object(), plan
+
+
+class TestOfferCveFixExemptions:
+    """A yes is the user's consent: it becomes an `--override` and the plan is rebuilt from the same scan."""
+
+    def test_a_yes_becomes_an_override_and_re_plans_without_scanning(self, monkeypatch) -> None:
+        planned = held_fix_planned()
+        replans = []
+        monkeypatch.setattr(typer, "confirm", lambda *a, **k: True)
+        monkeypatch.setattr(
+            "ossiq.commands.upgrade.plan_from_scan",
+            lambda sources, scan, options: replans.append((sources, scan, options)) or "re-planned",
+        )
+
+        result, options = offer_cve_fix_exemptions(planned, PlanOptions(project_path="."))
+
+        assert result == "re-planned"
+        assert options.overrides == (("certifi", "2026.10.18"),)
+        assert replans == [(planned[0], planned[1], options)]  # the same sources and scan
+
+    def test_a_no_leaves_the_plan_and_the_options_alone(self, monkeypatch) -> None:
+        planned, options = held_fix_planned(), PlanOptions(project_path=".")
+        monkeypatch.setattr(typer, "confirm", lambda *a, **k: False)
+        monkeypatch.setattr("ossiq.commands.upgrade.plan_from_scan", lambda *a: pytest.fail("re-planned"))
+
+        assert offer_cve_fix_exemptions(planned, options) == (planned, options)
+
+    def test_the_question_names_the_fix_the_cutoff_and_where_the_exception_goes(self, monkeypatch) -> None:
+        asked = []
+        monkeypatch.setattr(typer, "confirm", lambda text, **k: asked.append((text, k)) or False)
+
+        offer_cve_fix_exemptions(held_fix_planned(), PlanOptions(project_path="."))
+
+        ((text, kwargs),) = asked
+        assert "certifi 2026.7.22 has GHSA-6q48-6c7w-9gw2" in text
+        assert "2026.10.18, was published after your uv exclude-newer cutoff (2026-09-18 00:00 UTC)" in text
+        assert "Exempt only that release in [tool.uv] exclude-newer-package and install it?" in text
+        assert kwargs["default"] is False  # lifting the user's own cutoff is never the default
+
+
+class TestStartOffersExemptions:
+    @pytest.fixture
+    def project(self, tmp_path, monkeypatch):
+        project = make_project(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            "ossiq.commands.upgrade.plan_project", lambda settings, options, progress=None: project.plan(options)
+        )
+        return project
+
+    def offers(self, monkeypatch) -> list:
+        calls = []
+        monkeypatch.setattr(
+            "ossiq.commands.upgrade.offer_cve_fix_exemptions",
+            lambda planned, options: calls.append(options) or (planned, options),
+        )
+        return calls
+
+    def test_a_person_at_a_console_is_asked(self, project, monkeypatch) -> None:
+        calls = self.offers(monkeypatch)
+        monkeypatch.setattr("ossiq.commands.upgrade.is_interactive", lambda: True)
+
+        runner.invoke(app, ["upgrade", "start", str(project.root), "--limit", "1"])
+
+        assert len(calls) == 1
+
+    def test_a_pipe_is_never_asked(self, project, monkeypatch) -> None:
+        calls = self.offers(monkeypatch)
+        monkeypatch.setattr("ossiq.commands.upgrade.is_interactive", lambda: False)
+
+        runner.invoke(app, ["upgrade", "start", str(project.root), "--limit", "1"])
+
+        assert calls == []
+
+    def test_an_agent_is_never_asked_even_at_a_terminal(self, project, monkeypatch) -> None:
+        calls = self.offers(monkeypatch)
+        monkeypatch.setattr("ossiq.commands.upgrade.is_interactive", lambda: True)
+
+        runner.invoke(app, ["upgrade", "start", str(project.root), "--limit", "1", "--format", "agent"])
+
+        assert calls == []

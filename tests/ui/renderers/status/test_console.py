@@ -11,6 +11,7 @@ from rich.console import Console
 from ossiq.domain.common import (
     ConstraintType,
     CooldownHold,
+    CutoffHeldFix,
     CveDatabase,
     EngineContext,
     EngineContextSource,
@@ -1225,3 +1226,55 @@ def test_the_legend_spells_out_every_badge_in_the_console_words():
 def test_the_legend_follows_the_full_listing_only():
     assert "Src  L1 vcs" in render_report([make_record()], full=True)
     assert "Src  L1 vcs" not in render_report([make_record(versions_diff_index=MINOR, recommended_version="1.1.0")])
+
+
+# --- CVE fixes held by the release cutoff -------------------------------------------------------
+
+
+def held_fix(name: str = "certifi", **kwargs) -> CutoffHeldFix:
+    return CutoffHeldFix(
+        package_name=name,
+        installed_version="1.0.0",
+        version=kwargs.get("version", "1.0.1"),
+        published_at=datetime(2026, 10, 18, 16, 21, tzinfo=UTC),
+        enforced_by="uv exclude-newer",
+        exception_setting="[tool.uv] exclude-newer-package",
+        cutoff=kwargs.get("cutoff", datetime(2026, 9, 18, tzinfo=UTC)),
+        fixes=("GHSA-6q48-6c7w-9gw2",),
+    )
+
+
+def held_record(name: str = "certifi", **kwargs) -> ScanRecord:
+    record = make_record(name, versions_diff_index=MINOR, cve=[fake_cve(name)], version_constraint=">=1")
+    record.cutoff_held_fix = held_fix(name, **kwargs)
+    return record
+
+
+class TestCutoffHeldFixBlock:
+    """The one move left for a CVE whose fix the cutoff refuses is named, with a command that copies whole."""
+
+    def test_a_transitive_package_with_only_a_held_fix_gets_a_row_and_the_block(self):
+        output = render_report([make_record("left-pad")], transitive=[held_record()], width=100)
+
+        assert "Transitive Recommendations" in output
+        assert "Check fix" in output or "Check for the Fix" in output
+        assert "CVE fixes past the uv exclude-newer cutoff (2026-09-18 00:00 UTC):" in output
+        assert "certifi  1.0.0 → 1.0.1  fixes GHSA-6q48-6c7w-9gw2" in output
+        assert "To exempt only those releases in [tool.uv] exclude-newer-package and install them, run:" in output
+        assert "ossiq upgrade start /tmp/demo --override certifi==1.0.1" in output
+
+    def test_direct_and_transitive_fixes_share_one_command(self):
+        output = render_report([held_record("left-pad")], transitive=[held_record()])
+
+        assert "--override left-pad==1.0.1 --override certifi==1.0.1" in output
+
+    def test_shown_in_full_mode_too(self):
+        assert "--override certifi==1.0.1" in render_report([held_record()], full=True)
+
+    def test_a_cutoff_that_differs_per_package_is_not_stated_as_one_date(self):
+        output = render_report([held_record("left-pad"), held_record(cutoff=None)])
+
+        assert "CVE fixes past the uv exclude-newer cutoff:" in output
+
+    def test_no_block_without_a_held_fix(self):
+        assert "exempt" not in render_report([make_record("left-pad")])

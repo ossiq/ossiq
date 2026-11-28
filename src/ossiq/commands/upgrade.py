@@ -16,15 +16,17 @@ import typer
 from ossiq.commands.plan import check_plan_overrides
 from ossiq.domain.common import Command, UserInterfaceType
 from ossiq.domain.exceptions import ApplicationError
+from ossiq.messages import HELP_UPGRADE_CUTOFF_HELD_FIX_PROMPT
 from ossiq.service.update.models import PlanOptions
-from ossiq.service.update.plan import plan_project
+from ossiq.service.update.plan import plan_from_scan, plan_project
 from ossiq.service.upgrade import engine
 from ossiq.service.upgrade.engine import Planned, UpgradeEnv
 from ossiq.service.upgrade.preview import changelog_fetcher
 from ossiq.service.upgrade.view import UpgradeView
 from ossiq.settings import Settings
 from ossiq.ui.registry import get_renderer
-from ossiq.ui.system import show_error, show_scan_progress
+from ossiq.ui.renderers.impact_utils import format_cutoff
+from ossiq.ui.system import is_interactive, show_error, show_scan_progress
 
 NEEDS_ATTENTION_EXIT = 3
 WEB_KEY, QUIT_KEY = "w", "q"
@@ -70,7 +72,9 @@ def stdout_to_stderr() -> Generator[None, None, None]:
 
 def make_env(settings: Settings, output_format: Literal["console", "agent"]) -> UpgradeEnv:
     # On stderr in both formats: it is progress, and an agent reads stdout.
-    fetch_changelog = changelog_fetcher(on_wait=lambda text: typer.echo(f"  changelog IQ: {text}", err=True))
+    fetch_changelog = changelog_fetcher(
+        on_wait=lambda text: typer.echo(f"  changelog IQ: {text}", err=True), base_url=settings.changelogiq_api_url
+    )
     if output_format == "agent":
         return UpgradeEnv(
             settings=settings, plan=lambda options: plan_project(settings, options), fetch_changelog=fetch_changelog
@@ -182,6 +186,39 @@ def first_plan(env: UpgradeEnv, options: PlanOptions) -> Planned:
     return planned
 
 
+def offer_cve_fix_exemptions(planned: Planned, options: PlanOptions) -> tuple[Planned, PlanOptions]:
+    """Ask, per CVE fix the release cutoff refuses, whether to exempt that one release; re-plan with each yes.
+
+    A yes becomes an `--override`, the same consent a user can type, so the session keeps it when it
+    re-plans and the package manager writes the exception on install. The scan is reused, not repeated.
+
+    Args:
+        planned: The first plan and the scan it came from.
+        options: The options it was planned with.
+
+    Returns:
+        The plan and options to start the session with; unchanged when every answer is no.
+    """
+    sources, scan_result, plan = planned
+    accepted: list[tuple[str, str]] = []
+    for fix in plan.held_cve_fixes:
+        question = HELP_UPGRADE_CUTOFF_HELD_FIX_PROMPT.format(
+            package=fix.package_name,
+            installed=fix.installed_version,
+            fixes=", ".join(fix.fixes),
+            version=fix.version,
+            setting=fix.enforced_by,
+            cutoff=format_cutoff(fix.cutoff) if fix.cutoff is not None else "—",
+            exception_setting=fix.exception_setting,
+        )
+        if typer.confirm(question, default=False, err=True):
+            accepted.append((fix.package_name, fix.version))
+    if not accepted:
+        return planned, options
+    options = dataclasses.replace(options, overrides=(*options.overrides, *accepted))
+    return plan_from_scan(sources, scan_result, options), options
+
+
 def command_upgrade_plan(ctx: typer.Context, options: PlanOptions, output_format: Literal["console", "agent"]) -> None:
     """Show the steps and the holds, and save nothing."""
     run_engine(ctx, output_format, lambda env: engine.plan(env, options, planned=first_plan(env, options)))
@@ -201,8 +238,13 @@ def command_upgrade_start(
     def start(env: UpgradeEnv) -> UpgradeView:
         # Refuse before the scan, not after it: a session in the way makes the scan wasted work.
         engine.require_no_session(Path(options.project_path))
-        planned = first_plan(env, options)
-        return engine.start(env, options, package=package, limit=limit, test_command=test_command, planned=planned)
+        planned, start_options = first_plan(env, options), options
+        # Only a person at a console can consent; an agent or a pipe gets the command in the output instead.
+        if output_format == "console" and is_interactive():
+            planned, start_options = offer_cve_fix_exemptions(planned, options)
+        return engine.start(
+            env, start_options, package=package, limit=limit, test_command=test_command, planned=planned
+        )
 
     run_engine(ctx, output_format, start, options.project_path if interactive else None)
 

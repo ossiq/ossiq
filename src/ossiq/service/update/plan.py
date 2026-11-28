@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping
+from datetime import datetime
 
 from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.policy import Policy
@@ -29,6 +30,7 @@ from ossiq.sources import project_sources
 from ossiq.sources.project_sources import ProjectSources
 from ossiq.strategy.overrides import StrategyPlan
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY, UpdateStrategy
+from ossiq.timeutil import parse_iso_datetime
 
 
 def build_update_plan(
@@ -42,6 +44,7 @@ def build_update_plan(
     peers_of: Callable[[str, str], Mapping[str, PeerDependency]] | None = None,
     enforces_cooldown_on_install: bool = False,
     policy: Policy | None = None,
+    past_cutoff: Callable[[str, str], datetime | None] | None = None,
 ) -> UpdatePlan:
     """Build an UpdatePlan from the scan's solver recommendations that differ from the installed versions.
 
@@ -71,6 +74,8 @@ def build_update_plan(
             the renderers.
         policy: The project's policy, with exception names in the registry's spelling. A release it
             waives the cooldown for is never held for it.
+        past_cutoff: Looks up (package, version) and returns its publish instant when the package
+            manager's release cutoff refuses it; marks forced entries the package manager must exempt.
     """
     plan = strategy or StrategyPlan(default=DEFAULT_STRATEGY)
     direct_records = scan_result.production_packages + scan_result.optional_packages
@@ -94,7 +99,7 @@ def build_update_plan(
         scan_result, direct_records, direct, transitive, forced_names
     )
     direct, transitive, unknown_overrides = apply_forced_overrides(
-        scan_result, direct_records, direct, transitive, forced_overrides
+        scan_result, direct_records, direct, transitive, forced_overrides, past_cutoff
     )
     # Widening before cooldown: widening entries never reach the writers, so one must not also be counted
     # as held for cooldown.
@@ -124,6 +129,12 @@ def build_update_plan(
         held_by_peers=peer_holds(direct_records),
         held_by_policy=policy_holds(direct_records),
         peer_repairs=list(scan_result.peer_repairs),
+        # A package this plan forces is already being exempted; offering it again would repeat the question.
+        held_cve_fixes=[
+            r.cutoff_held_fix
+            for r in all_records
+            if r.cutoff_held_fix is not None and not {r.package_name, r.identity_name} & forced_names
+        ],
     )
     if peers_of is None:
         return update_plan
@@ -164,16 +175,44 @@ def plan_project(
         options.update_strategy,
         allow_partial=options.allow_partial,
     )
+    return plan_from_scan(sources, scan_result, options)
+
+
+def plan_from_scan(
+    sources: ProjectSources, scan_result: ScanResult, options: PlanOptions
+) -> tuple[ProjectSources, ScanResult, UpdatePlan]:
+    """Build the update plan for a scan already made, so new overrides re-plan without scanning again.
+
+    Args:
+        sources: The sources the scan was made from; the registry cache is warm.
+        scan_result: The scan.
+        options: The tier, ignores and overrides to plan with; the scan's own options must match.
+
+    Returns:
+        The sources, the scan, and the plan.
+    """
+    cutoff = sources.release_cutoff
+
+    def past_cutoff(package_name: str, version: str) -> datetime | None:
+        if cutoff is None:
+            return None
+        release = next(
+            (pv for pv in sources.packages_registry.package_versions(package_name) if pv.version == version), None
+        )
+        published = parse_iso_datetime(release.published_date_iso) if release is not None else None
+        return published if published is not None and not cutoff.admits(package_name, published, version) else None
+
     plan = build_update_plan(
         scan_result,
         sources.packages_manager.package_manager_type.name,
         pin_all=options.pin_all,
         cooldown_period=sources.settings.cooldown_period,
-        strategy=strategy,
+        strategy=StrategyPlan(default=options.update_strategy, overrides=dict(options.strategy_overrides)),
         forced_overrides=dict(options.overrides),
         rewrite_versions=options.rewrite_versions,
         peers_of=sources.packages_registry.package_version_peers,
         enforces_cooldown_on_install=sources.packages_manager.enforces_cooldown_on_install,
         policy=registry_policy(sources.policy, sources.packages_registry.package_registry),
+        past_cutoff=past_cutoff,
     )
     return sources, scan_result, plan

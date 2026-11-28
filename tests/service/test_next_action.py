@@ -1,10 +1,13 @@
 """Tests for the shared next-action ladder (service.project.next_action)."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from ossiq.domain.common import (
     ConstraintType,
     CooldownHold,
+    CutoffHeldFix,
     CveDatabase,
     ProjectPackagesRegistry,
     RecommendationRung,
@@ -475,3 +478,30 @@ class TestReviewProvenance:
 
     def test_the_label_is_second_on_the_headline_ladder(self):
         assert list(NEXT_ACTION_PRIORITY)[:2] == [CHECK_FOR_THE_FIX, REVIEW_PROVENANCE]
+
+
+class TestCutoffHeldFix:
+    """A CVE fix only the release cutoff refuses is a fix to check: the user can exempt that release."""
+
+    def held(self, **kwargs) -> ScanRecord:
+        record = make_record(versions_diff_index=MINOR, cve=[fake_cve(None)], version_constraint=">=1", **kwargs)
+        record.cutoff_held_fix = CutoffHeldFix(
+            package_name="demo",
+            installed_version="1.0.0",
+            version="1.0.1",
+            published_at=datetime(2026, 10, 18, tzinfo=UTC),
+            enforced_by="uv exclude-newer",
+            exception_setting="[tool.uv] exclude-newer-package",
+            cutoff=datetime(2026, 9, 18, tzinfo=UTC),
+            fixes=("CVE-2024-0001",),
+        )
+        return record
+
+    def test_reads_check_for_the_fix_instead_of_constrained(self):
+        assert next_action_label(self.held()) == CHECK_FOR_THE_FIX
+
+    def test_outranks_a_dying_upstream(self):
+        assert next_action_label(self.held(maintenance=assessment(MaintenanceState.ABANDONED))) == CHECK_FOR_THE_FIX
+
+    def test_a_document_written_before_the_field_existed_gets_the_old_ladder(self):
+        assert next_action_label(self.held(), cutoff_fixes=False) == CONSTRAINED_CHECK_NEWER

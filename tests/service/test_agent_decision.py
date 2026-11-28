@@ -6,11 +6,13 @@ entirely from existing scan/package result fields.
 """
 
 import dataclasses
+from datetime import UTC, datetime
 
 import pytest
 
 from ossiq.domain.common import (
     ConstraintType,
+    CutoffHeldFix,
     CveDatabase,
     DataCompleteness,
     DataSourceStatus,
@@ -1253,3 +1255,46 @@ def test_update_an_active_package_with_no_verdict_to_state_says_nothing_about_on
 
     assert entry["next_action"] == NO_ACTION
     assert entry["reasons"] == []
+
+
+def held_fix(name: str) -> CutoffHeldFix:
+    return CutoffHeldFix(
+        package_name=name,
+        installed_version="1.0.0",
+        version="1.0.1",
+        published_at=datetime(2026, 10, 18, 16, 21, tzinfo=UTC),
+        enforced_by="uv exclude-newer",
+        exception_setting="[tool.uv] exclude-newer-package",
+        cutoff=datetime(2026, 9, 18, tzinfo=UTC),
+        fixes=("GHSA-6q48-6c7w-9gw2",),
+    )
+
+
+class TestHeldCveFixes:
+    """An agent never sees the console block, so the held fix and its command ride in the document."""
+
+    def test_direct_and_transitive_fixes_are_listed_with_the_tiered_command(self):
+        direct = make_record("requests", cves=[make_cve()])
+        direct.cutoff_held_fix = held_fix("requests")
+        transitive = make_record("certifi", cves=[make_cve()])
+        transitive.cutoff_held_fix = held_fix("certifi")
+        scan = dataclasses.replace(make_scan([direct]), transitive_packages=[transitive])
+
+        decision = build_update_decide(scan, update_strategy="security")
+
+        assert [fix["package"] for fix in decision["held_cve_fixes"]] == ["requests", "certifi"]
+        assert decision["held_cve_fixes"][1]["command"] == (
+            "ossiq upgrade start --update-strategy security --override certifi==1.0.1"
+        )
+        assert decision["held_cve_fixes"][1]["exception_setting"] == "[tool.uv] exclude-newer-package"
+
+    def test_the_held_package_reads_check_for_the_fix(self):
+        record = make_record("requests", diff_index=VERSION_DIFF_MINOR, cves=[make_cve()])
+        record.cutoff_held_fix = held_fix("requests")
+
+        (entry,) = build_update_decide(make_scan([record]))["updates"]
+
+        assert entry["next_action"] == "Check for the Fix"
+
+    def test_absent_when_nothing_is_held(self):
+        assert "held_cve_fixes" not in build_update_decide(make_scan([make_record()]))

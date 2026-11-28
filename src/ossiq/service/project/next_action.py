@@ -70,7 +70,7 @@ def has_writable_upgrade(record: ScanRecord) -> bool:
     return selection is not None and (selection.widening_authorized or tier_reaches(selection.strategy, rung))
 
 
-def next_action_label(record: ScanRecord, *, provenance: bool = True) -> str | None:
+def next_action_label(record: ScanRecord, *, provenance: bool = True, cutoff_fixes: bool = True) -> str | None:
     """The single next action for a package, or None when nothing is due.
 
     First match wins: an exploitable CVE outranks a dying upstream, which outranks version drift.
@@ -80,6 +80,8 @@ def next_action_label(record: ScanRecord, *, provenance: bool = True) -> str | N
         provenance: Whether the configured supply-chain policy may produce REVIEW_PROVENANCE. A
             document written to a schema that predates the label passes False and gets the label the
             drift ladder would have given.
+        cutoff_fixes: Whether a CVE fix the release cutoff refuses (`cutoff_held_fix`) heads the
+            ladder. A document written to a schema that predates the field passes False.
 
     Returns:
         The label, or None when nothing is due.
@@ -89,7 +91,8 @@ def next_action_label(record: ScanRecord, *, provenance: bool = True) -> str | N
     state = record.maintenance.state if record.maintenance is not None else None
 
     has_active_cve = bool(record.cve) and record.epss is not None and record.epss >= EPSS_EXPLOIT_THRESHOLD
-    if has_active_cve:
+    # A fix the release cutoff refuses is still one to check: the user can exempt that release.
+    if has_active_cve or (cutoff_fixes and record.cutoff_held_fix is not None):
         return CHECK_FOR_THE_FIX
     # The installed release itself breaks the policy (a trust downgrade, say): no bump is the first
     # move, a person looking at how it was published is.

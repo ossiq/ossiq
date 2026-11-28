@@ -123,6 +123,7 @@ class ExportJsonSchemaVersion(StrEnum):
     V1_5 = "1.5"
     V1_6 = "1.6"
     V1_7 = "1.7"
+    V1_8 = "1.8"
 
     @property
     def numbers(self) -> tuple[int, ...]:
@@ -391,6 +392,28 @@ class CooldownHold:
     OSS IQ's own cooldown is what holds it."""
     cutoff: datetime | None = None
     """The newest publish instant `enforced_by` admits. Set exactly when `enforced_by` is."""
+
+
+@dataclass(frozen=True)
+class CutoffHeldFix:
+    """The nearest release that clears a package's CVEs, refused only by the package manager's release cutoff.
+
+    Nothing OSS IQ picks lifts that cutoff, so this stays a fact beside the recommendation rather than
+    becoming one: the user decides whether to exempt the release.
+    """
+
+    package_name: str
+    installed_version: str
+    version: str
+    published_at: datetime
+    enforced_by: str
+    """The setting that refuses the release (e.g. "uv exclude-newer")."""
+    exception_setting: str
+    """Where an exception for the release is written (e.g. "[tool.uv] exclude-newer-package")."""
+    cutoff: datetime | None
+    """The newest publish instant `enforced_by` admits for this package."""
+    fixes: tuple[str, ...]
+    """IDs of the qualifying CVEs this release clears."""
 
 
 class ModuleSystem(StrEnum):

@@ -70,7 +70,10 @@ def find_best_satisfying_package_version(
         and not pv.is_unpublished
         and (allow_prerelease or not pv.is_prerelease)
         and published_on_or_before(pv, now)
-        and (release_cutoff is None or release_cutoff.admits(package_name, parse_iso_datetime(pv.published_date_iso)))
+        and (
+            release_cutoff is None
+            or release_cutoff.admits(package_name, parse_iso_datetime(pv.published_date_iso), pv.version)
+        )
         and satisfies_all_constraints(pv.version, constraints, registry.package_registry)
     )
     return registry.newest_version(filtered)

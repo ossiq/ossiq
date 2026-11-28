@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import datetime
+
 from ossiq.domain.update_plan import UpdateEntry
 from ossiq.service.project.models import ScanRecord, ScanResult
 from ossiq.service.update.entries import forced_entry_from_record
@@ -55,6 +58,7 @@ def apply_forced_overrides(
     direct: list[UpdateEntry],
     transitive: list[UpdateEntry],
     forced_overrides: dict[str, str] | None,
+    past_cutoff: Callable[[str, str], datetime | None] | None = None,
 ) -> tuple[list[UpdateEntry], list[UpdateEntry], list[str]]:
     """Replace the solver's entries with the versions the user forced through `--override`.
 
@@ -64,6 +68,9 @@ def apply_forced_overrides(
         direct: Direct entries the forced ones replace.
         transitive: Transitive entries the forced ones replace.
         forced_overrides: {package: version} from `--override`, or None.
+        past_cutoff: Looks up (package, version) and returns its publish instant when the package
+            manager's release cutoff refuses it, else None. The only source of
+            `UpdateEntry.published_past_cutoff`.
 
     Returns:
         The direct entries, the transitive entries sorted by package name, and the override names that are
@@ -86,7 +93,8 @@ def apply_forced_overrides(
         if version == record.installed_version:
             continue
         is_direct = record.identity_name in direct_identities
-        entry = forced_entry_from_record(record, version, is_direct)
+        published = past_cutoff(record.package_name, version) if past_cutoff is not None else None
+        entry = forced_entry_from_record(record, version, is_direct, published)
         if is_direct:
             direct.append(entry)
         else:

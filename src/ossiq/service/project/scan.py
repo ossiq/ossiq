@@ -33,6 +33,7 @@ from ossiq.domain.requirement_scope import RequirementScope
 from ossiq.domain.update_plan import ImpactKind
 from ossiq.service.library_scan import compute_upgrade_paths, resolve_library_constraints
 from ossiq.service.project.copies import group_nodes_by_copy, installed_copies_by_name
+from ossiq.service.project.cutoff_fixes import annotate_cutoff_held_fixes
 from ossiq.service.project.epss import populate_epss
 from ossiq.service.project.models import (
     DependencyDescriptor,
@@ -534,6 +535,7 @@ def warm_pypi_version_requires_cache(
             sources.packages_registry,
             now,
             sources.release_cutoff.cutoff_for(dep.canonical_name) if sources.release_cutoff else None,
+            exempt=sources.release_cutoff.exempt_for(dep.canonical_name) if sources.release_cutoff else (),
         )[:10]  # FIXME: questionable solution for high-frequency released packages
     ]
     sources.packages_registry.warmup_version_requires(warmup_pairs)
@@ -888,6 +890,15 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
                 for r in direct_records
                 if r.constraint_info.type != ConstraintType.OVERRIDE
             },
+        )
+        # After every pick is final, so a fix the picks already reach is never offered as an exemption.
+        annotate_cutoff_held_fixes(
+            [r for r in direct_records + transitive_packages if r.package_name not in descriptors.ignore_set],
+            sources.packages_registry,
+            sources.release_cutoff,
+            allow_prerelease=sources.allow_prerelease,
+            now=now,
+            version_blocks=version_blocks,
         )
 
         peer_repairs = plan_peer_repairs(

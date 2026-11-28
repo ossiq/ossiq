@@ -5,6 +5,7 @@ Dataclasses for the project scan pipeline.
 from dataclasses import dataclass, field
 
 from ossiq.domain.common import (
+    CutoffHeldFix,
     DataCompleteness,
     EngineContext,
     RecommendationRung,
@@ -252,6 +253,10 @@ class ScanRecord:
     """The update-strategy selector's verdict for this record. Populated in
     service.project.strategy.apply_update_strategy, after populate_stability. None for transitive
     records (v1 scope: the strategy applies to direct dependencies only) or an ignored package."""
+
+    cutoff_held_fix: CutoffHeldFix | None = None
+    """The nearest CVE fix the package manager's release cutoff refuses; set only by
+    `annotate_cutoff_held_fixes`."""
 
     provenance: ProvenanceFacts | None = None
     """Build evidence behind the installed release, and whether it breaks the configured policy.

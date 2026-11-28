@@ -9,7 +9,7 @@ from typing import Any
 
 from ossiq.domain.changelog import RangeChangelog
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.service.agent import build_update_entry, cve_summary
+from ossiq.service.agent import build_update_entry, cve_summary, held_cve_fix_summary
 from ossiq.service.upgrade.models import StepPackage, StepStatus, UpgradeSession, UpgradeStep
 from ossiq.service.upgrade.view import PackagePreview, StepPreview, UpgradeView
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
@@ -105,6 +105,11 @@ def view_payload(view: UpgradeView) -> dict[str, Any]:
             for package, c in view.changelogs
         ],
         "commands": list(view.commands),
+        "held_cve_fixes": [
+            held_cve_fix_summary(fix, view.plan.project_path, view.plan.strategy) for fix in view.plan.held_cve_fixes
+        ]
+        if view.plan
+        else [],
     }
 
 

@@ -182,10 +182,9 @@ class TestWarnUninstallableOverrideVersions:
 
     CUTOFF = ReleaseCutoff("uv exclude-newer", default=datetime(2026, 9, 18, tzinfo=UTC))
 
-    def sources(self, release_cutoff: ReleaseCutoff | None, exempts_forced_versions: bool = False) -> MagicMock:
+    def sources(self, release_cutoff: ReleaseCutoff | None) -> MagicMock:
         sources = MagicMock()
         sources.release_cutoff = release_cutoff
-        sources.packages_manager.exempts_forced_versions = exempts_forced_versions
         sources.packages_registry.package_versions.return_value = [
             PackageVersion(
                 version=version,
@@ -221,29 +220,59 @@ class TestWarnUninstallableOverrideVersions:
             transitive_packages=[],
         )
 
+    PUBLISHED = datetime(2026, 9, 25, tzinfo=UTC)
+
+    def plan(self, version: str, published_past_cutoff: datetime | None = None) -> UpdatePlan:
+        """A plan forcing idna to `version`; the plan, not the warning, decides whether the cutoff refuses it."""
+        entry = UpdateEntry(
+            package_name="idna",
+            current_version="3.7",
+            recommended_version=version,
+            is_direct=True,
+            reason=None,
+            is_forced=True,
+            published_past_cutoff=published_past_cutoff,
+        )
+        return UpdatePlan(
+            project_name="p",
+            project_path="/tmp/p",
+            registry_type="PYPI",
+            package_manager_name="uv",
+            direct_entries=[entry],
+            transitive_entries=[],
+        )
+
+    def warn(self, sources: MagicMock, version: str, published_past_cutoff: datetime | None = None) -> None:
+        plan = self.plan(version, published_past_cutoff)
+        warn_uninstallable_override_versions(sources, self.scan_result(), plan, (("idna", version),))
+
     def test_override_past_the_release_cutoff_is_named(self, capsys) -> None:
-        warn_uninstallable_override_versions(self.sources(self.CUTOFF), self.scan_result(), (("idna", "3.10"),))
+        self.warn(self.sources(self.CUTOFF), "3.10", self.PUBLISHED)
         err = capsys.readouterr().err
         assert "published after the uv exclude-newer cutoff" in err
-        assert "will refuse to install it" in err
+        assert "will refuse to install it until the cutoff passes" in err
 
-    def test_a_manager_that_exempts_forced_versions_says_it_installs_anyway(self, capsys) -> None:
-        sources = self.sources(self.CUTOFF, exempts_forced_versions=True)
+    def test_a_cutoff_with_an_exception_setting_names_where_the_exception_goes(self, capsys) -> None:
+        cutoff = ReleaseCutoff(
+            "uv exclude-newer",
+            default=datetime(2026, 9, 18, tzinfo=UTC),
+            exception_setting="[tool.uv] exclude-newer-package",
+        )
 
-        warn_uninstallable_override_versions(sources, self.scan_result(), (("idna", "3.10"),))
+        self.warn(self.sources(cutoff), "3.10", self.PUBLISHED)
 
         err = capsys.readouterr().err
-        assert "apply exempts this version from the cutoff" in err
+        assert "adding it to [tool.uv] exclude-newer-package so it installs" in err
         assert "will refuse" not in err
 
     def test_override_inside_the_release_cutoff_is_quiet(self, capsys) -> None:
-        warn_uninstallable_override_versions(self.sources(self.CUTOFF), self.scan_result(), (("idna", "3.7"),))
+        self.warn(self.sources(self.CUTOFF), "3.7")
         assert capsys.readouterr().err == ""
 
     def test_without_a_release_cutoff_a_recent_override_is_quiet(self, capsys) -> None:
-        warn_uninstallable_override_versions(self.sources(None), self.scan_result(), (("idna", "3.10"),))
+        self.warn(self.sources(None), "3.10", self.PUBLISHED)
         assert capsys.readouterr().err == ""
 
     def test_unknown_version_is_still_named(self, capsys) -> None:
-        warn_uninstallable_override_versions(self.sources(self.CUTOFF), self.scan_result(), (("idna", "9.9"),))
+        self.warn(self.sources(self.CUTOFF), "9.9")
         assert "version not found in the registry" in capsys.readouterr().err

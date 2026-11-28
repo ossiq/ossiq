@@ -5,10 +5,11 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from ossiq.domain.changelog import ChangelogItem, ChangelogStatus, MigrationGuide, RangeChangelog
-from ossiq.domain.common import Command, ConstraintType, UpdateStrategy, UserInterfaceType
+from ossiq.domain.common import Command, ConstraintType, CutoffHeldFix, UpdateStrategy, UserInterfaceType
 from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade.models import CommandRun, StepPackage, StepStatus, UpgradeSession, UpgradeStep
@@ -121,7 +122,19 @@ def test_agent_output_has_the_same_top_level_keys_in_every_state(capsys) -> None
 
     shapes = {tuple(render_agent(view, capsys)) for view in states}
 
-    assert shapes == {("outcome", "needs_attention", "message", "session", "steps", "step", "changelogs", "commands")}
+    assert shapes == {
+        (
+            "outcome",
+            "needs_attention",
+            "message",
+            "session",
+            "steps",
+            "step",
+            "changelogs",
+            "commands",
+            "held_cve_fixes",
+        )
+    }
 
 
 def test_agent_planned_view_lists_every_step_with_its_markers(capsys) -> None:
@@ -322,3 +335,58 @@ def test_console_shows_a_started_sessions_holds_once_beside_the_first_step(capsy
 
     assert "Held for cooldown" in out
     assert "Held for cooldown" not in capsys.readouterr().out
+
+
+def held_fix_plan() -> UpdatePlan:
+    fix = CutoffHeldFix(
+        package_name="certifi",
+        installed_version="2026.7.22",
+        version="2026.10.18",
+        published_at=datetime(2026, 10, 18, 16, 21, tzinfo=UTC),
+        enforced_by="uv exclude-newer",
+        exception_setting="[tool.uv] exclude-newer-package",
+        cutoff=datetime(2026, 9, 18, tzinfo=UTC),
+        fixes=("GHSA-6q48-6c7w-9gw2",),
+    )
+    return UpdatePlan(
+        project_name="app",
+        project_path=".",
+        registry_type="PYPI",
+        package_manager_name="uv",
+        direct_entries=[],
+        transitive_entries=[],
+        strategy=UpdateStrategy.SECURITY,
+        held_cve_fixes=[fix],
+    )
+
+
+def test_console_offers_the_exemption_for_a_cve_fix_the_cutoff_holds(capsys) -> None:
+    view = UpgradeView(
+        Outcome.NOTHING_TO_DO, None, None, message="Nothing to upgrade at this tier.", plan=held_fix_plan()
+    )
+
+    get_renderer(Command.UPGRADE, UserInterfaceType.CONSOLE, Settings()).render(data=view)
+
+    out = capsys.readouterr().out
+    assert "CVE fixes past the uv exclude-newer cutoff (2026-09-18 00:00 UTC):" in out
+    assert "certifi  2026.7.22 → 2026.10.18  fixes GHSA-6q48-6c7w-9gw2" in out
+    assert "[tool.uv] exclude-newer-package" in out  # square brackets survive Rich markup
+    # The tier rides along: under `security`, the plain command would also take every drift update.
+    assert "ossiq upgrade start --update-strategy security --override certifi==2026.10.18" in out
+
+
+def test_agent_carries_the_held_fix_with_its_command(capsys) -> None:
+    view = UpgradeView(Outcome.NOTHING_TO_DO, None, None, message="Nothing to upgrade.", plan=held_fix_plan())
+
+    (fix,) = render_agent(view, capsys)["held_cve_fixes"]
+
+    assert fix == {
+        "package": "certifi",
+        "installed": "2026.7.22",
+        "fix": "2026.10.18",
+        "fixes": ["GHSA-6q48-6c7w-9gw2"],
+        "refused_by": "uv exclude-newer",
+        "cutoff": "2026-09-18T00:00:00+00:00",
+        "exception_setting": "[tool.uv] exclude-newer-package",
+        "command": "ossiq upgrade start --update-strategy security --override certifi==2026.10.18",
+    }

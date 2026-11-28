@@ -37,7 +37,7 @@ Specify which project registry type (ecosystem) to use. Default: None. Possible 
 """
 
 HELP_SCHEMA_VERSION = """
-Export schema version. Default: latest. Possible options: 1.5, 1.6, 1.7
+Export schema version. Default: latest. Possible options: 1.5, 1.6, 1.7, 1.8
 """
 
 HELP_EXPORT_FULL = """
@@ -199,12 +199,12 @@ WARNING_OVERRIDE_VERSION_UNKNOWN = (
 
 WARNING_OVERRIDE_PAST_RELEASE_CUTOFF = (
     "--override {package}=={version}: published after the {setting} cutoff — the package manager will refuse "
-    "to install it until the cutoff passes or the package is exempted."
+    "to install it until the cutoff passes."
 )
 
 WARNING_OVERRIDE_PAST_RELEASE_CUTOFF_EXEMPTED = (
-    "--override {package}=={version}: published after the {setting} cutoff — apply exempts this version from "
-    "the cutoff so it installs anyway."
+    "--override {package}=={version}: published after the {setting} cutoff — adding it to {exception_setting} "
+    "so it installs."
 )
 
 WARNING_OVERRIDE_AMBIGUOUS_ALIAS = (
@@ -287,6 +287,17 @@ HELP_PLAN_HELD_BY_PACKAGE_MANAGER_HEADER = (
 
 HELP_STATUS_PACKAGE_MANAGER_HOLD = (
     "↳ {version} was published after the {setting} cutoff ({cutoff}); nothing older to move to"
+)
+
+HELP_CUTOFF_HELD_FIX_HEADER = "CVE fixes past the {setting} cutoff{cutoff}:"
+
+HELP_CUTOFF_HELD_FIX = "{package}  {installed} → {version}  fixes {fixes}"
+
+HELP_CUTOFF_HELD_FIX_HINT = "To exempt only those releases in {exception_setting} and install them, run:"
+
+HELP_UPGRADE_CUTOFF_HELD_FIX_PROMPT = (
+    "{package} {installed} has {fixes}. The fix, {version}, was published after your {setting} cutoff "
+    "({cutoff}), so the package manager refuses it.\nExempt only that release in {exception_setting} and install it?"
 )
 
 HELP_WARNING_COUNTS_ARE_REQUESTS = (

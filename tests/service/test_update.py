@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 from datetime import UTC, datetime
+from unittest.mock import MagicMock
 
 from ossiq.domain.common import (
     ConstraintType,
     CooldownHold,
+    CutoffHeldFix,
     CveDatabase,
     OverrideHold,
     PeerHold,
@@ -20,12 +22,14 @@ from ossiq.domain.cve import CVE, Severity
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import PolicyHold
-from ossiq.domain.update_plan import ImpactKind, PeerRepair, RecommendationReason, TransitiveImpact
-from ossiq.domain.version import VersionsDifference
+from ossiq.domain.release_cutoff import ReleaseCutoff
+from ossiq.domain.update_plan import ImpactKind, PeerRepair, RecommendationReason, TransitiveImpact, UpdatePlan
+from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.service.project.models import ScanRecord, ScanResult
 from ossiq.service.update.entries import override_bump_entry
+from ossiq.service.update.models import PlanOptions
 from ossiq.service.update.overrides import find_override_record, override_alias_siblings
-from ossiq.service.update.plan import build_update_plan
+from ossiq.service.update.plan import build_update_plan, plan_from_scan
 from ossiq.strategy.overrides import StrategyPlan
 from ossiq.strategy.pyramid import UpdateStrategy
 from ossiq.strategy.targeting import StrategySelection
@@ -1137,3 +1141,109 @@ class TestOverrideTargetResolution:
         uuid_entries = [e for e in plan.direct_entries if e.package_name == "uuid"]
         assert len(uuid_entries) == 1
         assert uuid_entries[0].is_forced is True
+
+
+PUBLISHED = datetime(2026, 10, 18, 16, 21, tzinfo=UTC)
+RELEASE_CUTOFF = ReleaseCutoff(
+    "uv exclude-newer",
+    default=datetime(2026, 9, 18, tzinfo=UTC),
+    exception_setting="[tool.uv] exclude-newer-package",
+)
+
+
+def with_held_fix(record: ScanRecord, version: str = "2026.10.18") -> ScanRecord:
+    record.cutoff_held_fix = CutoffHeldFix(
+        package_name=record.package_name,
+        installed_version=record.installed_version,
+        version=version,
+        published_at=PUBLISHED,
+        enforced_by="uv exclude-newer",
+        exception_setting="[tool.uv] exclude-newer-package",
+        cutoff=RELEASE_CUTOFF.default,
+        fixes=("GHSA-6q48-6c7w-9gw2",),
+    )
+    return record
+
+
+class TestCutoffHeldFixesInThePlan:
+    """The plan names what the cutoff holds, and marks a forced release the package manager must exempt."""
+
+    def test_lists_held_fixes_direct_and_transitive(self):
+        result = make_scan_result(
+            production=[with_held_fix(make_record("requests", "2.28.0"), "2.32.4")],
+            transitive=[with_held_fix(make_record("certifi", "2026.7.22"))],
+        )
+
+        plan = build_update_plan(result, "uv")
+
+        assert [fix.package_name for fix in plan.held_cve_fixes] == ["requests", "certifi"]
+
+    def test_a_package_the_plan_already_forces_is_not_offered_again(self):
+        result = make_scan_result(transitive=[with_held_fix(make_record("certifi", "2026.7.22"))])
+
+        plan = build_update_plan(result, "uv", forced_overrides={"certifi": "2026.10.18"})
+
+        assert plan.held_cve_fixes == []
+
+    def test_a_forced_release_the_cutoff_refuses_carries_its_publish_instant(self):
+        result = make_scan_result(transitive=[make_record("certifi", "2026.7.22")])
+
+        plan = build_update_plan(
+            result,
+            "uv",
+            forced_overrides={"certifi": "2026.10.18"},
+            past_cutoff=lambda name, version: PUBLISHED if (name, version) == ("certifi", "2026.10.18") else None,
+        )
+
+        assert plan.transitive_entries[0].published_past_cutoff == PUBLISHED
+
+    def test_without_a_lookup_nothing_is_marked(self):
+        result = make_scan_result(transitive=[make_record("certifi", "2026.7.22")])
+
+        plan = build_update_plan(result, "uv", forced_overrides={"certifi": "2026.10.18"})
+
+        assert plan.transitive_entries[0].published_past_cutoff is None
+
+
+class TestPlanFromScan:
+    """Rebuilding a plan from a scan already made: how `upgrade start` adds an exemption without rescanning."""
+
+    def sources(self, cutoff: ReleaseCutoff | None = RELEASE_CUTOFF) -> MagicMock:
+        sources = MagicMock()
+        sources.release_cutoff = cutoff
+        sources.policy = Policy()
+        sources.settings.cooldown_period = 7
+        sources.packages_manager.package_manager_type.name = "UV"
+        sources.packages_manager.enforces_cooldown_on_install = False
+        sources.packages_registry.package_registry = ProjectPackagesRegistry.PYPI
+        sources.packages_registry.package_version_peers.return_value = {}
+        sources.packages_registry.package_versions.return_value = [
+            PackageVersion(
+                version=version,
+                license=None,
+                package_url=f"https://pypi.org/project/certifi/{version}/",
+                declared_dependencies={},
+                published_date_iso=published,
+            )
+            for version, published in (
+                ("2026.8.1", "2026-08-01T00:00:00Z"),
+                ("2026.10.18", "2026-10-18T16:21:00Z"),
+            )
+        ]
+        return sources
+
+    def plan(self, version: str, cutoff: ReleaseCutoff | None = RELEASE_CUTOFF) -> UpdatePlan:
+        scan_result = make_scan_result(transitive=[make_record("certifi", "2026.7.22")])
+        options = PlanOptions(project_path=".", overrides=(("certifi", version),))
+        sources, rescanned, plan = plan_from_scan(self.sources(cutoff), scan_result, options)
+        assert rescanned is scan_result
+        return plan
+
+    def test_a_forced_release_past_the_cutoff_is_marked_for_exemption(self):
+        assert self.plan("2026.10.18").transitive_entries[0].published_past_cutoff == PUBLISHED
+
+    def test_a_forced_release_the_cutoff_admits_is_not(self):
+        assert self.plan("2026.8.1").transitive_entries[0].published_past_cutoff is None
+
+    def test_without_a_cutoff_nothing_is_marked(self):
+        assert self.plan("2026.10.18", cutoff=None).transitive_entries[0].published_past_cutoff is None

@@ -131,6 +131,7 @@ def clamp_recommendations(
             now,
             release_cutoff.cutoff_for(record.package_name) if release_cutoff else None,
             within=(record.version_constraint, *record.all_constraints),
+            exempt=release_cutoff.exempt_for(record.package_name) if release_cutoff else (),
         )
         in_range = [
             pv

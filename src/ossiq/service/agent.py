@@ -13,6 +13,7 @@ from ossiq.domain.common import (
     ENGINE_CONTEXT_KEY_BY_REGISTRY,
     INACTIVE_STATUSES,
     WIDENING_RUNGS,
+    CutoffHeldFix,
     DataCompleteness,
     EngineContext,
     ProjectPackagesRegistry,
@@ -31,6 +32,7 @@ from ossiq.service.project.breaking_changes import (
     esm_interop_note,
     module_system_label,
 )
+from ossiq.service.project.cutoff_fixes import exemption_command
 from ossiq.service.project.models import ScanRecord, ScanResult
 from ossiq.service.project.next_action import (
     CHECK_FOR_THE_FIX,
@@ -73,6 +75,24 @@ def cve_summary(cve: CVE) -> dict[str, Any]:
     if cve.fix_versions:
         summary["fixed_in"] = list(cve.fix_versions)
     return summary
+
+
+def held_cve_fix_summary(fix: CutoffHeldFix, project_path: str, update_strategy: str | None = None) -> dict[str, Any]:
+    """A CVE fix the release cutoff refuses, with the command that exempts it.
+
+    The command lifts the user's own supply-chain control for that one release, so an agent asks
+    before it runs it.
+    """
+    return {
+        "package": fix.package_name,
+        "installed": fix.installed_version,
+        "fix": fix.version,
+        "fixes": list(fix.fixes),
+        "refused_by": fix.enforced_by,
+        "cutoff": fix.cutoff.isoformat() if fix.cutoff is not None else None,
+        "exception_setting": fix.exception_setting,
+        "command": exemption_command(project_path, [fix], update_strategy),
+    }
 
 
 def build_add_decide(detail: PackageDetailResult, requested_version: str | None = None) -> AgentDecision:
@@ -531,6 +551,11 @@ def build_update_decide(scan: ScanResult, update_strategy: str | None = None) ->
     # the manifest has to ride in the document, as the per-entry `unresolved_peers` it answers do.
     if scan.peer_repairs:
         result["peer_repairs"] = [peer_repair_summary(repair) for repair in scan.peer_repairs]
+    # Transitive ones included: no update entry names them, and the cutoff holds them all the same.
+    all_records = direct_records + scan.transitive_packages
+    held = [r.cutoff_held_fix for r in all_records if r.cutoff_held_fix is not None]
+    if held:
+        result["held_cve_fixes"] = [held_cve_fix_summary(fix, scan.project_path, update_strategy) for fix in held]
     # Same reasoning as data_completeness: an agent reading this JSON never sees a console
     # warning, so anything worth warning a human about belongs inside the document too.
     if scan.source_warnings:

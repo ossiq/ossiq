@@ -7,6 +7,7 @@ the console it is given, so a caller keeps control of where the output lands.
 from __future__ import annotations
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from ossiq.domain.common import rung_scope_label
@@ -23,7 +24,12 @@ from ossiq.messages import (
     HELP_PLAN_NEW_DEP_FRESH_WARNING,
     HELP_PLAN_NEW_DEP_HELD_BY_MANAGER,
 )
-from ossiq.ui.renderers.impact_utils import format_cutoff, is_fresh_new_dep, new_transitive_deps_table
+from ossiq.ui.renderers.impact_utils import (
+    cutoff_fix_lines,
+    format_cutoff,
+    is_fresh_new_dep,
+    new_transitive_deps_table,
+)
 
 
 def age_cell(entry: UpdateEntry) -> str:
@@ -50,6 +56,18 @@ def render_holds(console: Console, plan: UpdatePlan) -> None:
     render_held_by_user_overrides(console, plan)
     render_held_by_peers(console, plan)
     render_held_by_policy(console, plan)
+    render_held_cve_fixes(console, plan)
+
+
+def render_held_cve_fixes(console: Console, plan: UpdatePlan) -> None:
+    """List the CVE fixes the release cutoff refuses, and the one command that exempts them."""
+    lines = cutoff_fix_lines(plan.held_cve_fixes, plan.project_path, plan.strategy)
+    if not lines:
+        return
+    console.print(f"[yellow]{escape(lines[0])}[/yellow]")
+    for line in lines[1:]:
+        console.print(escape(line), soft_wrap=True)
+    console.print()
 
 
 def render_forced_warning(console: Console, plan: UpdatePlan) -> None:
