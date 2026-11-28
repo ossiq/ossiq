@@ -1,0 +1,12 @@
+[project]
+name = "cvefix-uv"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["ossiq-fx-cvefix>=1.0.0"]
+
+[tool.uv]
+exclude-newer = "7 days"
+
+[[tool.uv.index]]
+url = "http://pypi:8080/simple"
+default = true

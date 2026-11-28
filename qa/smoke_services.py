@@ -1,0 +1,415 @@
+"""Deterministic registries and mock data APIs for the smoke matrix's scenario cases.
+
+A scenario (qa/smoke/scenarios/*.toml) says which fixture packages exist, how old each release is and
+which advisories cover them. `seed()` turns it into files, and `scenario_services()` serves them on an
+internal Docker network that has no route to the internet:
+
+    verdaccio   the npm registry (Verdaccio 7.1.2, no uplinks, storage seeded from disk)
+    pypi        PEP 691 / PyPI JSON / pypiserver, one container with qa/services/serve.py ...
+    mocks       ... which is also OSV, EPSS, download counts, and a 404 for GitHub and changelog IQ
+
+Real uv, pip, npm and pnpm install from these, so a refused install is the package manager's own, and
+a request that tries to leave the network fails the case. Ages are written as `-3d` and resolved once
+per run, because a cutoff is relative to the day the installer runs.
+"""
+
+import base64
+import gzip
+import hashlib
+import io
+import json
+import logging
+import re
+import subprocess
+import tarfile
+import tomllib
+import zipfile
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from packaging.utils import canonicalize_name
+from packaging.version import Version
+from update_strategies_regression import FixtureError, reject_unknown_keys
+
+SCENARIOS_DIR = Path(__file__).resolve().parent / "smoke" / "scenarios"
+VERDACCIO_IMAGE = "verdaccio/verdaccio:7.1.2"
+VERDACCIO_URL = "http://verdaccio:4873"
+PYPI_URL = "http://pypi:8080"
+MOCKS_URL = "http://mocks:8080"
+HEALTH_CHECKS = (f"{VERDACCIO_URL}/-/ping", f"{PYPI_URL}/health")
+# Verdaccio's image runs as this uid, and writes into its config and storage while it serves.
+VERDACCIO_UID = 10001
+REQUIRES_PYTHON = ">=3.9"
+# Same for every advisory: nothing the scenarios check depends on how bad it is, only that it is a CVE.
+CVSS_SCORE = "7.5"
+# The date every fixed timestamp that is not a release age falls back to.
+EPOCH = "2026-01-01T00:00:00Z"
+
+# What a step in a scenario case runs with, on top of the matrix's own. The registries are left out
+# on purpose: OSS IQ has to find them in the project's own config, which is what P2 reads.
+SCENARIO_ENV = {
+    "OSSIQ_OSV_API_URL": f"{MOCKS_URL}/osv/v1",
+    "OSSIQ_EPSS_API_URL": f"{MOCKS_URL}/epss",
+    "OSSIQ_GITHUB_API_URL": f"{MOCKS_URL}/github",
+    "OSSIQ_CHANGELOGIQ_API_URL": f"{MOCKS_URL}/changelogiq",
+    "OSSIQ_PYPISTATS_API_URL": f"{MOCKS_URL}/pypistats",
+    "OSSIQ_NPM_DOWNLOADS_API_URL": f"{MOCKS_URL}/npm-downloads",
+    # A real GitHub token must never reach a mock, and there is no browser for a device-flow login.
+    "OSSIQ_GITHUB_AUTH": "off",
+    "PIP_INDEX_URL": f"{PYPI_URL}/simple",
+    "PIP_TRUSTED_HOST": "pypi",
+    "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+    "npm_config_audit": "false",
+    "npm_config_fund": "false",
+    "npm_config_update_notifier": "false",
+    "UV_PYTHON_DOWNLOADS": "never",
+}
+
+SCENARIO_KEYS = frozenset({"packages", "advisories"})
+PACKAGE_KEYS = frozenset({"name", "releases", "downloads"})
+RELEASE_KEYS = frozenset({"version", "age"})
+ADVISORY_KEYS = frozenset({"id", "aliases", "packages", "fixed", "epss"})
+AGE = re.compile(r"-(\d+)d")
+
+logger = logging.getLogger("ossiq-qa.services")
+
+
+@dataclass(frozen=True)
+class Release:
+    version: str
+    age: str
+    """Days before the run started, as `-3d`."""
+
+
+@dataclass(frozen=True)
+class FixturePackage:
+    """A package that exists on both registries, under the same name."""
+
+    name: str
+    releases: tuple[Release, ...]
+    downloads: int
+
+
+@dataclass(frozen=True)
+class Advisory:
+    id: str
+    aliases: tuple[str, ...]
+    packages: tuple[str, ...]
+    fixed: str
+    """Every release before this one is affected."""
+    epss: float
+
+
+@dataclass(frozen=True)
+class Scenario:
+    name: str
+    packages: tuple[FixturePackage, ...]
+    advisories: tuple[Advisory, ...]
+
+
+def resolve_age(age: str, now: datetime) -> datetime:
+    """Turn `-3d` into the instant three days before *now*.
+
+    Raises:
+        FixtureError: When *age* is not a number of days in the past.
+    """
+    if (match := AGE.fullmatch(age)) is None:
+        raise FixtureError(f"age {age!r}: expected days in the past, like -3d")
+    return now - timedelta(days=int(match[1]))
+
+
+def load_scenario(path: Path) -> Scenario:
+    """Read one scenario file.
+
+    Raises:
+        FixtureError: On an unknown key, a missing field, an age that does not parse, or an advisory
+            that names a package the scenario does not define.
+    """
+    where = path.name
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    reject_unknown_keys(where, raw, SCENARIO_KEYS)
+    packages = []
+    for entry in raw.get("packages", []):
+        reject_unknown_keys(f"{where} package", entry, PACKAGE_KEYS)
+        releases = []
+        for release in entry.get("releases", []):
+            reject_unknown_keys(f"{where} {entry.get('name')} release", release, RELEASE_KEYS)
+            resolve_age(release["age"], datetime.now(UTC))
+            releases.append(Release(version=release["version"], age=release["age"]))
+        packages.append(FixturePackage(entry["name"], tuple(releases), entry.get("downloads", 100_000)))
+    advisories = []
+    for entry in raw.get("advisories", []):
+        reject_unknown_keys(f"{where} advisory", entry, ADVISORY_KEYS)
+        unknown = set(entry["packages"]) - {package.name for package in packages}
+        if unknown:
+            raise FixtureError(f"{where} advisory {entry['id']}: unknown package(s) {', '.join(sorted(unknown))}")
+        advisories.append(
+            Advisory(
+                id=entry["id"],
+                aliases=tuple(entry.get("aliases", [])),
+                packages=tuple(entry["packages"]),
+                fixed=entry["fixed"],
+                epss=float(entry["epss"]),
+            )
+        )
+    return Scenario(path.stem, tuple(packages), tuple(advisories))
+
+
+def sha256_b64(content: bytes) -> str:
+    """A wheel RECORD's hash: urlsafe base64 of the digest, without padding."""
+    return base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode()
+
+
+def wheel(name: str, version: str) -> bytes:
+    """A pure-Python wheel that holds nothing but its version, byte-identical on every call."""
+    module, info = name.replace("-", "_"), f"{name.replace('-', '_')}-{version}.dist-info"
+    files = {
+        f"{module}/__init__.py": f'__version__ = "{version}"\n'.encode(),
+        f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+        f"Requires-Python: {REQUIRES_PYTHON}\n".encode(),
+        f"{info}/WHEEL": b"Wheel-Version: 1.0\nGenerator: ossiq-qa\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    record = "".join(f"{path},sha256={sha256_b64(content)},{len(content)}\n" for path, content in files.items())
+    files[f"{info}/RECORD"] = f"{record}{info}/RECORD,,\n".encode()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path, content in files.items():
+            # A fixed date and mode: the zip's own timestamps would make every run's file differ.
+            entry = zipfile.ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0))
+            entry.compress_type, entry.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+            archive.writestr(entry, content)
+    return out.getvalue()
+
+
+def npm_tarball(name: str, version: str) -> bytes:
+    """An npm tarball that holds nothing but its version; mtime 0 in both the tar and the gzip header."""
+    files = {
+        "package/package.json": json.dumps({"name": name, "version": version, "main": "index.js"}, indent=2) + "\n",
+        "package/index.js": f'module.exports = "{version}";\n',
+    }
+    out = io.BytesIO()
+    with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+            for path, text in files.items():
+                content = text.encode()
+                entry = tarfile.TarInfo(path)
+                entry.size, entry.mtime, entry.mode = len(content), 0, 0o644
+                archive.addfile(entry, io.BytesIO(content))
+    return out.getvalue()
+
+
+def iso(moment: datetime, digits: int = 3) -> str:
+    """UTC with a `Z`: npm's `time` has milliseconds, PEP 700's `upload-time` microseconds."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.%f")[: 20 + digits] + "Z"
+
+
+def affected_versions(advisory: Advisory, package: FixturePackage) -> list[str]:
+    return [release.version for release in package.releases if Version(release.version) < Version(advisory.fixed)]
+
+
+def osv_record(advisory: Advisory, scenario: Scenario) -> dict[str, Any]:
+    """The advisory as OSV serves it: affected in both ecosystems from `0` up to the fix."""
+    by_name = {package.name: package for package in scenario.packages}
+    return {
+        "id": advisory.id,
+        "aliases": list(advisory.aliases),
+        "summary": f"Fixture advisory {advisory.id}",
+        "details": "Written by the OSS IQ QA scenarios; it describes no real vulnerability.",
+        "published": EPOCH,
+        "modified": EPOCH,
+        "severity": [{"type": "CVSS_V3", "score": CVSS_SCORE}],
+        "affected": [
+            {
+                "package": {"name": name, "ecosystem": ecosystem},
+                "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": advisory.fixed}]}],
+                "versions": affected_versions(advisory, by_name[name]),
+            }
+            for name in advisory.packages
+            for ecosystem in ("npm", "PyPI")
+        ],
+    }
+
+
+VERDACCIO_CONFIG = """\
+# No uplinks and no proxy: a package that is not seeded is a 404, never a fetch from npmjs.
+storage: /verdaccio/storage/data
+web:
+  enable: false
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: -1
+uplinks: {}
+packages:
+  '**':
+    access: $all
+log: { type: stdout, format: pretty, level: http }
+"""
+
+
+def write_verdaccio(package: FixturePackage, root: Path, now: datetime) -> None:
+    """Write the package where Verdaccio reads it: a packument and a tarball per release, with backdated `time`."""
+    directory = root / "storage" / "data" / package.name
+    directory.mkdir(parents=True)
+    versions, attachments, times = {}, {}, {}
+    for release in package.releases:
+        tarball = npm_tarball(package.name, release.version)
+        filename = f"{package.name}-{release.version}.tgz"
+        (directory / filename).write_bytes(tarball)
+        shasum = hashlib.sha1(tarball).hexdigest()  # noqa: S324 - npm's `shasum` field is SHA-1
+        integrity = "sha512-" + base64.b64encode(hashlib.sha512(tarball).digest()).decode()
+        versions[release.version] = {
+            "name": package.name,
+            "version": release.version,
+            "main": "index.js",
+            "_id": f"{package.name}@{release.version}",
+            "dist": {
+                "shasum": shasum,
+                "integrity": integrity,
+                "tarball": f"{VERDACCIO_URL}/{package.name}/-/{filename}",
+            },
+        }
+        attachments[filename] = {"shasum": shasum, "version": release.version}
+        times[release.version] = iso(resolve_age(release.age, now))
+    ordered = sorted(package.releases, key=lambda release: Version(release.version))
+    packument = {
+        "name": package.name,
+        "versions": versions,
+        "dist-tags": {"latest": ordered[-1].version},
+        "time": {"created": min(times.values()), "modified": max(times.values()), **times},
+        "_distfiles": {},
+        "_attachments": attachments,
+        "_uplinks": {},
+        "_rev": "1-0000000000000000",
+    }
+    (directory / "package.json").write_text(json.dumps(packument, indent=2), encoding="utf-8")
+
+
+def write_pypi(package: FixturePackage, packages_dir: Path, now: datetime) -> dict[str, Any]:
+    """Write the wheels pypiserver serves; return what the index page and JSON API list about them."""
+    files = []
+    for release in package.releases:
+        content = wheel(package.name, release.version)
+        filename = f"{package.name.replace('-', '_')}-{release.version}-py3-none-any.whl"
+        (packages_dir / filename).write_bytes(content)
+        files.append(
+            {
+                "version": release.version,
+                "filename": filename,
+                "sha256": hashlib.sha256(content).hexdigest(),
+                "size": len(content),
+                "upload_time": iso(resolve_age(release.age, now), digits=6),
+            }
+        )
+    return {"requires_python": REQUIRES_PYTHON, "files": files}
+
+
+def open_up(path: Path) -> None:
+    """Make a tree readable and writable by any uid, so Verdaccio's can write into what the host's user made."""
+    for entry in (path, *path.rglob("*")):
+        entry.chmod(entry.stat().st_mode | (0o777 if entry.is_dir() else 0o666))
+
+
+def seed(scenario: Scenario, root: Path, now: datetime) -> None:
+    """Write everything the services read under *root*, resolving every age against *now*.
+
+    Args:
+        scenario: What exists, how old it is and what is vulnerable.
+        root: An empty directory; the tree under it is what `scenario_services` mounts.
+        now: The instant `-3d` counts back from.
+    """
+    (root / "verdaccio" / "conf").mkdir(parents=True)
+    (root / "verdaccio" / "conf" / "config.yaml").write_text(VERDACCIO_CONFIG, encoding="utf-8")
+    (root / "packages").mkdir()
+    pypi: dict[str, Any] = {}
+    for package in scenario.packages:
+        write_verdaccio(package, root / "verdaccio", now)
+        pypi[canonicalize_name(package.name)] = write_pypi(package, root / "packages", now)
+    open_up(root / "verdaccio")
+
+    affected: dict[str, dict[str, dict[str, list[str]]]] = {"npm": {}, "PyPI": {}}
+    for advisory in scenario.advisories:
+        for package in (p for p in scenario.packages if p.name in advisory.packages):
+            for ecosystem, name in (("npm", package.name), ("PyPI", canonicalize_name(package.name))):
+                versions = affected[ecosystem].setdefault(name, {})
+                for version in affected_versions(advisory, package):
+                    versions.setdefault(version, []).append(advisory.id)
+    data = {
+        "now": now.isoformat(),
+        "pypi": pypi,
+        "osv": {"affected": affected, "vulns": {a.id: osv_record(a, scenario) for a in scenario.advisories}},
+        "epss": {alias: a.epss for a in scenario.advisories for alias in a.aliases if alias.startswith("CVE-")},
+        "downloads": {package.name: package.downloads for package in scenario.packages},
+    }
+    (root / "data.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def network_name(run_id: str) -> str:
+    """The internal network of a run, which every step of a scenario case joins."""
+    return f"ossiq-qa-{run_id}"
+
+
+def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["docker", *args], capture_output=True, text=True, check=check)
+
+
+def start(
+    network: str, name: str, aliases: tuple[str, ...], mounts: Mapping[Path, str], *image_and_command: str
+) -> None:
+    """Start a detached container on *network*, reachable as each of *aliases*."""
+    args = ["run", "-d", "--name", name, "--network", network]
+    for alias in aliases:
+        args += ["--network-alias", alias]
+    for host, target in mounts.items():
+        args += ["-v", f"{host}:{target}"]
+    docker(*args, *image_and_command)
+
+
+@contextmanager
+def scenario_services(scenario: Scenario, run_dir: Path, run_id: str, image: str, now: datetime) -> Generator[str]:
+    """Seed *scenario*, start its services, and yield the name of the internal network they are on.
+
+    On exit both containers' logs are saved next to the run's other logs, then the containers and the
+    network are removed, whether the run passed or not.
+
+    Args:
+        scenario: The scenario every case of this run shares.
+        run_dir: The run's log directory; the seeded tree and the service logs go under it.
+        run_id: Names the network and the containers, so concurrent runs do not collide.
+        image: The QA image, which carries qa/services/serve.py.
+        now: When the run started; ages count back from it.
+
+    Raises:
+        subprocess.CalledProcessError: Docker refused a command, or a service never became healthy.
+    """
+    root = run_dir / "scenario"
+    seed(scenario, root, now)
+    network = network_name(run_id)
+    containers = {"verdaccio": f"{network}-verdaccio", "services": f"{network}-services"}
+    docker("network", "create", "--internal", network)
+    try:
+        verdaccio_mounts = {
+            root / "verdaccio" / "conf": "/verdaccio/conf",
+            root / "verdaccio" / "storage": "/verdaccio/storage",
+        }
+        start(network, containers["verdaccio"], ("verdaccio",), verdaccio_mounts, VERDACCIO_IMAGE)
+        service_mounts = {root / "packages": "/scenario/packages:ro", root / "data.json": "/scenario/data.json:ro"}
+        start(
+            network, containers["services"], ("pypi", "mocks"), service_mounts,
+            image, "/opt/qa-services/bin/python", "/opt/qa-services-app/serve.py",
+        )  # fmt: skip
+        for url in HEALTH_CHECKS:
+            curl = ["curl", "-fsS", "--retry", "30", "--retry-delay", "1", "--retry-all-errors", "-o", "/dev/null", url]
+            docker("run", "--rm", "--network", network, image, *curl)
+        logger.info(f"scenario {scenario.name}: services up on {network}")
+        yield network
+    finally:
+        for name, container in containers.items():
+            logs = docker("logs", container, check=False)
+            (run_dir / f"service-{name}.log").write_text(logs.stdout + logs.stderr, encoding="utf-8")
+            docker("rm", "-f", container, check=False)
+        docker("network", "rm", network, check=False)

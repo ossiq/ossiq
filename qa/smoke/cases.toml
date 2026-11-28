@@ -752,8 +752,10 @@ steps = [
 # apply that fails (TC-U21)
 # ---------------------------------------------------------------------------
 #
-# The package manager is pointed at a registry that refuses connections, so its install fails while
-# OSS IQ's own clients, which do not read these variables, keep working.
+# The package manager is pointed at a registry that refuses connections, so its install fails. OSS IQ
+# follows npm's variable too, so the npm and pnpm steps name the public registry in an OSSIQ_* variable,
+# which wins over it, and the scan before the install keeps working. uv's URL does not end in /simple,
+# which OSS IQ does not follow.
 
 [[cases]]
 id = "npm-apply-fails"
@@ -761,7 +763,7 @@ project = "npm-semver"
 why = "when npm cannot install, apply says so and puts the manifest and lockfile back"
 covers = ["TC-U21"]
 steps = [
-  { run = ["ossiq", "apply", "--yes", "."], env = { npm_config_registry = "http://127.0.0.1:9", npm_config_fetch_retries = "0" }, rc = 1, output = { has = ["Update Failed"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" }, ms = { equals = "^2.0.0" } } },
+  { run = ["ossiq", "apply", "--yes", "."], env = { npm_config_registry = "http://127.0.0.1:9", npm_config_fetch_retries = "0", OSSIQ_NPM_REGISTRY_URL = "https://registry.npmjs.org" }, rc = 1, output = { has = ["Update Failed"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" }, ms = { equals = "^2.0.0" } } },
 ]
 
 [[cases]]
@@ -770,7 +772,7 @@ project = "pnpm-semver"
 why = "when pnpm cannot install, apply says so and leaves the manifest and lockfile as they were"
 covers = ["TC-U21"]
 steps = [
-  { run = ["ossiq", "apply", "--yes", "."], env = { npm_config_registry = "http://127.0.0.1:9", npm_config_fetch_retries = "0" }, rc = 1, output = { has = ["Update Failed"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" }, ms = { equals = "^2.0.0" } } },
+  { run = ["ossiq", "apply", "--yes", "."], env = { npm_config_registry = "http://127.0.0.1:9", npm_config_fetch_retries = "0", OSSIQ_NPM_REGISTRY_URL = "https://registry.npmjs.org" }, rc = 1, output = { has = ["Update Failed"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" }, ms = { equals = "^2.0.0" } } },
 ]
 
 [[cases]]
@@ -1202,4 +1204,150 @@ steps = [
   { run = ["ossiq", "upgrade", "start", "."] },
   { run = ["ossiq", "upgrade", "changelog", "."], stdout = { has = ["semver"] } },
   { run = ["ossiq", "upgrade", "changelog", "--format", "agent", "."], stdout = { json = true, has = ['"changelogs"'] } },
+]
+
+# ---------------------------------------------------------------------------
+# Release cutoff: the only fix of a CVE is newer than the package manager allows
+# ---------------------------------------------------------------------------
+#
+# These run on the cvefix scenario (qa/smoke/scenarios/cvefix.toml): real uv, pip, npm and pnpm install
+# from private registries on a network with no way out, so what OSS IQ writes is accepted or refused by
+# the package manager itself, and a request that leaves the network fails the case. ossiq-fx-cvefix is
+# 1.0.0 (200 days old, vulnerable), 1.1.0 (30 days), 1.2.0 (the fix, 3 days) and 1.3.0 (1 day), behind a
+# 7-day cutoff.
+#
+# Lockfiles record upload times, which move with the day of the run, so none is committed: the first
+# step locks with the package manager. It pins 1.0.0 to get that version, then relaxes the pin and
+# locks again, which keeps the locked version. The y/N prompt of `upgrade start` needs a terminal, which
+# `docker run` with piped input does not give; the cases run the `--override` command it prints, which
+# is what a yes becomes.
+
+[[cases]]
+id = "cvefix-uv"
+project = "cvefix-uv"
+scenario = "cvefix"
+why = "uv's exclude-newer refuses the only fix of a CVE: status and export name it, and --override gets real uv to install it"
+covers = ["GH-183"]
+steps = [
+  { run = ["sh", "-c", "sed -i 's/cvefix>=1.0.0/cvefix==1.0.0/' pyproject.toml && uv lock && sed -i 's/cvefix==1.0.0/cvefix>=1.0.0/' pyproject.toml && uv lock"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+  { run = ["ossiq", "status", "."], stdout = { has = ["Check for the Fix", "CVE fixes past the uv exclude-newer cutoff (", "1.0.0 → 1.2.0  fixes GHSA-qafx-0000-0001", "--override ossiq-fx-cvefix==1.2.0"], lacks = ["unreachable", "partial"] } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { ossiq-fx-cvefix = { installed_version = { equals = "1.0.0" }, recommended_version = { equals = "1.1.0" }, "cutoff_held_fix.version" = { equals = "1.2.0" }, "cutoff_held_fix.refused_by" = { equals = "uv exclude-newer" }, "cutoff_held_fix.exception_setting" = { equals = "[tool.uv] exclude-newer-package" }, "cutoff_held_fix.fixes" = { equals = ["GHSA-qafx-0000-0001"] } } }, files = { "workspace/export.json" = { lacks = ["unreachable", "partial"] } } },
+  { run = ["ossiq", "upgrade", "plan", "--format", "agent", "."], stdout = { json = true, has = ['"held_cve_fixes"', "GHSA-qafx-0000-0001"] } },
+  { run = ["ossiq", "upgrade", "start", "--override", "ossiq-fx-cvefix==1.2.0", "."], stdout = { has = ["ossiq-fx-cvefix", "PENDING"] } },
+  { run = ["ossiq", "upgrade", "apply", "."], stdout = { has = ["AWAITING_REVIEW"] }, locked = { ossiq-fx-cvefix = { equals = "1.2.0" } }, files = { "workspace/pyproject.toml" = { has = ["exclude-newer-package", 'exclude-newer = "7 days"'] } } },
+]
+
+[[cases]]
+id = "cvefix-pnpm"
+project = "cvefix-pnpm"
+ecosystem = "pnpm"
+scenario = "cvefix"
+why = "pnpm's minimumReleaseAge refuses the only fix of a CVE: status and export name it, and --override gets real pnpm to install it"
+covers = ["GH-183"]
+steps = [
+  { run = ["sh", "-c", "sed -i 's/\"ossiq-fx-cvefix\": \"\\^1.0.0\"/\"ossiq-fx-cvefix\": \"1.0.0\"/' package.json && pnpm install --lockfile-only && sed -i 's/\"ossiq-fx-cvefix\": \"1.0.0\"/\"ossiq-fx-cvefix\": \"^1.0.0\"/' package.json && pnpm install --lockfile-only"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+  { run = ["ossiq", "status", "."], stdout = { has = ["Check for the Fix", "CVE fixes past the pnpm minimumReleaseAge cutoff (", "1.0.0 → 1.2.0  fixes GHSA-qafx-0000-0001", "--override ossiq-fx-cvefix==1.2.0"], lacks = ["unreachable", "partial"] } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { ossiq-fx-cvefix = { installed_version = { equals = "1.0.0" }, recommended_version = { equals = "1.1.0" }, "cutoff_held_fix.version" = { equals = "1.2.0" }, "cutoff_held_fix.refused_by" = { equals = "pnpm minimumReleaseAge" }, "cutoff_held_fix.exception_setting" = { equals = "minimumReleaseAgeExclude in pnpm-workspace.yaml" }, "cutoff_held_fix.fixes" = { equals = ["GHSA-qafx-0000-0001"] } } }, files = { "workspace/export.json" = { lacks = ["unreachable", "partial"] } } },
+  { run = ["ossiq", "upgrade", "plan", "--format", "agent", "."], stdout = { json = true, has = ['"held_cve_fixes"', "GHSA-qafx-0000-0001"] } },
+  { run = ["ossiq", "upgrade", "start", "--override", "ossiq-fx-cvefix==1.2.0", "."], stdout = { has = ["ossiq-fx-cvefix", "PENDING"] } },
+  { run = ["ossiq", "upgrade", "apply", "."], stdout = { has = ["AWAITING_REVIEW"] }, locked = { ossiq-fx-cvefix = { equals = "1.2.0" } }, files = { "workspace/pnpm-workspace.yaml" = { has = ["ossiq-fx-cvefix@1.2.0", "lodash"] } } },
+]
+
+[[cases]]
+id = "cvefix-npm"
+project = "cvefix-npm"
+scenario = "cvefix"
+why = "npm's min-release-age refuses the only fix of a CVE: status and export name it, and --override gets real npm to install it, with .npmrc untouched"
+covers = ["GH-183"]
+steps = [
+  { run = ["sh", "-c", "sed -i 's/\"ossiq-fx-cvefix\": \"\\^1.0.0\"/\"ossiq-fx-cvefix\": \"1.0.0\"/' package.json && npm install --package-lock-only && sed -i 's/\"ossiq-fx-cvefix\": \"1.0.0\"/\"ossiq-fx-cvefix\": \"^1.0.0\"/' package.json && npm install --package-lock-only"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+  { run = ["ossiq", "status", "."], stdout = { has = ["Check for the Fix", "CVE fixes past the npm min-release-age cutoff (", "1.0.0 → 1.2.0  fixes GHSA-qafx-0000-0001", "--override ossiq-fx-cvefix==1.2.0"], lacks = ["unreachable", "partial"] } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { ossiq-fx-cvefix = { installed_version = { equals = "1.0.0" }, recommended_version = { equals = "1.1.0" }, "cutoff_held_fix.version" = { equals = "1.2.0" }, "cutoff_held_fix.refused_by" = { equals = "npm min-release-age" }, "cutoff_held_fix.exception_setting" = { equals = "--min-release-age-exclude on npm install" }, "cutoff_held_fix.fixes" = { equals = ["GHSA-qafx-0000-0001"] } } }, files = { "workspace/export.json" = { lacks = ["unreachable", "partial"] } } },
+  { run = ["ossiq", "upgrade", "plan", "--format", "agent", "."], stdout = { json = true, has = ['"held_cve_fixes"', "GHSA-qafx-0000-0001"] } },
+  { run = ["ossiq", "upgrade", "start", "--override", "ossiq-fx-cvefix==1.2.0", "."], stdout = { has = ["ossiq-fx-cvefix", "PENDING"] } },
+  { run = ["ossiq", "upgrade", "apply", "."], stdout = { has = ["AWAITING_REVIEW"] }, locked = { ossiq-fx-cvefix = { equals = "1.2.0" } }, declared = { ossiq-fx-cvefix = { changed = true } }, files = { "workspace/.npmrc" = { has = ["min-release-age=7", "min-release-age-exclude[]=lodash"], lacks = ["ossiq-fx-cvefix"] } } },
+]
+
+[[cases]]
+id = "cvefix-pip"
+project = "cvefix-pip"
+scenario = "cvefix"
+why = "pip's uploaded-prior-to has no exception to offer: the fix is not held out as one, and --override is refused by real pip, which leaves the venv at 1.0.0"
+covers = ["GH-183"]
+steps = [
+  { run = ["python", "-m", "venv", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "/opt/wheels/pip-26.2.2-py3-none-any.whl"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "ossiq-fx-cvefix==1.0.0"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", PIP_UPLOADED_PRIOR_TO = "P7D" }, report = "export.json", packages = { ossiq-fx-cvefix = { installed_version = { equals = "1.0.0" }, recommended_version = { equals = "1.1.0" }, cutoff_held_fix = { missing = true } } }, files = { "workspace/export.json" = { lacks = ["unreachable", "partial"] } } },
+  { run = ["ossiq", "apply", "--override", "ossiq-fx-cvefix==1.2.0", "--yes", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", PIP_UPLOADED_PRIOR_TO = "P7D" }, rc = "nonzero", output = { has = ["the package manager will refuse", "ossiq-fx-cvefix==1.2.0"] }, locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+]
+
+[[cases]]
+id = "cvefix-lowepss-uv"
+project = "cvefix-uv"
+scenario = "cvefix"
+why = "a fix for a CVE with an EPSS of 0.001 is not worth an exception, so it is not held out as one"
+covers = ["GH-183"]
+add_files = { "pyproject.toml" = '''[project]
+name = "cvefix-uv"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["ossiq-fx-lowepss>=1.0.0"]
+
+[tool.uv]
+exclude-newer = "7 days"
+
+[[tool.uv.index]]
+url = "http://pypi:8080/simple"
+default = true
+''' }
+steps = [
+  { run = ["sh", "-c", "sed -i 's/lowepss>=1.0.0/lowepss==1.0.0/' pyproject.toml && uv lock && sed -i 's/lowepss==1.0.0/lowepss>=1.0.0/' pyproject.toml && uv lock"], locked = { ossiq-fx-lowepss = { equals = "1.0.0" } } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { ossiq-fx-lowepss = { installed_version = { equals = "1.0.0" }, cutoff_held_fix = { missing = true } } }, files = { "workspace/export.json" = { lacks = ["unreachable", "partial"] } } },
+]
+
+[[cases]]
+id = "cvefix-nocutoff-uv"
+project = "cvefix-uv"
+scenario = "cvefix"
+why = "with no exclude-newer nothing is held: the fix is recommended outright"
+covers = ["GH-183"]
+add_files = { "pyproject.toml" = '''[project]
+name = "cvefix-uv"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["ossiq-fx-cvefix>=1.0.0"]
+
+[[tool.uv.index]]
+url = "http://pypi:8080/simple"
+default = true
+''' }
+steps = [
+  { run = ["sh", "-c", "sed -i 's/cvefix>=1.0.0/cvefix==1.0.0/' pyproject.toml && uv lock && sed -i 's/cvefix==1.0.0/cvefix>=1.0.0/' pyproject.toml && uv lock"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { ossiq-fx-cvefix = { installed_version = { equals = "1.0.0" }, recommended_version = { equals = "1.3.0" }, cutoff_held_fix = { missing = true } } }, files = { "workspace/export.json" = { lacks = ["unreachable", "partial"] } } },
+]
+
+[[cases]]
+id = "cvefix-nocutoff-pnpm"
+project = "cvefix-pnpm"
+ecosystem = "pnpm"
+scenario = "cvefix"
+why = "with minimumReleaseAge at 0 nothing is held: the fix is recommended outright"
+covers = ["GH-183"]
+add_files = { "pnpm-workspace.yaml" = "minimumReleaseAge: 0\n" }
+steps = [
+  { run = ["sh", "-c", "sed -i 's/\"ossiq-fx-cvefix\": \"\\^1.0.0\"/\"ossiq-fx-cvefix\": \"1.0.0\"/' package.json && pnpm install --lockfile-only && sed -i 's/\"ossiq-fx-cvefix\": \"1.0.0\"/\"ossiq-fx-cvefix\": \"^1.0.0\"/' package.json && pnpm install --lockfile-only"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { ossiq-fx-cvefix = { installed_version = { equals = "1.0.0" }, recommended_version = { equals = "1.3.0" }, cutoff_held_fix = { missing = true } } }, files = { "workspace/export.json" = { lacks = ["unreachable", "partial"] } } },
+]
+
+[[cases]]
+id = "cvefix-nocutoff-npm"
+project = "cvefix-npm"
+scenario = "cvefix"
+why = "with no min-release-age nothing is held: the fix is recommended outright"
+covers = ["GH-183"]
+add_files = { ".npmrc" = "registry=http://verdaccio:4873/\n" }
+steps = [
+  { run = ["sh", "-c", "sed -i 's/\"ossiq-fx-cvefix\": \"\\^1.0.0\"/\"ossiq-fx-cvefix\": \"1.0.0\"/' package.json && npm install --package-lock-only && sed -i 's/\"ossiq-fx-cvefix\": \"1.0.0\"/\"ossiq-fx-cvefix\": \"^1.0.0\"/' package.json && npm install --package-lock-only"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { ossiq-fx-cvefix = { installed_version = { equals = "1.0.0" }, recommended_version = { equals = "1.3.0" }, cutoff_held_fix = { missing = true } } }, files = { "workspace/export.json" = { lacks = ["unreachable", "partial"] } } },
 ]

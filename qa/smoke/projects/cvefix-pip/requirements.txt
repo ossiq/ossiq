@@ -1,0 +1,1 @@
+ossiq-fx-cvefix==1.0.0

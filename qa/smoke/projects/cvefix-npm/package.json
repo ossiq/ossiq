@@ -1,0 +1,8 @@
+{
+  "name": "cvefix-npm",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "ossiq-fx-cvefix": "^1.0.0"
+  }
+}

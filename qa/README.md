@@ -179,8 +179,9 @@ checks what it printed and what it left in the manifest, lockfile and export. It
 `--format agent` loop a coding agent runs) on npm, pnpm and uv, plus pip and pylock projects, which
 the CLI can scan but cannot always change.
 
-Every step is one throwaway Docker container (`qa/Dockerfile`: Node 22, pnpm, Python 3.12, uv, ossiq
-from this checkout). The host only copies files and reads results, so `npm install`, `uv sync` and sdist
+Every step is one throwaway Docker container (`qa/Dockerfile`: Node 22 with npm 11.20, pnpm, Python
+3.12, uv, a pip 26 wheel, the [scenario services](#scenarios-private-registries-and-mock-services)
+and ossiq from this checkout). The host only copies files and reads results, so `npm install`, `uv sync` and sdist
 builds never run on your machine, and each case gets a fresh HOME, so nothing from `~/.claude` or
 `~/.config/ossiq` leaks in.
 
@@ -217,8 +218,10 @@ project's own failing test must not print one: see `uv-upgrade/check.py`); `stat
 `upgrade apply`, `rollback`, `skip` or `abort` every direct dependency is locked at a version its
 declared spec admits. For pnpm the lockfile is `pnpm-lock.yaml`; for pip, which has none, it is the
 `.venv` the step installed into.
-A case adds `stdout` / `stderr` / `output` text rules (`has`, `lacks`, `once`, `json`), `locked` and
-`declared` version rules, an export to read (`report` + `packages`), and `files` under the case
+A step that doesn't run `ossiq` (`uv lock`, `npm ci`, `python -m venv`) is a setup step: it isn't held
+to either of those. A case adds `stdout` / `stderr` / `output` text rules (`has`, `lacks`, `once`, `json`), `locked` and
+`declared` version rules, an export to read (`report` + `packages`; a field can be dotted, such as
+`"cutoff_held_fix.version"`), and `files` under the case
 directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 
 ### Projects (`qa/smoke/projects/`)
@@ -239,6 +242,7 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `pnpm-semver` | `semver ^5.7.1` (5.7.1), dev `ms ^2.0.0` (2.0.0) | the npm tier and flag cases on pnpm |
 | `pnpm-transitive` | `debug ^2.6.9`, which brings `ms 2.0.0` | a transitive package to `--override` into `pnpm-workspace.yaml` |
 | `pnpm-overridden` | `pnpm-semver` plus `overrides: semver: 5.7.1` in `pnpm-workspace.yaml` (recorded in the lockfile) | a user override the plan must hold back |
+| `cvefix-uv`, `cvefix-npm`, `cvefix-pnpm`, `cvefix-pip` | `ossiq-fx-cvefix`, with the package manager's own cutoff and the registry in its own config (`pyproject.toml`, `.npmrc`, pip's environment). No lockfile: the case's first step locks | the [`cvefix` scenario](#scenarios-private-registries-and-mock-services) |
 | `pip-classic` | `requirements.txt` with `idna==3.4` | pip detection |
 | `pip-pinned` | `requirements.txt` with `idna==3.4`, `urllib3==1.26.5` | pip scan, `add`, and `apply` into a venv |
 | `pip-constrained` | `requirements.txt` with `-c constraints.txt` and `idna>=3.4`; `constraints.txt` caps `idna<3.8` | pip intersects a `-c` range with every requirement: the scan takes 3.7 as installed and recommends nothing past the cap |
@@ -289,10 +293,63 @@ Don't use uv's `--exclude-newer`: it ends up in `uv.lock`, where OSS IQ reads it
 cutoff. `tests/test_smoke_matrix.py` checks that every project's lockfile still satisfies its
 manifest, and that every case in `cases.toml` is valid, as part of `just qa`.
 
+### Scenarios: private registries and mock services
+
+A case with `scenario = "<name>"` runs against registries and data APIs that the matrix starts for it.
+Real uv, pip, npm and pnpm then install files in circumstances that repeat exactly, such as a CVE
+whose only fix is 3 days old, behind the package manager's 7-day cutoff. The scenario is
+`qa/smoke/scenarios/<name>.toml`:
+
+| Key | Holds |
+|---|---|
+| `[[packages]]` | `name`, `releases` (a `version` and an `age` such as `-3d`) and `downloads`. Each package exists on the npm registry and the PyPI index, under the same name |
+| `[[advisories]]` | `id`, `aliases` (the CVE ids), `packages`, `fixed` (every earlier release is affected) and `epss` |
+
+Name every package `ossiq-fx-*`. No real registry has one, so a request that escaped the network
+can't be answered by accident. An age counts back from the start of the run. `run.json` records
+that instant as `scenario_seeded_at`, because a cutoff is relative to the day the installer runs.
+
+The matrix creates one Docker network per run with `--internal`, which has no route to the internet,
+and starts two containers on it:
+
+| Name on the network | What it is |
+|---|---|
+| `verdaccio` | The npm registry: Verdaccio 7.1.2 with no uplinks, over storage the host wrote, with each release published at its age |
+| `pypi` and `mocks` | One container running `qa/services/serve.py`. For `pypi`: PEP 691 index pages with upload times and PyPI's JSON API, over wheels that pypiserver serves. For `mocks`: OSV, EPSS, pypistats and npm download counts, and a 404 for GitHub and changelog IQ, since the scenarios name no repository |
+
+Each step of a scenario case joins that network. The case gets no GitHub token and
+`OSSIQ_GITHUB_AUTH=off`. Its steps get the mock endpoints in `OSSIQ_*_API_URL` variables, and the
+case keeps its own HTTP cache in its HOME instead of the shared `ossiq-qa-cache` volume. The registries are not passed in. OSS IQ finds
+them where a user's project names them: `.npmrc` for npm and pnpm, `[[tool.uv.index]]` for uv and
+`PIP_INDEX_URL` for pip. A call to any other host can't connect, so the scan reports that source as
+missing, and the case's checks fail.
+
+A project can't carry a lockfile: `uv.lock` records upload times, and every time here moves with the
+run. The case's first step locks with the package manager inside the network. It pins the version it
+wants, locks, relaxes the pin to the range the project declares and locks again, which keeps the
+locked version. For pip it creates a venv, installs the pip 26 wheel from `/opt/wheels`, then
+installs the version to start from.
+
+The y/N prompt of `ossiq upgrade start` needs a terminal, which `docker run` with piped input can't
+give. The cases run the `--override` command it prints, which is what a yes becomes.
+`tests/commands/test_upgrade.py` covers the prompt itself.
+
+The services of a run seed one scenario, so select cases of one scenario per run. When the run ends,
+the matrix saves each container's log as `service-verdaccio.log` and `service-services.log` next to
+`summary.log`, with one line per request, and the seeded files are in `scenario/`. Both containers
+and the network are then removed.
+
+| Case | What it checks |
+|---|---|
+| `cvefix-uv`, `cvefix-pnpm`, `cvefix-npm` | `status` and `export` name the fix the cutoff refuses (`1.2.0`) and recommend `1.1.0`; `upgrade plan --format agent` lists it under `held_cve_fixes`; `upgrade start --override` and `upgrade apply` get the real package manager to install it. uv keeps `exclude-newer` and adds `exclude-newer-package`; pnpm adds `ossiq-fx-cvefix@1.2.0` to `minimumReleaseAgeExclude` next to the user's own entry; npm leaves `.npmrc` alone |
+| `cvefix-pip` | pip has no exception, so no fix is held out; `apply --override` warns that the package manager will refuse, real pip does, and the venv stays at `1.0.0` |
+| `cvefix-lowepss-uv` | A CVE with an EPSS of 0.001 holds out no fix |
+| `cvefix-nocutoff-uv`, `-pnpm`, `-npm` | With the cutoff off nothing is held, and `1.3.0` is recommended |
+
 ### Adding a case
 
 Add a `[[cases]]` table to `qa/smoke/cases.toml` with an `id`, a `project`, a `why` and `covers` (the
-SOP ids it automates). Unknown keys are an error, so a typo can't silently skip a check. Write the
+SOP ids it automates). Add `scenario` to run on a [scenario](#scenarios-private-registries-and-mock-services). Unknown keys are an error, so a typo can't silently skip a check. Write the
 expectation as the behaviour *should* be; when it isn't yet, add `known_issue = "GH-NNN: ..."`: the
 case reports XFAIL instead of failing, and XPASS once it passes so the marker can go.
 

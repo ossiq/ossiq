@@ -46,6 +46,7 @@ import sys
 import tomllib
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,6 +55,7 @@ from typing import Any
 import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from smoke_services import SCENARIO_ENV, SCENARIOS_DIR, Scenario, load_scenario, network_name, scenario_services
 from update_strategies_regression import ECOSYSTEMS as BASE_ECOSYSTEMS
 from update_strategies_regression import (
     Ecosystem,
@@ -102,7 +104,9 @@ MUTATING_COMMANDS = frozenset({"apply", "add", "rollback", "skip", "abort", "--i
 TRACEBACK = "Traceback (most recent call last)"
 NONZERO = "nonzero"
 
-CASE_KEYS = frozenset({"id", "project", "why", "covers", "ecosystem", "token", "known_issue", "add_files", "steps"})
+CASE_KEYS = frozenset(
+    {"id", "project", "why", "covers", "ecosystem", "token", "known_issue", "add_files", "steps", "scenario"}
+)
 STEP_KEYS = frozenset(
     {"run", "rc", "env", "stdin", "timeout", "stdout", "stderr", "output", "locked", "declared", "report"}
     | {"packages", "files"}
@@ -134,9 +138,14 @@ class Step:
     files: Mapping[str, Mapping[str, Any]]
 
     @property
+    def runs_ossiq(self) -> bool:
+        """Whether the command is OSS IQ, as opposed to a setup step such as `uv lock` or `npm ci`."""
+        return self.run[0] == "ossiq"
+
+    @property
     def read_only(self) -> bool:
         """Whether the command promises to leave the manifest and lockfile alone."""
-        return not MUTATING_COMMANDS.intersection(self.run)
+        return self.runs_ossiq and not MUTATING_COMMANDS.intersection(self.run)
 
 
 @dataclass(frozen=True)
@@ -152,6 +161,8 @@ class Case:
     known_issue: str | None
     add_files: Mapping[str, str]
     steps: tuple[Step, ...]
+    scenario: str | None = None
+    """The file under qa/smoke/scenarios whose registries and mocks the steps run against."""
 
 
 @dataclass(frozen=True)
@@ -333,6 +344,9 @@ def parse_case(raw: Mapping[str, Any], projects_root: Path) -> Case:
     if "ecosystem" in raw and raw["ecosystem"] not in by_name:
         raise FixtureError(f"{where}.ecosystem: expected one of {', '.join(by_name)}")
     ecosystem = by_name[raw["ecosystem"]] if "ecosystem" in raw else detect_ecosystem(project)
+    scenario = raw.get("scenario")
+    if scenario is not None and not (SCENARIOS_DIR / f"{scenario}.toml").is_file():
+        raise FixtureError(f"{where}.scenario: no scenario {SCENARIOS_DIR / f'{scenario}.toml'}")
     steps = tuple(parse_step(f"{where} step {i}", step) for i, step in enumerate(raw["steps"], 1))
     if ecosystem is None and any(step.locked or step.declared or step.packages for step in steps):
         raise FixtureError(f"{where}: checks on versions need an `ecosystem`, and {raw['project']} has no single one")
@@ -342,10 +356,12 @@ def parse_case(raw: Mapping[str, Any], projects_root: Path) -> Case:
         why=raw["why"],
         covers=tuple(string_list(f"{where}.covers", raw.get("covers", []))),
         ecosystem=ecosystem,
-        token=raw.get("token", True),
+        # A scenario runs on a network with no GitHub: a real token must never reach a mock.
+        token=raw.get("token", True) and scenario is None,
         known_issue=raw.get("known_issue"),
         add_files=dict(raw.get("add_files", {})),
         steps=steps,
+        scenario=scenario,
     )
 
 
@@ -387,6 +403,21 @@ def select_cases(cases: Sequence[Case], wanted: str | None) -> list[Case]:
 # ---------------------------------------------------------------------------
 # Checks
 # ---------------------------------------------------------------------------
+
+
+def selected_scenario(cases: Sequence[Case]) -> Scenario | None:
+    """The scenario the selected cases run against, or None when none of them names one.
+
+    shortcut: the services of a run seed one scenario, so cases naming different ones cannot share a
+    run; merge the scenarios' packages and advisories if a second scenario ever appears.
+
+    Raises:
+        FixtureError: When the cases name more than one scenario, or its file is invalid.
+    """
+    names = sorted({case.scenario for case in cases if case.scenario})
+    if len(names) > 1:
+        raise FixtureError(f"the selected cases use {len(names)} scenarios ({', '.join(names)}); select cases of one")
+    return load_scenario(SCENARIOS_DIR / f"{names[0]}.toml") if names else None
 
 
 def is_pinned(ecosystem: Ecosystem, spec: str) -> bool:
@@ -489,6 +520,13 @@ def report_package(ecosystem: Ecosystem, report: Mapping[str, Any], name: str) -
     return None
 
 
+def dotted(value: Any, path: str) -> Any:
+    """Read `a.b` from nested mappings, e.g. `cutoff_held_fix.version`; None when any step is absent."""
+    for part in path.split("."):
+        value = value.get(part) if isinstance(value, Mapping) else None
+    return value
+
+
 def version_checks(case: Case, step: Step, workspace: Path, specs_before: Mapping[str, str]) -> list[str]:
     """The `locked`, `declared` and `packages` checks of a step, read from the workspace."""
     ecosystem = case.ecosystem
@@ -512,7 +550,7 @@ def version_checks(case: Case, step: Step, workspace: Path, specs_before: Mappin
             for name, fields in step.packages.items():
                 package = report_package(ecosystem, report, name)
                 for field_name, rule in fields.items():
-                    actual = None if package is None else package.get(field_name)
+                    actual = dotted(package, field_name)
                     kind = "version" if field_name.endswith("version") else "value"
                     problems += check_value(ecosystem, f"{step.report} {name}.{field_name}", actual, rule, kind)
     except (OSError, ValueError, KeyError) as error:
@@ -547,18 +585,20 @@ def docker_command(case: Case, step: Step, index: int, case_dir: Path, image: st
 
     The GitHub token is passed by name, so docker copies it from this process and its value stays
     out of `ps` and the transcript. `timeout` inside the container stops a hung command even if
-    the host loses the docker client.
+    the host loses the docker client. A scenario step joins the run's internal network and keeps its
+    own cache: the shared one would hold answers from the real registries, or leave these behind.
     """
     command = ["docker", "run", "--rm", "--name", container_name(run_id, case, index), "--user", "1000:1000"]
     if step.stdin is not None:
         command.append("-i")
+    if case.scenario:
+        command += ["--network", network_name(run_id)]
     command += [
         "-v",
         f"{case_dir / 'workspace'}:{CONTAINER_WORKSPACE}",
         "-v",
         f"{case_dir / 'home'}:{CONTAINER_HOME}",
-        "-v",
-        f"{CACHE_VOLUME}:{CONTAINER_CACHE_DIR}",
+        *([] if case.scenario else ["-v", f"{CACHE_VOLUME}:{CONTAINER_CACHE_DIR}"]),
         "-w",
         CONTAINER_WORKSPACE,
     ]
@@ -567,7 +607,8 @@ def docker_command(case: Case, step: Step, index: int, case_dir: Path, image: st
         "NO_COLOR": "1",
         # Wide enough that Rich never wraps a table row or a panel line a check looks for.
         "COLUMNS": "240",
-        "OSSIQ_CACHE_DESTINATION": CONTAINER_CACHE,
+        "OSSIQ_CACHE_DESTINATION": f"{CONTAINER_HOME}/ossiq_cache.sqlite3" if case.scenario else CONTAINER_CACHE,
+        **(SCENARIO_ENV if case.scenario else {}),
         **step.env,
     }
     for name, value in values.items():
@@ -620,7 +661,7 @@ def run_step(case: Case, step: Step, index: int, case_dir: Path, image: str, run
 
     if step.read_only and snapshot(workspace) != before:
         problems.append("changed the manifest or lockfile although the command only reads")
-    elif not step.read_only and result.rc == 0 and case.ecosystem is not None:
+    elif step.runs_ossiq and not step.read_only and result.rc == 0 and case.ecosystem is not None:
         problems += lock_agrees_with_manifest(case.ecosystem, workspace)
     problems += version_checks(case, step, workspace, specs_before)
     problems += file_problems(step, case_dir)
@@ -663,10 +704,19 @@ def command_output(command: Sequence[str]) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def write_run_json(run_dir: Path, image: str, results: Sequence[CaseResult]) -> None:
-    """Record what ran against which checkout and image, and how every case ended."""
+def write_run_json(run_dir: Path, image: str, results: Sequence[CaseResult], seeded_at: datetime | None = None) -> None:
+    """Record what ran against which checkout and image, and how every case ended.
+
+    Args:
+        run_dir: The run's log directory.
+        image: The QA image.
+        results: One per case.
+        seeded_at: When the scenario services were seeded, which every `-3d` counts back from; None
+            for a run with no scenario case.
+    """
     record = {
         "created_at": datetime.now(UTC).isoformat(),
+        "scenario_seeded_at": seeded_at.isoformat() if seeded_at else None,
         "git_sha": command_output(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"]),
         "git_dirty": bool(command_output(["git", "-C", str(REPO_ROOT), "status", "--porcelain"])),
         "image_id": command_output(["docker", "image", "inspect", "-f", "{{.Id}}", image]),
@@ -708,6 +758,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     setup_logging()
     try:
         selected = select_cases(parse_cases(tomllib.loads(CASES_FILE.read_text(encoding="utf-8"))), args.cases)
+        scenario = selected_scenario(selected)
     except (FixtureError, tomllib.TOMLDecodeError) as error:
         logger.error(f"cases.toml: {error}")
         return 2
@@ -738,16 +789,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     logger.info(f"{len(selected)} case(s); logs in {run_dir}")
 
     results: list[CaseResult] = []
-    with ThreadPoolExecutor(max_workers=args.parallel) as pool:
-        futures = [pool.submit(run_case, case, run_dir, args.image, run_id) for case in selected]
-        for future in as_completed(futures):
-            result = future.result()
-            results.append(result)
-            logger.info(f"[{result.status:5}] {result.case_id} ({result.seconds:.0f}s)")
-            for problem in result.problems:
-                logger.info(f"          {problem}")
+    seeded_at = datetime.now(UTC)
+    try:
+        with scenario_services(scenario, run_dir, run_id, args.image, seeded_at) if scenario else nullcontext():
+            with ThreadPoolExecutor(max_workers=args.parallel) as pool:
+                futures = [pool.submit(run_case, case, run_dir, args.image, run_id) for case in selected]
+                for future in as_completed(futures):
+                    result = future.result()
+                    results.append(result)
+                    logger.info(f"[{result.status:5}] {result.case_id} ({result.seconds:.0f}s)")
+                    for problem in result.problems:
+                        logger.info(f"          {problem}")
+    except subprocess.CalledProcessError as error:
+        logger.error(f"the scenario services did not start: {error.stderr or error}")
+        return 2
 
-    write_run_json(run_dir, args.image, results)
+    write_run_json(run_dir, args.image, results, seeded_at if scenario else None)
     counts = {status: sum(r.status == status for r in results) for status in Status}
     logger.info("  ".join(f"{status}: {count}" for status, count in counts.items() if count))
     return 1 if counts[Status.FAIL] else 0

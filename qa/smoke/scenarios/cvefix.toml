@@ -1,0 +1,42 @@
+# A CVE whose only fix is three days old, behind every package manager's 7-day release cutoff.
+#
+# Both packages exist on the npm registry and the PyPI index of the run (qa/smoke_services.py), under
+# the same name. `ossiq-fx-*` marks a package as a fixture: no real registry has one, so a request that
+# escaped the internal network cannot be answered by accident. Ages count back from the start of the
+# run, in days, because a cutoff is relative to the day the installer runs.
+#
+# 1.0.0 is what the cases lock; 1.1.0 is the newest release inside the cutoff; 1.2.0 is the fix,
+# published too recently; 1.3.0 is newer still.
+
+[[packages]]
+name = "ossiq-fx-cvefix"
+releases = [
+  { version = "1.0.0", age = "-200d" },
+  { version = "1.1.0", age = "-30d" },
+  { version = "1.2.0", age = "-3d" },
+  { version = "1.3.0", age = "-1d" },
+]
+
+# The same releases, behind an advisory too unlikely to be exploited to be worth an exception.
+[[packages]]
+name = "ossiq-fx-lowepss"
+releases = [
+  { version = "1.0.0", age = "-200d" },
+  { version = "1.1.0", age = "-30d" },
+  { version = "1.2.0", age = "-3d" },
+  { version = "1.3.0", age = "-1d" },
+]
+
+[[advisories]]
+id = "GHSA-qafx-0000-0001"
+aliases = ["CVE-2026-90001"]
+packages = ["ossiq-fx-cvefix"]
+fixed = "1.2.0"
+epss = 0.03
+
+[[advisories]]
+id = "GHSA-qafx-0000-0002"
+aliases = ["CVE-2026-90002"]
+packages = ["ossiq-fx-lowepss"]
+fixed = "1.2.0"
+epss = 0.001

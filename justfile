@@ -66,10 +66,12 @@ qa-integration:
 qa-strategies *ARGS:
     uv run python qa/update_strategies_regression.py {{ARGS}}
 
-# Build the QA image: Node 22, Python 3.12, uv, and ossiq from this checkout.
+# Build the QA image: Node 22, Python 3.12, uv, and ossiq from this checkout; pull the npm registry
+# the scenario cases run against.
 # Re-run after changing src/ or qa/Dockerfile (qa-matrix does it for you).
 qa-build:
     docker build -f qa/Dockerfile -t ossiq-qa .
+    docker pull verdaccio/verdaccio:7.1.2
 
 # The regression engine: drives the real CLI through add, plan, apply and `upgrade` (console, menu and
 # the agent loop) on tiny npm, pnpm, uv and pip projects, one throwaway Docker container per step

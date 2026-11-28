@@ -5,6 +5,7 @@ covered - the case catalogue and its projects, the checks, the docker command an
 step gets. The runs themselves need Docker and the network.
 """
 
+import dataclasses
 import importlib.util
 import shutil
 import sys
@@ -228,6 +229,27 @@ def test_pip_reads_requirements_for_what_is_declared_and_the_venv_for_what_is_lo
 
 
 @pytest.mark.parametrize(
+    "run", [("uv", "lock"), ("npm", "install", "--package-lock-only"), ("sh", "-c", "sed -i s/a/b/ pyproject.toml")]
+)
+def test_a_setup_step_that_is_not_ossiq_is_not_held_to_read_only(run: tuple[str, ...]) -> None:
+    step = make_case({"run": list(run)}).steps[0]
+
+    assert step.read_only is False
+    assert step.runs_ossiq is False
+
+
+def test_dotted_fields_read_nested_values_of_an_export() -> None:
+    package = {"recommended_version": "1.1.0", "cutoff_held_fix": {"version": "1.2.0", "fixes": ["GHSA-1"]}}
+
+    assert smoke.dotted(package, "cutoff_held_fix.version") == "1.2.0"
+    assert smoke.dotted(package, "cutoff_held_fix.fixes") == ["GHSA-1"]
+    assert smoke.dotted(package, "recommended_version") == "1.1.0"
+    assert smoke.dotted(package, "cutoff_held_fix.refused_by") is None
+    assert smoke.dotted({"cutoff_held_fix": None}, "cutoff_held_fix.version") is None
+    assert smoke.dotted(None, "a.b") is None
+
+
+@pytest.mark.parametrize(
     ("run", "read_only"),
     [
         (("ossiq", "upgrade", "start", "--test-command", "true"), True),
@@ -352,6 +374,47 @@ def test_the_command_mounts_workspace_home_and_cache_and_runs_ossiq_under_timeou
     assert "-i" not in command
     # A global UV_PROJECT_ENVIRONMENT would aim `uv sync` at ossiq's own venv.
     assert not any(arg.startswith("UV_PROJECT_ENVIRONMENT") for arg in command)
+
+
+def test_a_scenario_case_joins_the_run_network_with_its_own_cache_and_no_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(smoke.GITHUB_TOKEN_ENV, "ghp_secret_value")
+    case = make_case({"run": ["ossiq", "status", "."]}, scenario="cvefix", token=True)
+
+    command = smoke.docker_command(case, case.steps[0], 1, Path("/runs/t"), "img", "r1")
+
+    assert command[command.index("--network") + 1] == "ossiq-qa-r1"
+    assert "ossiq-qa-cache:/cache" not in command
+    assert "OSSIQ_CACHE_DESTINATION=/home/qarunner/ossiq_cache.sqlite3" in command
+    assert "OSSIQ_OSV_API_URL=http://mocks:8080/osv/v1" in command
+    # The registries are found in the project's own config, so the matrix must not hand them over.
+    assert not any(arg.startswith(("OSSIQ_NPM_REGISTRY_URL", "OSSIQ_PYPI_")) for arg in command)
+    assert smoke.GITHUB_TOKEN_ENV not in command
+
+
+def test_a_case_without_a_scenario_stays_off_the_scenario_network() -> None:
+    case = make_case({"run": ["ossiq", "status", "."]})
+
+    command = smoke.docker_command(case, case.steps[0], 1, Path("/runs/t"), "img", "r1")
+
+    assert "--network" not in command
+    assert not any(arg.startswith("OSSIQ_OSV_API_URL") for arg in command)
+
+
+def test_a_case_names_a_scenario_that_exists() -> None:
+    with pytest.raises(smoke.FixtureError, match="no scenario"):
+        make_case({"run": ["ossiq", "status", "."]}, scenario="nope")
+
+
+def test_cases_of_different_scenarios_cannot_share_a_run() -> None:
+    first = make_case({"run": ["ossiq", "status", "."]}, scenario="cvefix")
+    other = dataclasses.replace(first, scenario="another")
+
+    assert smoke.selected_scenario([first]).name == "cvefix"
+    assert smoke.selected_scenario([make_case({"run": ["ossiq", "status", "."]})]) is None
+    with pytest.raises(smoke.FixtureError, match="one"):
+        smoke.selected_scenario([first, other])
 
 
 def test_stdin_opens_the_container_input() -> None:
