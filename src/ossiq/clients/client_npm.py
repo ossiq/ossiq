@@ -24,10 +24,9 @@ class NpmBatchStrategy(BatchStrategy):
     process_response: returns {name: raw_registry_json}
     """
 
-    BASE_URL = NPM_REGISTRY
-
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, base_url: str = NPM_REGISTRY):
         self.session = session
+        self.base_url = base_url
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -43,7 +42,7 @@ class NpmBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list) -> requests.Response:
         name = chunk[0]
-        return self.session.get(f"{self.BASE_URL}/{name}", timeout=self.config.request_timeout)
+        return self.session.get(f"{self.base_url}/{name}", timeout=self.config.request_timeout)
 
     def decode_response(self, resp: requests.Response) -> Any:
         return decode_registry_json(resp)

@@ -164,7 +164,7 @@ class TestOsvDetailsBatchStrategy:
         strategy.perform_request(["GHSA-aaaa-0001"])
 
         session.get.assert_called_once_with(
-            f"{strategy.BASE_URL}/vulns/GHSA-aaaa-0001",
+            f"{strategy.base_url}/vulns/GHSA-aaaa-0001",
             timeout=strategy.config.request_timeout,
         )
 

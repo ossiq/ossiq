@@ -34,7 +34,7 @@ class TestPerformRequest:
         strategy.perform_request(["CVE-2022-26332", "CVE-2023-0001"])
 
         call_args = session.get.call_args
-        assert call_args[0][0] == strategy.BASE_URL
+        assert call_args[0][0] == strategy.base_url
         assert call_args[1]["params"] == {"cve": "CVE-2022-26332,CVE-2023-0001"}
 
     def test_uses_configured_timeout(self):

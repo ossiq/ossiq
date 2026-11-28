@@ -65,7 +65,9 @@ def repo_api_path(url: str) -> str:
     return f"repos/{owner}/{name}"
 
 
-def fetch_rate_limit(session: requests.Session, timeout: float = 5.0) -> tuple[RateLimitBudget, ...]:
+def fetch_rate_limit(
+    session: requests.Session, timeout: float = 5.0, api_url: str = GITHUB_API
+) -> tuple[RateLimitBudget, ...]:
     """Current quota for the two resources a scan spends: `core` (REST) and `graphql`.
 
     GET /rate_limit is itself free - it is the only GitHub endpoint that doesn't count against the
@@ -76,12 +78,13 @@ def fetch_rate_limit(session: requests.Session, timeout: float = 5.0) -> tuple[R
     Args:
         session: The session the scan's GitHub calls will use, so the reading covers that token.
         timeout: Seconds to wait before giving up on the pre-flight check.
+        api_url: GitHub API root, `https://api.github.com` unless a mirror is configured.
 
     Returns:
         One budget per metered resource, or an empty tuple when GitHub didn't answer.
     """
     try:
-        response = session.get(f"{GITHUB_API}/rate_limit", timeout=timeout)
+        response = session.get(f"{api_url}/rate_limit", timeout=timeout)
         resources = (response.json() or {}).get("resources") or {}
     except (requests.RequestException, ValueError) as exc:
         logger.debug("Rate-limit pre-flight check failed: %s", exc)
@@ -116,8 +119,9 @@ class GithubRepoBatchStrategy(BatchStrategy):
     process_response: {original_url: raw_repo_dict}
     """
 
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, api_url: str = GITHUB_API):
         self.session = session
+        self.api_url = api_url
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -134,7 +138,7 @@ class GithubRepoBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list) -> requests.Response:
         _, api_path = chunk[0]
-        return self.session.get(f"{GITHUB_API}/{api_path}", timeout=self.config.request_timeout)
+        return self.session.get(f"{self.api_url}/{api_path}", timeout=self.config.request_timeout)
 
     def process_response(self, source_items: list, response: ChunkResult) -> dict[str, dict]:
         original_url, _ = source_items[0]
@@ -149,8 +153,9 @@ class GithubCommitsBatchStrategy(BatchStrategy):
     Never defers (no 202/204), unlike the retired stats/commit_activity endpoint.
     """
 
-    def __init__(self, session: requests.Session, until: str | None = None):
+    def __init__(self, session: requests.Session, until: str | None = None, api_url: str = GITHUB_API):
         self.session = session
+        self.api_url = api_url
         self.until = until
 
     @property
@@ -171,7 +176,7 @@ class GithubCommitsBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list) -> requests.Response:
         _, api_path = chunk[0]
-        return self.session.get(f"{GITHUB_API}/{api_path}", timeout=self.config.request_timeout)
+        return self.session.get(f"{self.api_url}/{api_path}", timeout=self.config.request_timeout)
 
     def process_response(self, source_items: list, response: ChunkResult) -> dict[str, list]:
         original_url, _ = source_items[0]
@@ -302,8 +307,9 @@ class GithubGraphQLBatchStrategy(BatchStrategy):
     `(url, owner, name, stream, after, page)`.
     """
 
-    def __init__(self, session: requests.Session, since: str):
+    def __init__(self, session: requests.Session, since: str, api_url: str = GITHUB_API):
         self.session = session
+        self.api_url = api_url
         self.since = since
 
     @property
@@ -329,7 +335,7 @@ class GithubGraphQLBatchStrategy(BatchStrategy):
     def perform_request(self, chunk: list) -> requests.Response:
         query = build_activity_query(chunk, self.since)
         return self.session.post(
-            f"{GITHUB_API}/graphql",
+            f"{self.api_url}/graphql",
             json={"query": query},
             timeout=self.config.request_timeout,
         )
@@ -372,8 +378,9 @@ class GithubReadmeBatchStrategy(BatchStrategy):
     request per repo, cached like the commit sample, truncated to README_HEAD_BYTES.
     """
 
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, api_url: str = GITHUB_API):
         self.session = session
+        self.api_url = api_url
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -390,7 +397,7 @@ class GithubReadmeBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list) -> requests.Response:
         _, api_path = chunk[0]
-        return self.session.get(f"{GITHUB_API}/{api_path}", timeout=self.config.request_timeout)
+        return self.session.get(f"{self.api_url}/{api_path}", timeout=self.config.request_timeout)
 
     def process_response(self, source_items: list, response: ChunkResult) -> dict[str, str]:
         original_url, _ = source_items[0]
@@ -419,8 +426,9 @@ class GithubBranchControlsBatchStrategy(BatchStrategy):
         request failed has no entry, which is not the same as an empty answer.
     """
 
-    def __init__(self, session: requests.Session, kind: Literal["protection", "rules"]):
+    def __init__(self, session: requests.Session, kind: Literal["protection", "rules"], api_url: str = GITHUB_API):
         self.session = session
+        self.api_url = api_url
         self.kind = kind
 
     @property
@@ -440,7 +448,7 @@ class GithubBranchControlsBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list) -> requests.Response:
         _, api_path = chunk[0]
-        return self.session.get(f"{GITHUB_API}/{api_path}", timeout=self.config.request_timeout)
+        return self.session.get(f"{self.api_url}/{api_path}", timeout=self.config.request_timeout)
 
     def process_response(self, source_items: list, response: ChunkResult) -> dict[str, Any]:
         url, _ = source_items[0]

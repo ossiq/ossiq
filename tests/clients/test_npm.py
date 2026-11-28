@@ -39,14 +39,14 @@ class TestConfig:
 
 class TestPerformRequest:
     def test_gets_package_by_name(self):
-        """perform_request issues a GET to {BASE_URL}/{name}."""
+        """perform_request issues a GET to {base_url}/{name}."""
         session = MagicMock()
         strategy = NpmBatchStrategy(session)
 
         strategy.perform_request(["lodash"])
 
         url = session.get.call_args[0][0]
-        assert url == f"{strategy.BASE_URL}/lodash"
+        assert url == f"{strategy.base_url}/lodash"
 
     def test_scoped_package_url(self):
         """Scoped packages (@scope/name) form a valid GET URL."""
@@ -56,7 +56,7 @@ class TestPerformRequest:
         strategy.perform_request(["@babel/core"])
 
         url = session.get.call_args[0][0]
-        assert url == f"{strategy.BASE_URL}/@babel/core"
+        assert url == f"{strategy.base_url}/@babel/core"
 
     def test_uses_configured_timeout(self):
         """perform_request uses the configured request_timeout."""

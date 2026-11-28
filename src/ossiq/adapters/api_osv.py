@@ -61,12 +61,12 @@ class CveApiOsv:
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": get_user_agent()})
 
-        self._strategy = OsvBatchStrategy(self.session)
+        self._strategy = OsvBatchStrategy(self.session, settings.osv_api_url)
         self._batch_client = BatchClient(self._strategy)
-        self._details_batch_client = BatchClient(OsvDetailsBatchStrategy(self.session))
+        self._details_batch_client = BatchClient(OsvDetailsBatchStrategy(self.session, settings.osv_api_url))
 
     def __repr__(self):
-        return f"CveApiOsv(base_url='{self._strategy.BASE_URL}')"
+        return f"CveApiOsv(base_url='{self._strategy.base_url}')"
 
     def get_cves_batch(
         self, packages_with_versions: list[tuple[Package, str]]

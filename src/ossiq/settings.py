@@ -105,6 +105,18 @@ class Settings(BaseSettings):
     debug: bool = Field(default=False, description=ARGS_HELP_DEBUG)
     traceback: bool = Field(default=False, description="Show full traceback on error instead of logging to file")
 
+    # Endpoints, so a scan can run against a mirror or a mock. Defaults are the public services; the
+    # clients' own defaults match (tests/test_settings.py checks it), so a bare strategy still works.
+    npm_registry_url: str = Field(default="https://registry.npmjs.org", description="npm registry base URL")
+    pypi_json_url: str = Field(default="https://pypi.org/pypi", description="PyPI JSON API base URL")
+    pypi_simple_url: str = Field(default="https://pypi.org/simple", description="PyPI Simple API base URL")
+    osv_api_url: str = Field(default="https://api.osv.dev/v1", description="OSV API base URL")
+    epss_api_url: str = Field(default="https://api.first.org/data/v1/epss", description="EPSS API URL")
+    github_api_url: str = Field(default="https://api.github.com", description="GitHub API base URL")
+    changelogiq_api_url: str = Field(default="https://api.changelogiq.dev", description="changelog IQ API base URL")
+    pypistats_api_url: str = Field(default="https://pypistats.org/api", description="pypistats API base URL")
+    npm_downloads_api_url: str = Field(default="https://api.npmjs.org/downloads", description="npm downloads API URL")
+
     skip_pypi_enrichment: bool = Field(
         default=False,
         description="Disable PyPI metadata fetching for transitive constraint enrichment",

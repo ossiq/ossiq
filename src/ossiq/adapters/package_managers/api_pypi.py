@@ -7,7 +7,7 @@ import logging
 import requests
 
 from ossiq.clients.batch import BatchClient
-from ossiq.clients.client_pypi import PypiVersionBatchStrategy
+from ossiq.clients.client_pypi import PYPI_REGISTRY, PypiVersionBatchStrategy
 from ossiq.clients.common import get_user_agent
 from ossiq.domain.common import ConstraintType, normalize_dist_name
 from ossiq.domain.project import ConstraintSource, Dependency
@@ -27,12 +27,13 @@ def make_session() -> requests.Session:
 def batch_fetch_requires_dist(
     packages: list[tuple[str, str]],
     session: requests.Session,
+    base_url: str = PYPI_REGISTRY,
 ) -> dict[tuple[str, str], list[str]]:
-    """Batch-fetch requires_dist for a list of (name, version) pairs.
+    """Batch-fetch requires_dist for a list of (name, version) pairs from the PyPI JSON API at *base_url*.
 
     Returns an empty dict on any failure — callers degrade gracefully.
     """
-    strategy = PypiVersionBatchStrategy(session)
+    strategy = PypiVersionBatchStrategy(session, base_url)
     client = BatchClient(strategy)
     result: dict[tuple[str, str], list[str]] = {}
     try:
@@ -49,6 +50,7 @@ def enrich_registry_constraints(
     *,
     python_floor: str | None = None,
     root: Dependency | None = None,
+    base_url: str = PYPI_REGISTRY,
 ) -> None:
     """Walk all registry nodes and record what each one's PyPI metadata asks of its children.
 
@@ -75,7 +77,7 @@ def enrich_registry_constraints(
         return
 
     requires_dist_map = batch_fetch_requires_dist(
-        [(node.canonical_name, node.version_installed) for node in parents], session
+        [(node.canonical_name, node.version_installed) for node in parents], session, base_url
     )
 
     for node in parents:

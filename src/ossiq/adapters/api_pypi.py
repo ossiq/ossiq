@@ -323,14 +323,14 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         # scope in force, so a scope set after a warm-up still takes effect.
         self._version_requires_raw: dict[tuple[str, str], list[str]] = {}
         self._version_requires_cache: dict[tuple[str, str], dict[str, str]] = {}
-        self._strategy = PypiBatchStrategy(self.session)
+        self._strategy = PypiBatchStrategy(self.session, settings.pypi_json_url)
         self._batch_client = BatchClient(self._strategy)
         # PEP 792 status per package, from the Simple API. A name missing here means the request
         # failed, which is not the same as the index saying nothing (that is an empty dict).
         self._project_status: dict[str, dict[str, str]] = {}
         # PEP 740 provenance URL per file name, from the same page; a package missing here has no verdict.
         self._release_provenance: dict[str, dict[str, str | None]] = {}
-        self._index_batch_client = BatchClient(PypiSimpleIndexBatchStrategy(self.session))
+        self._index_batch_client = BatchClient(PypiSimpleIndexBatchStrategy(self.session, settings.pypi_simple_url))
 
     def __repr__(self):
         return "<PackageRegistryApiPypi instance>"
@@ -408,7 +408,7 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         """Fetch last-month download count from pypistats.org."""
         try:
             resp = self.session.get(
-                f"https://pypistats.org/api/packages/{package_name}/recent",
+                f"{self.settings.pypistats_api_url}/packages/{package_name}/recent",
                 timeout=5,
             )
             if resp.ok:
@@ -537,7 +537,9 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         key = (package_name, version)
         if key not in self._version_requires_cache:
             if key not in self._version_requires_raw:
-                self._version_requires_raw[key] = batch_fetch_requires_dist([key], self.session).get(key, [])
+                self._version_requires_raw[key] = batch_fetch_requires_dist(
+                    [key], self.session, self.settings.pypi_json_url
+                ).get(key, [])
             self._version_requires_cache[key] = self.applicable_requires(key)
         return self._version_requires_cache[key]
 
@@ -587,7 +589,7 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         missing = [p for p in pairs if p not in self._version_requires_raw]
         if not missing:
             return
-        raw = batch_fetch_requires_dist(missing, self.session)
+        raw = batch_fetch_requires_dist(missing, self.session, self.settings.pypi_json_url)
         for key in missing:
             self._version_requires_raw[key] = raw.get(key, [])
 

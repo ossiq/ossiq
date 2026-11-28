@@ -3,11 +3,23 @@
 from pathlib import Path
 
 import pytest
+import requests
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
 import ossiq.settings
+from ossiq.adapters.api_epss import EpssApiFirstOrg
+from ossiq.adapters.api_github import SourceCodeProviderApiGithub
+from ossiq.adapters.api_npm import PackageRegistryApiNpm
+from ossiq.adapters.api_osv import CveApiOsv
+from ossiq.adapters.api_pypi import PackageRegistryApiPypi
 from ossiq.cli import app
+from ossiq.clients.client_changelogiq import API_URL as CHANGELOGIQ_API
+from ossiq.clients.client_epss import EpssBatchStrategy
+from ossiq.clients.client_github import GITHUB_API
+from ossiq.clients.client_npm import NpmBatchStrategy
+from ossiq.clients.client_osv import OsvBatchStrategy
+from ossiq.clients.client_pypi import PypiBatchStrategy, PypiSimpleIndexBatchStrategy
 from ossiq.domain.exceptions import InvalidConfiguration
 from ossiq.settings import GITHUB_CLIENT_ID, GithubAuthMode, Settings, default_config_dir
 
@@ -269,6 +281,42 @@ def test_github_client_id_defaults_to_the_registered_app():
 def test_github_client_id_can_be_overridden_by_env(monkeypatch):
     monkeypatch.setenv("OSSIQ_GITHUB_CLIENT_ID", "Iv1.other")
     assert Settings().github_client_id == "Iv1.other"
+
+
+def test_endpoint_defaults_match_the_clients_own_defaults():
+    session = requests.Session()
+    settings = Settings()
+
+    assert settings.npm_registry_url == NpmBatchStrategy(session).base_url
+    assert settings.pypi_json_url == PypiBatchStrategy(session).base_url
+    assert settings.pypi_simple_url == PypiSimpleIndexBatchStrategy(session).base_url
+    assert settings.osv_api_url == OsvBatchStrategy(session).base_url
+    assert settings.epss_api_url == EpssBatchStrategy(session).base_url
+    assert settings.github_api_url == GITHUB_API
+    assert settings.changelogiq_api_url == CHANGELOGIQ_API
+
+
+def test_endpoint_env_vars_reach_the_adapters(monkeypatch):
+    for name, url in {
+        "NPM_REGISTRY_URL": "http://npm.test",
+        "PYPI_JSON_URL": "http://pypi.test/pypi",
+        "PYPI_SIMPLE_URL": "http://pypi.test/simple",
+        "OSV_API_URL": "http://osv.test/v1",
+        "EPSS_API_URL": "http://epss.test/epss",
+        "GITHUB_API_URL": "http://github.test",
+    }.items():
+        monkeypatch.setenv(f"OSSIQ_{name}", url)
+    settings = Settings()
+
+    assert PackageRegistryApiNpm(settings)._strategy.base_url == "http://npm.test"
+    pypi = PackageRegistryApiPypi(settings)
+    assert pypi._strategy.base_url == "http://pypi.test/pypi"
+    index = pypi._index_batch_client.strategy
+    assert isinstance(index, PypiSimpleIndexBatchStrategy)
+    assert index.base_url == "http://pypi.test/simple"
+    assert CveApiOsv(settings)._strategy.base_url == "http://osv.test/v1"
+    assert EpssApiFirstOrg(settings)._strategy.base_url == "http://epss.test/epss"
+    assert SourceCodeProviderApiGithub(settings).api_url == "http://github.test"
 
 
 class TestInvalidConfiguration:

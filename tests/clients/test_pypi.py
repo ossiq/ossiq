@@ -42,14 +42,14 @@ class TestConfig:
 
 class TestPerformRequest:
     def test_gets_package_json_endpoint(self):
-        """perform_request issues a GET to {BASE_URL}/{name}/json."""
+        """perform_request issues a GET to {base_url}/{name}/json."""
         session = MagicMock()
         strategy = PypiBatchStrategy(session)
 
         strategy.perform_request(["requests"])
 
         url = session.get.call_args[0][0]
-        assert url == f"{strategy.BASE_URL}/requests/json"
+        assert url == f"{strategy.base_url}/requests/json"
 
     def test_url_has_json_suffix(self):
         """The /json suffix is required by the PyPI JSON API."""
@@ -172,9 +172,7 @@ class TestSimpleIndexAgainstAServer:
 
     @pytest.fixture
     def strategy(self, httpserver):
-        strategy = PypiSimpleIndexBatchStrategy(requests.Session())
-        strategy.BASE_URL = httpserver.url_for("/simple")
-        return strategy
+        return PypiSimpleIndexBatchStrategy(requests.Session(), httpserver.url_for("/simple"))
 
     def test_reads_status_and_provenance_from_one_response(self, httpserver, strategy):
         page = simple_index(("demo-1.0.tar.gz", "https://x/provenance"), status={"status": "archived"})

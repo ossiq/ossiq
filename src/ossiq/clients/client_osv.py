@@ -8,6 +8,8 @@ from ossiq.clients.batch import BatchClient, BatchStrategy, BatchStrategySetting
 from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.package import Package
 
+OSV_API = "https://api.osv.dev/v1"
+
 ECOSYSTEM_MAPPING = {
     ProjectPackagesRegistry.NPM: "npm",
     ProjectPackagesRegistry.PYPI: "PyPI",
@@ -24,10 +26,9 @@ class OsvBatchStrategy(BatchStrategy):
     next_items: enqueues only queries that have another page
     """
 
-    BASE_URL = "https://api.osv.dev/v1"
-
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, base_url: str = OSV_API):
         self.session = session
+        self.base_url = base_url
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -47,7 +48,7 @@ class OsvBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list) -> requests.Response:
         return self.session.post(
-            f"{self.BASE_URL}/querybatch",
+            f"{self.base_url}/querybatch",
             json={"queries": chunk},
             timeout=self.config.request_timeout,
         )
@@ -69,10 +70,9 @@ class OsvBatchStrategy(BatchStrategy):
 class OsvDetailsBatchStrategy(BatchStrategy):
     """Fetch full OSV records individually by vulnerability ID."""
 
-    BASE_URL = OsvBatchStrategy.BASE_URL
-
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, base_url: str = OSV_API):
         self.session = session
+        self.base_url = base_url
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -88,7 +88,7 @@ class OsvDetailsBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list[str]) -> requests.Response:
         return self.session.get(
-            f"{self.BASE_URL}/vulns/{chunk[0]}",
+            f"{self.base_url}/vulns/{chunk[0]}",
             timeout=self.config.request_timeout,
         )
 

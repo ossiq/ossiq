@@ -41,7 +41,6 @@ from ..domain.version import Commit, PackageVersion, RepositoryVersion, User, so
 from .api_interfaces import AbstractSourceCodeProviderApi
 
 logger = logging.getLogger(__name__)
-GITHUB_API = "https://api.github.com"
 
 
 class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
@@ -56,6 +55,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
 
     def __init__(self, settings: Settings):
         self.github_token = settings.github_token
+        self.api_url = settings.github_api_url
 
         session = requests.Session()
         # Essential GitHub Headers
@@ -134,7 +134,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
         """
         Fetch releases from a GitHub repo that match the provided versions.
         """
-        url = f"{GITHUB_API}/repos/{repository.owner}/{repository.name}/releases"
+        url = f"{self.api_url}/repos/{repository.owner}/{repository.name}/releases"
 
         n = 0
         # NOTE: we need to pull all the releases we're interested in and then break iteration
@@ -171,7 +171,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
         if start_ref or not end_ref:
             return None, None
 
-        compare_url = f"{GITHUB_API}/repos/{repository.owner}/{repository.name}/compare/{start_ref}...{end_ref}"
+        compare_url = f"{self.api_url}/repos/{repository.owner}/{repository.name}/compare/{start_ref}...{end_ref}"
 
         _, compare_data = self.make_github_api_request(compare_url)
 
@@ -236,7 +236,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
         """
         Fetch tags from a GitHub repo and convert them to RepositoryVersion objects.
         """
-        url = f"{GITHUB_API}/repos/{repository.owner}/{repository.name}/tags"
+        url = f"{self.api_url}/repos/{repository.owner}/{repository.name}/tags"
 
         n = 0
         for tag in self.paginate_github_api_request(url):
@@ -262,7 +262,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
         """
         Fetch GitHub repository metadata for a list of URLs in parallel.
         """
-        client = BatchClient(GithubRepoBatchStrategy(self.session))
+        client = BatchClient(GithubRepoBatchStrategy(self.session, self.api_url))
         result: dict[str, Repository] = {}
         for chunk_result in client.run_batch(repo_urls):
             for url, repo_data in chunk_result.items():
@@ -292,7 +292,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
 
         Feeds the gap-based stability estimator. `until` mirrors the scan's cutoff date, when set.
         """
-        client = BatchClient(GithubCommitsBatchStrategy(self.session, until))
+        client = BatchClient(GithubCommitsBatchStrategy(self.session, until, self.api_url))
         result: dict[str, list[dict]] = {}
         for chunk_result in client.run_batch(repo_urls):
             for url, commits in chunk_result.items():
@@ -308,7 +308,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
         per-URL issue and PR node lists are concatenated across chunks; `pinned_titles` is kept
         from whichever chunk carried it. A repo whose alias errored (renamed/deleted) is dropped.
         """
-        client = BatchClient(GithubGraphQLBatchStrategy(self.session, since or ""))
+        client = BatchClient(GithubGraphQLBatchStrategy(self.session, since or "", self.api_url))
         stream_items = [(url, stream) for url in repo_urls for stream in ("issues", "pulls")]
         issues: dict[str, list] = {}
         pulls: dict[str, list] = {}
@@ -333,7 +333,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
 
     def readmes_batch(self, repo_urls: list[str]) -> SourceFetch[dict[str, str]]:
         """Fetch the top of each repo's README in parallel, for the deprecation-banner scan."""
-        client = BatchClient(GithubReadmeBatchStrategy(self.session))
+        client = BatchClient(GithubReadmeBatchStrategy(self.session, self.api_url))
         result: dict[str, str] = {}
         for chunk_result in client.run_batch(repo_urls):
             for url, text in chunk_result.items():
@@ -348,8 +348,8 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
         an unreachable repo is never reported as an unprotected one.
         """
         items = list(branches.items())
-        protection_client = BatchClient(GithubBranchControlsBatchStrategy(self.session, "protection"))
-        rules_client = BatchClient(GithubBranchControlsBatchStrategy(self.session, "rules"))
+        protection_client = BatchClient(GithubBranchControlsBatchStrategy(self.session, "protection", self.api_url))
+        rules_client = BatchClient(GithubBranchControlsBatchStrategy(self.session, "rules", self.api_url))
         protection: dict[str, bool] = {}
         rules: dict[str, list[dict]] = {}
         for chunk_result in protection_client.run_batch(items):
@@ -406,7 +406,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
             One budget per metered resource, or an empty tuple when GitHub didn't answer - a
             pre-flight check that fails is one less thing to report, never a failed scan.
         """
-        return fetch_rate_limit(self.session)
+        return fetch_rate_limit(self.session, api_url=self.api_url)
 
     def repository_info(self, repository_url: str | None) -> Repository:
         """
@@ -417,7 +417,7 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
         owner, repo_name = repo_owner_name(repository_url)
 
         # Fetch repository details to get the description
-        repo_api_url = f"{GITHUB_API}/repos/{owner}/{repo_name}"
+        repo_api_url = f"{self.api_url}/repos/{owner}/{repo_name}"
         _, repo_data = self.make_github_api_request(repo_api_url)
 
         return Repository(

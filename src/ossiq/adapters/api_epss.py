@@ -21,11 +21,11 @@ class EpssApiFirstOrg:
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": get_user_agent()})
 
-        self._strategy = EpssBatchStrategy(self.session)
+        self._strategy = EpssBatchStrategy(self.session, settings.epss_api_url)
         self._batch_client = BatchClient(self._strategy)
 
     def __repr__(self):
-        return f"EpssApiFirstOrg(base_url='{self._strategy.BASE_URL}')"
+        return f"EpssApiFirstOrg(base_url='{self._strategy.base_url}')"
 
     def get_epss_batch(self, cve_ids: Iterable[str]) -> SourceFetch[dict[str, float]]:
         """Fetch EPSS scores for *cve_ids*.

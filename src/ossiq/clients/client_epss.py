@@ -7,6 +7,8 @@ import requests
 from ossiq.clients.batch import BatchClient, BatchStrategy, BatchStrategySettings, ChunkResult
 from ossiq.domain.common import ProjectPackagesRegistry
 
+EPSS_API = "https://api.first.org/data/v1/epss"
+
 ECOSYSTEM_MAPPING = {
     ProjectPackagesRegistry.NPM: "npm",
     ProjectPackagesRegistry.PYPI: "PyPI",
@@ -18,10 +20,9 @@ class EpssBatchStrategy(BatchStrategy):
     BatchStrategy implementation for the api.first.org /data/v1/epss endpoint.
     """
 
-    BASE_URL = "https://api.first.org/data/v1/epss"
-
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, base_url: str = EPSS_API):
         self.session = session
+        self.base_url = base_url
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -45,7 +46,7 @@ class EpssBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list[str]) -> requests.Response:
         return self.session.get(
-            f"{self.BASE_URL}",
+            f"{self.base_url}",
             params={"cve": ",".join(chunk)},
             timeout=self.config.request_timeout,
         )

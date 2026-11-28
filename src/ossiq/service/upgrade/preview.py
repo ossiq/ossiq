@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import requests
 
-from ossiq.clients.client_changelogiq import fetch_range_changelog
+from ossiq.clients.client_changelogiq import API_URL, fetch_range_changelog
 from ossiq.domain.changelog import RangeChangelog
 from ossiq.service.package import build_installed_detail, matches
 from ossiq.service.project.models import ScanRecord, ScanResult
@@ -67,13 +67,14 @@ def installed_record(matched: list[ScanRecord], version: str) -> ScanRecord | No
     return matched[0] if matched else None
 
 
-def changelog_fetcher(on_wait: Callable[[str], None] | None = None) -> ChangelogFetcher:
+def changelog_fetcher(on_wait: Callable[[str], None] | None = None, base_url: str = API_URL) -> ChangelogFetcher:
     """A fetcher that asks changelog IQ for installed → target, waiting while it generates the answer.
 
     Args:
         on_wait: Receives the API's progress text each time it asks to be asked again.
+        base_url: The changelog IQ API root.
     """
     session = requests.Session()
     return lambda ecosystem, package: fetch_range_changelog(
-        session, ecosystem, package.registry_name, package.current, package.target, on_wait=on_wait
+        session, ecosystem, package.registry_name, package.current, package.target, base_url=base_url, on_wait=on_wait
     )

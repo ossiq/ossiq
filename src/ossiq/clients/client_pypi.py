@@ -27,10 +27,9 @@ class PypiBatchStrategy(BatchStrategy):
     process_response: returns {name: raw_registry_json}
     """
 
-    BASE_URL = PYPI_REGISTRY
-
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, base_url: str = PYPI_REGISTRY):
         self.session = session
+        self.base_url = base_url
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -46,7 +45,7 @@ class PypiBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list) -> requests.Response:
         name = chunk[0]
-        return self.session.get(f"{self.BASE_URL}/{name}/json", timeout=self.config.request_timeout)
+        return self.session.get(f"{self.base_url}/{name}/json", timeout=self.config.request_timeout)
 
     def decode_response(self, resp: requests.Response) -> Any:
         return decode_registry_json(resp)
@@ -58,10 +57,9 @@ class PypiBatchStrategy(BatchStrategy):
 class PypiVersionBatchStrategy(BatchStrategy):
     """Fetches requires_dist for specific (name, version) pairs from PyPI."""
 
-    BASE_URL = PYPI_REGISTRY
-
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, base_url: str = PYPI_REGISTRY):
         self.session = session
+        self.base_url = base_url
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -78,7 +76,7 @@ class PypiVersionBatchStrategy(BatchStrategy):
     def perform_request(self, chunk: list) -> requests.Response:
         name, version = chunk[0]
         return self.session.get(
-            f"{self.BASE_URL}/{name}/{version}/json",
+            f"{self.base_url}/{name}/{version}/json",
             timeout=self.config.request_timeout,
         )
 
@@ -137,10 +135,9 @@ class PypiSimpleIndexBatchStrategy(BatchStrategy):
     process_response: returns {name: SimpleIndex}
     """
 
-    BASE_URL = PYPI_SIMPLE
-
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, base_url: str = PYPI_SIMPLE):
         self.session = session
+        self.base_url = base_url
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -157,7 +154,7 @@ class PypiSimpleIndexBatchStrategy(BatchStrategy):
     def perform_request(self, chunk: list) -> requests.Response:
         name = canonicalize_name(chunk[0])
         return self.session.get(
-            f"{self.BASE_URL}/{name}/",
+            f"{self.base_url}/{name}/",
             headers={"Accept": "application/vnd.pypi.simple.v1+json"},
             timeout=self.config.request_timeout,
         )

@@ -351,7 +351,7 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
         self.session.headers.update({"User-Agent": get_user_agent()})
         self.packages = {}
         self.releases = {}
-        self._strategy = NpmBatchStrategy(self.session)
+        self._strategy = NpmBatchStrategy(self.session, settings.npm_registry_url)
         self._batch_client = BatchClient(self._strategy)
 
     def __repr__(self):
@@ -400,7 +400,7 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
         """Fetch last-month download count from api.npmjs.org."""
         try:
             resp = self.session.get(
-                f"https://api.npmjs.org/downloads/point/last-month/{package_name}",
+                f"{self.settings.npm_downloads_api_url}/point/last-month/{package_name}",
                 timeout=5,
             )
             if resp.ok:
