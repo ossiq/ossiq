@@ -18,7 +18,12 @@ PROJECTIONS = [
     (("$defs", "StrategySelectionExport"), export_models.StrategySelectionExport),
 ]
 
-VERSIONS = [ExportJsonSchemaVersion.V1_5, ExportJsonSchemaVersion.V1_6, ExportJsonSchemaVersion.V1_7]
+VERSIONS = [
+    ExportJsonSchemaVersion.V1_5,
+    ExportJsonSchemaVersion.V1_6,
+    ExportJsonSchemaVersion.V1_7,
+    ExportJsonSchemaVersion.V1_8,
+]
 
 
 def at(schema: dict, path: tuple[str, ...]) -> dict:

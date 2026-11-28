@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from ossiq.ui.auth import BACKEND_LABELS
+from ossiq.ui.renderers.export.json_schema_registry import SchemaRegistry
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DOCKER_ENTRYPOINT = PROJECT_ROOT / "docker-entrypoint.sh"
@@ -30,7 +31,8 @@ PACKAGED_DATA = [
     ("ossiq.ui.html_templates", "spa_app.html"),
     ("ossiq.ui.html_templates", "filter_format_highlight_days.html"),
     ("ossiq.ui.html_templates", "tag_versions_difference.html"),
-    ("ossiq.ui.renderers.export.schemas", "export_schema_v1.5.json"),
+    # Built from the registry, so a schema version added later is checked without anyone remembering to.
+    *(("ossiq.ui.renderers.export.schemas", name) for name in SchemaRegistry.SCHEMA_FILES.values()),
 ]
 
 

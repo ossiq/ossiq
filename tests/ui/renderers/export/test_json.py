@@ -11,6 +11,7 @@ This test suite follows pytest best practices:
 
 import dataclasses
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -19,6 +20,7 @@ from jsonschema import ValidationError, validate
 from ossiq.domain.common import (
     Command,
     ConstraintType,
+    CutoffHeldFix,
     DataCompleteness,
     DataSourceStatus,
     DegradeReason,
@@ -205,7 +207,7 @@ class TestJsonExportRenderer:
         metadata = data["metadata"]
 
         # Assert: with no version asked for, the latest is declared
-        assert metadata["schema_version"] == "1.7"
+        assert metadata["schema_version"] == "1.8"
         assert "export_timestamp" in metadata
         assert "ossiq_version" not in metadata
 
@@ -2023,6 +2025,8 @@ class TestExportProfiles:
         shared = {
             "package_name",
             "installed_version",
+            # A fix the cutoff refuses is the one thing the user can act on for a stuck CVE.
+            "cutoff_held_fix",
             "latest_version",
             "time_lag_days",
             "releases_lag",
@@ -2192,8 +2196,8 @@ class TestSchemaVersion16:
     ):
         data = render_profile(settings, peer_scan, output_file, profile)
 
-        assert data["metadata"]["schema_version"] == "1.7"
-        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, profile))
+        assert data["metadata"]["schema_version"] == "1.8"
+        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_8, profile))
 
     @pytest.mark.parametrize("profile", [ExportProfile.STANDARD, ExportProfile.FULL])
     def test_unresolved_peers_reach_the_direct_entry(self, settings, peer_scan, output_file, profile):
@@ -2234,7 +2238,7 @@ class TestSchemaVersion16:
         entry = data["production_packages"][0]
         assert entry["requires_constraint_widening"] is True
         assert entry["strategy"]["widening_authorized"] is True
-        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, profile))
+        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_8, profile))
 
     @pytest.mark.parametrize("profile", [ExportProfile.STANDARD, ExportProfile.FULL])
     def test_an_escalated_widening_pick_is_labelled_an_update(self, settings, widening_scan, output_file, profile):
@@ -2254,7 +2258,7 @@ class TestSchemaVersion16:
         assert entry["next_action"] == "Update Immediately"
         assert entry["requires_constraint_widening"] is True
         assert entry["strategy"]["widening_authorized"] is True
-        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, profile))
+        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_8, profile))
 
     def test_standard_keeps_a_transitive_that_only_has_an_unresolved_peer(self, settings, peer_scan, output_file):
         data = render_profile(settings, peer_scan, output_file)
@@ -2289,7 +2293,7 @@ class TestSchemaVersion16:
         assert data["transitive_packages"][0]["registry_status"] == "archived"
         # Transitive entries leave a null out rather than spelling it.
         assert "deprecation_message" not in data["transitive_packages"][0]
-        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, profile))
+        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_8, profile))
 
     def test_a_registry_that_gave_no_verdict_exports_null_not_active(self, settings, profile_scan, output_file):
         data = render_profile(settings, profile_scan, output_file, ExportProfile.FULL)
@@ -2436,7 +2440,7 @@ class TestSchemaVersion17:
         assert context["package_manager"] == manager.value  # plain string, not an enum repr
         assert context["package_manager_version"] == version
         assert context["npm_cli_version"] == npm_cli_version
-        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, profile))
+        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_8, profile))
 
     @pytest.mark.parametrize("profile", [ExportProfile.STANDARD, ExportProfile.FULL])
     def test_a_manager_whose_cli_was_not_probed_has_no_version(self, settings, profile_scan, output_file, profile):
@@ -2446,7 +2450,7 @@ class TestSchemaVersion17:
 
         assert data["runtime_context"]["package_manager"] == "uv"
         assert data["runtime_context"]["package_manager_version"] is None
-        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, profile))
+        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_8, profile))
 
 
 def with_provenance(scan: ScanResult, name: str, **facts) -> ScanResult:
@@ -2482,7 +2486,7 @@ class TestSchemaVersion17Provenance:
         data = render_profile(settings, scan, output_file, profile)
 
         assert package_named(data, "quiet")["policy_violations"] == [DOWNGRADE]
-        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, profile))
+        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_8, profile))
 
     def test_the_full_profile_carries_the_tier_and_the_standard_one_does_not(self, settings, profile_scan, output_file):
         scan = with_provenance(profile_scan, "quiet", build_tier=TrustTier.TRUSTED_PUBLISHER)
@@ -2504,7 +2508,7 @@ class TestSchemaVersion17Provenance:
         assert package_named(full, "quiet")["source_level"] == "protected-history"
         assert "source_level" not in package_named(standard, "quiet")
         validate(
-            instance=full, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, ExportProfile.FULL)
+            instance=full, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_8, ExportProfile.FULL)
         )
 
     def test_an_unmeasured_repository_has_a_null_source_level(self, settings, profile_scan, output_file):
@@ -2588,3 +2592,75 @@ class TestSchemaVersion16StaysAsReleased:
         assert "package_manager_version" not in data["runtime_context"]
         assert data["runtime_context"]["npm_cli_version"] == "10.2.4"
         validate(instance=data, schema=json_schema_registry.load_schema(version, profile))
+
+
+def held_fix_for(record: ScanRecord) -> CutoffHeldFix:
+    return CutoffHeldFix(
+        package_name=record.package_name,
+        installed_version=record.installed_version,
+        version="1.0.2",
+        published_at=datetime(2026, 10, 18, 16, 21, tzinfo=UTC),
+        enforced_by="uv exclude-newer",
+        exception_setting="[tool.uv] exclude-newer-package",
+        cutoff=datetime(2026, 9, 18, tzinfo=UTC),
+        fixes=("GHSA-6q48-6c7w-9gw2",),
+    )
+
+
+@pytest.fixture
+def held_fix_scan(profile_scan: ScanResult) -> ScanResult:
+    """profile_scan with the CVE fix of its vulnerable direct and transitive packages held by the uv cutoff."""
+    for record in (profile_scan.production_packages[0], profile_scan.transitive_packages[0]):
+        record.recommended_version = None
+        record.version_constraint = ">=1"
+        record.cutoff_held_fix = held_fix_for(record)
+    return profile_scan
+
+
+class TestSchemaVersion18:
+    """v1.8 names a CVE fix the release cutoff refuses, on direct and transitive entries alike."""
+
+    EXPECTED = {
+        "version": "1.0.2",
+        "published_at": "2026-10-18T16:21:00+00:00",
+        "refused_by": "uv exclude-newer",
+        "cutoff": "2026-09-18T00:00:00+00:00",
+        "exception_setting": "[tool.uv] exclude-newer-package",
+        "fixes": ["GHSA-6q48-6c7w-9gw2"],
+    }
+
+    @pytest.mark.parametrize("profile", [ExportProfile.STANDARD, ExportProfile.FULL])
+    def test_the_held_fix_reaches_both_entries_and_the_document_validates(
+        self, settings, held_fix_scan, output_file, profile
+    ):
+        data = render_profile(settings, held_fix_scan, output_file, profile)
+
+        direct = data["production_packages"][0]
+        transitive = next(p for p in data["transitive_packages"] if p["package_name"] == "risky-dep")
+        for entry in (direct, transitive):
+            command = f"ossiq upgrade start /path/to/profiles --override {entry['package_name']}==1.0.2"
+            assert entry["cutoff_held_fix"] == {**self.EXPECTED, "command": command}
+            assert entry["next_action"] == "Check for the Fix"
+        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_8, profile))
+
+    def test_the_command_keeps_a_non_default_tier(self, held_fix_scan):
+        """The SPA shows this command as written, so a `security` report must not answer with a standard run."""
+        data = export_models.build_export_data(held_fix_scan, ExportJsonSchemaVersion.V1_8, update_strategy="security")
+
+        fix = data.production_packages[0].cutoff_held_fix
+        assert fix is not None
+        assert fix.command.startswith("ossiq upgrade start /path/to/profiles --update-strategy security --override ")
+
+    def test_the_full_profile_says_null_where_nothing_is_held(self, settings, held_fix_scan, output_file):
+        data = render_profile(settings, held_fix_scan, output_file, ExportProfile.FULL)
+
+        assert data["production_packages"][1]["cutoff_held_fix"] is None
+
+    @pytest.mark.parametrize("profile", [ExportProfile.STANDARD, ExportProfile.FULL])
+    def test_a_1_7_document_stays_what_it_was(self, settings, held_fix_scan, output_file, profile):
+        data = render_profile(settings, held_fix_scan, output_file, profile, schema_version="1.7")
+
+        direct = data["production_packages"][0]
+        assert "cutoff_held_fix" not in direct
+        assert direct["next_action"] != "Check for the Fix"
+        validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, profile))

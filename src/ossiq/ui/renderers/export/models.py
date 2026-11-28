@@ -20,6 +20,7 @@ from pydantic import (
 from ossiq.domain.common import (
     WIDENING_RUNGS,
     ConstraintType,
+    CutoffHeldFix,
     DataCompleteness,
     ExportJsonSchemaVersion,
     ExportProfile,
@@ -32,6 +33,7 @@ from ossiq.domain.project import UnresolvedPeer
 from ossiq.domain.update_plan import PeerRepair
 from ossiq.risk.maintenance import OBSERVATION_COUNT
 from ossiq.service.library_scan import UpgradePath
+from ossiq.service.project.cutoff_fixes import exemption_command
 from ossiq.service.project.models import IgnoredDependency, ScanRecord, ScanResult
 from ossiq.service.project.next_action import needs_attention, next_action_label
 from ossiq.service.project.stability import RepositoryStability
@@ -48,6 +50,9 @@ most for the standard schema, since it rejects any property it doesn't list."""
 
 SINCE_V1_7: dict[str, Any] = {"since": ExportJsonSchemaVersion.V1_7.value}
 """`json_schema_extra` marker for a field schema 1.7 added; see SINCE_V1_6."""
+
+SINCE_V1_8: dict[str, Any] = {"since": ExportJsonSchemaVersion.V1_8.value}
+"""`json_schema_extra` marker for a field schema 1.8 added; see SINCE_V1_6."""
 
 LATEST_SCHEMA_VERSION = max(ExportJsonSchemaVersion, key=lambda version: version.numbers)
 
@@ -475,6 +480,50 @@ class LadderFields(BaseModel):
     )
 
 
+class CutoffHeldFixExport(BaseModel):
+    """A release that clears the package's CVEs, refused only by the package manager's release cutoff."""
+
+    version: str = Field(description="The nearest release that clears every qualifying CVE of the installed version")
+    published_at: str = Field(description="When that release was published, ISO 8601")
+    refused_by: str = Field(
+        description="The setting that refuses it, e.g. 'uv exclude-newer' or 'pnpm minimumReleaseAge'"
+    )
+    cutoff: str | None = Field(description="The newest publish instant that setting admits for this package, ISO 8601")
+    exception_setting: str = Field(
+        description="Where an exception for this one release is written, e.g. '[tool.uv] exclude-newer-package'"
+    )
+    fixes: list[str] = Field(description="IDs of the qualifying CVEs the release clears, one per advisory")
+    command: str = Field(
+        description=(
+            "The `ossiq upgrade start --override <package>==<version>` line that writes the exception and installs "
+            "the release, carrying the project path and a non-default update-strategy tier"
+        )
+    )
+
+    @classmethod
+    def from_domain(
+        cls, fix: CutoffHeldFix | None, *, project_path: str, update_strategy: str | None
+    ) -> "CutoffHeldFixExport | None":
+        """Build from the scan's held fix, or None when nothing is held.
+
+        Args:
+            fix: The scan's held fix.
+            project_path: The scanned project, named in `command`.
+            update_strategy: The tier the run targeted, carried into `command`.
+        """
+        if fix is None:
+            return None
+        return cls(
+            version=fix.version,
+            published_at=fix.published_at.isoformat(),
+            refused_by=fix.enforced_by,
+            cutoff=fix.cutoff.isoformat() if fix.cutoff is not None else None,
+            exception_setting=fix.exception_setting,
+            fixes=list(fix.fixes),
+            command=exemption_command(project_path, [fix], update_strategy),
+        )
+
+
 class NextActionFields(BaseModel):
     """The one next action for a package, shared verbatim by direct and transitive metrics."""
 
@@ -485,6 +534,14 @@ class NextActionFields(BaseModel):
             "the HTML report show it; null when nothing is due. The agent payload's next_action "
             "applies two further escalations on top of this label and can therefore differ."
         ),
+    )
+    cutoff_held_fix: CutoffHeldFixExport | None = Field(
+        default=None,
+        description=(
+            "The nearest release that clears this package's CVEs when the package manager's release cutoff "
+            "is the only thing refusing it; null otherwise. Such a package reads 'Check for the Fix'"
+        ),
+        json_schema_extra=SINCE_V1_8,
     )
 
 
@@ -943,8 +1000,15 @@ class PackageMetrics(
         return None if value is None else round(value, 4)
 
     @classmethod
-    def from_domain(cls, record, schema_version: ExportJsonSchemaVersion = LATEST_SCHEMA_VERSION) -> "PackageMetrics":
-        """Convert domain ScanRecord to export model."""
+    def from_domain(
+        cls,
+        record,
+        schema_version: ExportJsonSchemaVersion = LATEST_SCHEMA_VERSION,
+        *,
+        project_path: str,
+        update_strategy: str | None,
+    ) -> "PackageMetrics":
+        """Convert domain ScanRecord to export model; the project path and tier go into its held fix's command."""
         facts = record.compatibility
         return cls(
             package_name=record.package_name,
@@ -988,7 +1052,14 @@ class PackageMetrics(
             engine_compatible=facts.engine_compatible,
             recommended_from_rung=record.recommended_from_rung.value if record.recommended_from_rung else None,
             requires_constraint_widening=record.recommended_from_rung in WIDENING_RUNGS,
-            next_action=next_action_label(record, provenance=schema_version.at_least(ExportJsonSchemaVersion.V1_7)),
+            next_action=next_action_label(
+                record,
+                provenance=schema_version.at_least(ExportJsonSchemaVersion.V1_7),
+                cutoff_fixes=schema_version.at_least(ExportJsonSchemaVersion.V1_8),
+            ),
+            cutoff_held_fix=CutoffHeldFixExport.from_domain(
+                record.cutoff_held_fix, project_path=project_path, update_strategy=update_strategy
+            ),
             update_transitive_impacts=[
                 TransitiveImpactExport(
                     package_name=i.package_name,
@@ -1262,6 +1333,9 @@ class TransitivePackageMetrics(
         records: list[ScanRecord],
         constraint_source_file: str | None,
         schema_version: ExportJsonSchemaVersion = LATEST_SCHEMA_VERSION,
+        *,
+        project_path: str,
+        update_strategy: str | None,
     ) -> "TransitivePackageMetrics":
         """Build one TransitivePackageMetrics from a group of ScanRecords sharing (package_name, installed_version)."""
         first = records[0]
@@ -1285,7 +1359,14 @@ class TransitivePackageMetrics(
             engine_compatible=facts.engine_compatible,
             # Nulls are dropped (omit_empty_always), so an absent next_action on a transitive means
             # "nothing due", matching whats_next rendering an empty cell for a None label.
-            next_action=next_action_label(first, provenance=schema_version.at_least(ExportJsonSchemaVersion.V1_7)),
+            next_action=next_action_label(
+                first,
+                provenance=schema_version.at_least(ExportJsonSchemaVersion.V1_7),
+                cutoff_fixes=schema_version.at_least(ExportJsonSchemaVersion.V1_8),
+            ),
+            cutoff_held_fix=CutoffHeldFixExport.from_domain(
+                first.cutoff_held_fix, project_path=project_path, update_strategy=update_strategy
+            ),
             recommended_version=first.recommended_version,
             required_by=sorted({record.dependency_path[0] for record in records if record.dependency_path}),
             rejected_candidates=[
@@ -1554,6 +1635,9 @@ def build_transitive_data(
     records: list[ScanRecord],
     profile: ExportProfile,
     schema_version: ExportJsonSchemaVersion = LATEST_SCHEMA_VERSION,
+    *,
+    project_path: str,
+    update_strategy: str | None,
 ) -> tuple[list[TransitivePackageMetrics], list[DependencyTreeRoot], int]:
     """Build the deduplicated transitive list, the dependency tree and the count of distinct transitives.
 
@@ -1582,14 +1666,18 @@ def build_transitive_data(
             or (reports_provenance and group[0].provenance is not None and group[0].provenance.violations)
         ]
         transitive = [
-            TransitivePackageMetrics.from_domain_group(i, group, first_csf[key], schema_version)
+            TransitivePackageMetrics.from_domain_group(
+                i, group, first_csf[key], schema_version, project_path=project_path, update_strategy=update_strategy
+            )
             for i, (key, group) in enumerate(kept)
         ]
         return transitive, [], len(groups)
 
     pkg_to_idx = {key: i for i, key in enumerate(groups.keys())}
     transitive = [
-        TransitivePackageMetrics.from_domain_group(i, g, first_csf[key], schema_version)
+        TransitivePackageMetrics.from_domain_group(
+            i, g, first_csf[key], schema_version, project_path=project_path, update_strategy=update_strategy
+        )
         for i, (key, g) in enumerate(groups.items())
     ]
     tree = build_dependency_tree(records, pkg_to_idx)
@@ -1680,7 +1768,13 @@ def build_export_data(
         registry=data.packages_registry,
     )
     runtime_context = RuntimeContextExport.from_domain(data)
-    transitive, tree, transitive_total = build_transitive_data(data.transitive_packages, profile, schema_version)
+    transitive, tree, transitive_total = build_transitive_data(
+        data.transitive_packages,
+        profile,
+        schema_version,
+        project_path=data.project_path,
+        update_strategy=update_strategy,
+    )
     summary = ProjectSummary(
         total_packages=len(all_direct),
         production_packages=len(data.production_packages),
@@ -1699,8 +1793,14 @@ def build_export_data(
         packages_deprecated=data.project_stability.deprecated_packages if data.project_stability else 0,
         packages_stability_unknown=data.project_stability.unknown_packages if data.project_stability else 0,
     )
-    production = [PackageMetrics.from_domain(pkg, schema_version) for pkg in data.production_packages]
-    development = [PackageMetrics.from_domain(pkg, schema_version) for pkg in data.optional_packages]
+    production = [
+        PackageMetrics.from_domain(pkg, schema_version, project_path=data.project_path, update_strategy=update_strategy)
+        for pkg in data.production_packages
+    ]
+    development = [
+        PackageMetrics.from_domain(pkg, schema_version, project_path=data.project_path, update_strategy=update_strategy)
+        for pkg in data.optional_packages
+    ]
 
     return ExportData(
         metadata=metadata,

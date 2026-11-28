@@ -50,9 +50,6 @@ class TestSchemaRegistryV17(RuntimeContextChecks, SchemaRegistryBaseTest):
     required_definitions = ["PackageMetrics", "CVEInfo", "TransitivePackageMetrics"]
     included_versions = [ExportJsonSchemaVersion.V1_5, ExportJsonSchemaVersion.V1_6, ExportJsonSchemaVersion.V1_7]
 
-    def test_get_latest_version_returns_v1_7(self, registry):
-        assert registry.get_latest_version() == ExportJsonSchemaVersion.V1_7
-
 
 class TestSchemaRegistryV17Standard(RuntimeContextChecks, SchemaRegistryBaseTest):
     version = ExportJsonSchemaVersion.V1_7

@@ -24,6 +24,8 @@ class SchemaRegistry:
         (ExportJsonSchemaVersion.V1_6, ExportProfile.STANDARD): "export_schema_v1.6_standard.json",
         (ExportJsonSchemaVersion.V1_7, ExportProfile.FULL): "export_schema_v1.7.json",
         (ExportJsonSchemaVersion.V1_7, ExportProfile.STANDARD): "export_schema_v1.7_standard.json",
+        (ExportJsonSchemaVersion.V1_8, ExportProfile.FULL): "export_schema_v1.8.json",
+        (ExportJsonSchemaVersion.V1_8, ExportProfile.STANDARD): "export_schema_v1.8_standard.json",
     }
 
     schemas_dir: Path
@@ -57,7 +59,7 @@ class SchemaRegistry:
         """
         Get the latest supported schema version.
         """
-        return ExportJsonSchemaVersion.V1_7
+        return ExportJsonSchemaVersion.V1_8
 
     def list_versions(self) -> list[ExportJsonSchemaVersion]:
         """

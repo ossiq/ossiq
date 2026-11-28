@@ -635,7 +635,7 @@ def export(
     ] = "./ossiq_export_report_{project_name}.json",
     production: Annotated[bool, typer.Option("--production", help=HELP_PRODUCTION_ONLY)] = False,
     schema_version: Annotated[
-        Literal["1.5", "1.6", "1.7"] | None,
+        Literal["1.5", "1.6", "1.7", "1.8"] | None,
         typer.Option("--schema-version", "-s", envvar=f"{Settings.ENV_PREFIX}SCHEMA_VERSION", help=HELP_SCHEMA_VERSION),
     ] = None,
     update_strategy: UpdateStrategyOption = "standard",
