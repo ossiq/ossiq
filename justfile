@@ -101,6 +101,7 @@ testall:
     uv run --python=3.12 --group dev pytest
     uv run --python=3.13 --group dev pytest
     uv run --python=3.14 --group dev pytest
+    uv run --python=3.15 --group dev pytest
 
 # Run all the tests, but allow for arguments to be passed
 test *ARGS:
