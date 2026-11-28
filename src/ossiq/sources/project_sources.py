@@ -118,6 +118,8 @@ class ProjectSources(AbstractProjectSources):
                 )
 
         self.packages_manager = packages_manager
+        # The manager's settings also carry the registry its project config names.
+        self.settings = packages_manager.settings
         self.packages_registry = create_package_registry_api(
             packages_manager.package_manager_type.package_registry, self.settings
         )
