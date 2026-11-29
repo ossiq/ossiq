@@ -1,7 +1,7 @@
 """Client for changelog IQ (https://changelogiq.dev): the changelog between two versions, as UCS v1 markdown.
 
 The format is specified at https://changelogiq.dev/ucs. A response is generated on first request, so
-the API answers `202` with `Retry-After` until it is ready.
+the API answers `429` with `Retry-After` until it is ready.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ WAIT_BUDGET_SECONDS = 900.0
 # A maintenance verdict is measured on first ask too, but a scan waits for dozens at once, so the budget is
 # shared across them. shortcut: fixed 3 minutes, no setting; add one if cold scans of big projects run out.
 MAINTENANCE_WAIT_BUDGET_SECONDS = 180.0
+# "Still in progress, retry later": 429 is the current answer; earlier deploys sent 202.
+PENDING_STATUSES = (202, 429)
 
 BREAKING_PREFIX = "**Breaking:** "
 FRONT_MATTER_KEY = re.compile(r"^(\w+): (.*)$")
@@ -156,12 +158,12 @@ class RangeChangelogBatchStrategy(BatchStrategy):
             max_retries=3,
             max_workers=1,
             request_timeout=REQUEST_TIMEOUT,
-            decoded_statuses=(422,),
+            decoded_statuses=(422, 429),
             wait_budget=self.budget,
         )
 
     def retry_after(self, resp: requests.Response) -> float | None:
-        if resp.status_code != 202:
+        if resp.status_code not in PENDING_STATUSES:
             return None
         if self.on_wait is not None and (text := resp.text.strip()):
             self.on_wait(text)  # one worker only, so the progress text is never interleaved
@@ -231,7 +233,7 @@ def fetch_range_changelog(
     if response.status_code == 200:
         return parse_ucs(response.text, source_url, page_url)
     text = response.text.strip()
-    if response.status_code == 202:  # still generating when the budget ended
+    if response.status_code in PENDING_STATUSES:  # still generating when the budget ended
         return missing(ChangelogStatus.PENDING, text or "still generating")
     if response.status_code == 422:
         return missing(ChangelogStatus.RANGE_TOO_WIDE, text or "range not accepted")
@@ -245,7 +247,7 @@ def maintenance_url(ecosystem: str, package: str, base_url: str = API_URL) -> st
 class MaintenanceBatchStrategy(BatchStrategy):
     """GET each package's weekly maintenance verdict, one package per request.
 
-    A measured package answers with its JSON object; one still being measured answers `202` and is
+    A measured package answers with its JSON object; one still being measured answers `429` and is
     set aside until its `Retry-After` is due, so the others are not held up.
     """
 
@@ -268,11 +270,12 @@ class MaintenanceBatchStrategy(BatchStrategy):
             max_retries=3,
             max_workers=8,
             request_timeout=REQUEST_TIMEOUT,
+            decoded_statuses=(429,),
             wait_budget=self.budget,
         )
 
     def retry_after(self, resp: requests.Response) -> float | None:
-        return retry_delay(resp) if resp.status_code == 202 else None
+        return retry_delay(resp) if resp.status_code in PENDING_STATUSES else None
 
     def prepare_item(self, item: str) -> str:
         return item
@@ -285,7 +288,7 @@ class MaintenanceBatchStrategy(BatchStrategy):
         )
 
     def decode_response(self, resp: requests.Response) -> dict:
-        if resp.status_code == 202:  # still being measured when the budget ended
+        if resp.status_code in PENDING_STATUSES:  # still being measured when the budget ended
             raise ValueError("maintenance verdict is still being measured")
         payload = resp.json()
         if not isinstance(payload, dict):

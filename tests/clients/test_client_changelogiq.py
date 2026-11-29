@@ -76,7 +76,7 @@ _Deprecates the legacy loader._
 
 @pytest.fixture(autouse=True)
 def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """Every sleep BatchClient would do, recorded: backoff after a 5xx or a refused connection, and 202 waits."""
+    """Every sleep BatchClient would do, recorded: backoff after a 5xx or a refused connection, and pending waits."""
     slept: list[float] = []
     monkeypatch.setattr("ossiq.clients.batch.time.sleep", slept.append)
     return slept
@@ -164,9 +164,12 @@ def test_a_ready_changelog_is_fetched_with_the_range(httpserver: HTTPServer, wai
     assert result.status is ChangelogStatus.OK and waits == []
 
 
-def test_a_202_is_waited_out_and_its_progress_text_reported(httpserver: HTTPServer, waits: list[float]) -> None:
+@pytest.mark.parametrize("status", [202, 429])
+def test_an_in_progress_answer_is_waited_out_and_its_progress_text_reported(
+    httpserver: HTTPServer, waits: list[float], caplog: pytest.LogCaptureFixture, status: int
+) -> None:
     httpserver.expect_ordered_request(PATH).respond_with_data(
-        "Generating 3 of 8 versions of zod. Retry in 2 s.", status=202, headers={"Retry-After": "2"}
+        "Generating 3 of 8 versions of zod. Retry in 2 s.", status=status, headers={"Retry-After": "2"}
     )
     httpserver.expect_ordered_request(PATH).respond_with_data(UCS_EXAMPLE, content_type="text/markdown")
     seen: list[str] = []
@@ -176,14 +179,19 @@ def test_a_202_is_waited_out_and_its_progress_text_reported(httpserver: HTTPServ
     assert result.status is ChangelogStatus.OK
     assert waits == pytest.approx([2.0], abs=0.5)
     assert seen == ["Generating 3 of 8 versions of zod. Retry in 2 s."]
+    assert "Pausing all threads" not in caplog.text
 
 
-def test_a_changelog_still_generating_when_the_budget_ends_is_pending(httpserver: HTTPServer) -> None:
-    httpserver.expect_request(PATH).respond_with_data("Generating.", status=202, headers={"Retry-After": "30"})
+@pytest.mark.parametrize("status", [202, 429])
+def test_a_changelog_still_generating_when_the_budget_ends_is_pending(
+    httpserver: HTTPServer, caplog: pytest.LogCaptureFixture, status: int
+) -> None:
+    httpserver.expect_request(PATH).respond_with_data("Generating.", status=status, headers={"Retry-After": "30"})
 
     result = fetch(httpserver, budget=10.0)
 
     assert result.status is ChangelogStatus.PENDING
+    assert "Pausing all threads" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -230,11 +238,12 @@ def test_a_measured_package_comes_back_as_its_raw_json(httpserver: HTTPServer, w
     assert len(httpserver.log) == 1  # a repeated name is asked once
 
 
+@pytest.mark.parametrize("status", [202, 429])
 def test_a_package_still_being_measured_is_asked_again_after_its_retry_after(
-    httpserver: HTTPServer, waits: list[float]
+    httpserver: HTTPServer, waits: list[float], caplog: pytest.LogCaptureFixture, status: int
 ) -> None:
     httpserver.expect_ordered_request(maintenance_path("zod")).respond_with_data(
-        "Measuring zod. Retry in 2 s.", status=202, headers={"Retry-After": "2"}
+        "Measuring zod. Retry in 2 s.", status=status, headers={"Retry-After": "2"}
     )
     httpserver.expect_ordered_request(maintenance_path("zod")).respond_with_json({"package": "zod"})
 
@@ -243,12 +252,17 @@ def test_a_package_still_being_measured_is_asked_again_after_its_retry_after(
     assert result.status is DataSourceStatus.OK
     assert result.data == {"zod": {"package": "zod"}}
     assert waits == pytest.approx([2.0], abs=0.5)
+    assert DegradeReason.RATE_LIMITED not in dict(result.diagnostics.failures)
+    assert "Pausing all threads" not in caplog.text
 
 
-def test_the_budget_ends_the_wait_and_the_pending_name_is_left_out(httpserver: HTTPServer, waits: list[float]) -> None:
+@pytest.mark.parametrize("status", [202, 429])
+def test_the_budget_ends_the_wait_and_the_pending_name_is_left_out(
+    httpserver: HTTPServer, waits: list[float], caplog: pytest.LogCaptureFixture, status: int
+) -> None:
     httpserver.expect_request(maintenance_path("zod")).respond_with_json({"package": "zod"})
     httpserver.expect_request(maintenance_path("slow")).respond_with_data(
-        "Measuring.", status=202, headers={"Retry-After": "30"}
+        "Measuring.", status=status, headers={"Retry-After": "30"}
     )
 
     result = fetch_maintenance(httpserver, ["zod", "slow"], budget=10.0)
@@ -257,6 +271,7 @@ def test_the_budget_ends_the_wait_and_the_pending_name_is_left_out(httpserver: H
     assert list(result.data) == ["zod"]
     assert result.diagnostics.failures == ((DegradeReason.EMPTY_RESPONSE, 1),)
     assert waits == []
+    assert "Pausing all threads" not in caplog.text
 
 
 def test_an_unknown_package_is_dropped_and_counted(httpserver: HTTPServer) -> None:

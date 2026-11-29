@@ -226,7 +226,7 @@ class BatchStrategy(ABC):
         """
         Seconds to wait before asking for this one item again, or None if the response is final.
 
-        For an item that is not ready yet (changelog IQ's 202), unlike a rate limit, which pauses every
+        For an item that is not ready yet (changelog IQ's 429), unlike a rate limit, which pauses every
         worker. The item is set aside and asked again when due, while the other items carry on. An
         estimate that would end past `config.wait_budget` is not waited on: the response is decoded as is.
         """
@@ -479,7 +479,9 @@ class BatchClient:
                     elapsed,
                 )
 
-                if is_rate_limit_response(resp):
+                # Asked once, as a strategy may report progress from it; an item it waits on is no rate limit.
+                delay = strategy.retry_after(resp)
+                if delay is None and is_rate_limit_response(resp):
                     rate_limit_pauses += 1
                     if rate_limit_pauses > MAX_RATE_LIMIT_PAUSES:
                         self._rate_limited = True
@@ -494,7 +496,6 @@ class BatchClient:
                     continue  # Retry after the pause — does not count as an error attempt.
 
                 # The raw estimate decides whether to wait at all; only the poll interval is capped.
-                delay = strategy.retry_after(resp)
                 if delay is not None and time.monotonic() + delay <= self._wait_deadline:
                     # Handed back to run_batch to be parked, so this worker takes the next item.
                     return ChunkResult(
