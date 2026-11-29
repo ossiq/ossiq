@@ -451,9 +451,9 @@ targets [SLSA Source L3](https://slsa.dev/spec/v1.2/source-requirements). Every 
 release is built from sits on a protected branch and is attested when it lands there, and
 every tag is permanent.
 
-**Status:** the controls are in place, and `main` and the release branches are eligible for
-Level 3. Releases still ship at **Level 1**, because the source policy isn't merged yet (see
-**Policy** below). v0.1.14 verifies at Level 1.
+**Status:** the controls are in place, and the merged policy holds `main` and `release/0.1.14`
+at Level 3. A release reaches Level 3 only if its release branch is listed in the policy (see
+**Policy** below). v0.1.14 and v0.1.15 verify at Level 1.
 
 **Protected references**, set up as repository rulesets:
 
@@ -486,9 +486,10 @@ commit's run before it pushes the tag.
 repository this project doesn't control. A branch that isn't listed in the *merged* file is
 held to sourcetool's default policy, which is Level 1.
 
-- **Pending:** the file is proposed in
+- **Merged:**
   [slsa-framework/source-policies#26](https://github.com/slsa-framework/source-policies/pull/26)
-  with `main` and `release/0.1.14`. Upstream takes about a month to merge a policy PR.
+  added the file on 2026-11-22, with `main` and `release/0.1.14`. Upstream took about a month to
+  merge it.
 - **Exact names.** sourcetool matches branch names exactly, with no wildcards, so every release
   branch needs its own entry. Add upcoming names ahead of time.
 - **The `since` date.** A branch reaches Level 3 only if its entry's `since` is no earlier than

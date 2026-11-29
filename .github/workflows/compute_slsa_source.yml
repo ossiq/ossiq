@@ -23,7 +23,9 @@ jobs:
     permissions:
       contents: write # pushes the attestations to refs/notes/*
       id-token: write
-    # Pins a main commit, not the v0.1.0 tag: v0.1.0 still runs its action from the deprecated
-    # slsa-framework/source-actions repo at @main. From this commit on, the reusable workflow
-    # checks its own repo out at the same SHA, so this pin freezes the action too.
-    uses: slsa-framework/actions/.github/workflows/compute_slsa_source.yml@078463f1155c9295ba9e1b41d49ee2623b4415aa # 2026-10-04 main
+    # The reusable workflow checks its own repo out at the same SHA, so this pin also freezes the
+    # action and its default sourcetool version (v0.7.4).
+    uses: slsa-framework/actions/.github/workflows/compute_slsa_source.yml@319b4deaa17afa912337a6f797b78fbe611eaf0a # v0.2.3
+    with:
+      # Upstream defaults to true; the rulesets require linear history.
+      allow-merge-commits: false
