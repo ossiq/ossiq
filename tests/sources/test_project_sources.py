@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from requests.adapters import HTTPAdapter
 
 from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.exceptions import InvalidPolicyFile, UnknownProjectPackageManager
@@ -168,6 +169,23 @@ class TestProjectSourcesPolicyFile:
         sources = ProjectSources(settings=settings, project_path=str(project))
         with sources:
             assert sources.settings.cooldown_period == 0
+
+    def test_the_files_pool_size_reaches_the_clients_sessions(self, project):
+        (project / ".ossiq.yaml").write_text("version: 1\nhttp:\n  pool-size: 4\n", encoding="utf-8")
+
+        sources = ProjectSources(settings=Settings(), project_path=str(project))
+        with sources:
+            assert sources.settings.http_pool_size == 4
+            adapter = sources.cve_database.session.get_adapter("https://api.osv.dev")
+            assert isinstance(adapter, HTTPAdapter)
+            assert adapter.poolmanager.connection_pool_kw["maxsize"] == 4
+
+    def test_a_setting_beats_the_files_pool_size(self, project):
+        (project / ".ossiq.yaml").write_text("version: 1\nhttp:\n  pool-size: 4\n", encoding="utf-8")
+
+        sources = ProjectSources(settings=Settings(http_pool_size=32), project_path=str(project))
+        with sources:
+            assert sources.settings.http_pool_size == 32
 
     def test_an_expired_exception_is_a_warning_on_the_sources(self, project):
         yesterday = date.today() - timedelta(days=1)

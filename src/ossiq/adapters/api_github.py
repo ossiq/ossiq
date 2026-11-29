@@ -21,7 +21,7 @@ from ossiq.clients.client_github import (
     fetch_rate_limit,
     repo_owner_name,
 )
-from ossiq.clients.common import get_user_agent
+from ossiq.clients.common import make_session
 from ossiq.settings import Settings
 
 # from ossiq.clients.github import GithubSession
@@ -57,15 +57,9 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
         self.github_token = settings.github_token
         self.api_url = settings.github_api_url
 
-        session = requests.Session()
+        session = make_session(settings.http_pool_size)
         # Essential GitHub Headers
-        session.headers.update(
-            {
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": get_user_agent(),
-            }
-        )
+        session.headers.update({"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
 
         if self.github_token:
             session.headers["Authorization"] = f"Bearer {self.github_token}"

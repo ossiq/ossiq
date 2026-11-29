@@ -138,6 +138,21 @@ def load_upgrade_config(project_path: Path) -> UpgradeConfig:
     return UpgradeConfig(limit=block.get("limit"), test_command=block.get("test-command"))
 
 
+def load_http_pool_size(path: Path) -> int | None:
+    """Read `http.pool-size` from a `.ossiq.yaml`.
+
+    Args:
+        path: The file to read.
+
+    Returns:
+        The connections to keep open per server, or None when the file sets none.
+
+    Raises:
+        InvalidPolicyFile: The file cannot be read or breaks the schema.
+    """
+    return (read_project_config(path).get("http") or {}).get("pool-size")
+
+
 def build_policy(block: Mapping[str, Any], today: date, path: Path) -> tuple[Policy, list[str]]:
     """Turn a validated `policy:` block into a Policy.
 

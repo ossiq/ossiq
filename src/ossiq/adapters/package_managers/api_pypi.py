@@ -8,7 +8,6 @@ import requests
 
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_pypi import PYPI_REGISTRY, PypiVersionBatchStrategy
-from ossiq.clients.common import get_user_agent
 from ossiq.domain.common import ConstraintType, normalize_dist_name
 from ossiq.domain.project import ConstraintSource, Dependency
 from ossiq.domain.version import classify_pypi_specifier
@@ -16,12 +15,6 @@ from ossiq.solver.pep508 import applicable_requirements
 from ossiq.tree.builder import NodeKey
 
 logger = logging.getLogger(__name__)
-
-
-def make_session() -> requests.Session:
-    session = requests.Session()
-    session.headers.update({"User-Agent": get_user_agent()})
-    return session
 
 
 def batch_fetch_requires_dist(
@@ -46,7 +39,7 @@ def batch_fetch_requires_dist(
 
 def enrich_registry_constraints(
     registry: dict[NodeKey, Dependency],
-    session: requests.Session | None = None,
+    session: requests.Session,
     *,
     python_floor: str | None = None,
     root: Dependency | None = None,
@@ -67,9 +60,6 @@ def enrich_registry_constraints(
     Safe to call when PyPI is unreachable — enrichment is silently skipped.
     ADDITIVE and OVERRIDE constraint types are never downgraded.
     """
-    if session is None:
-        session = make_session()
-
     parents = [
         node for node in registry.values() if node is not root and {**node.dependencies, **node.optional_dependencies}
     ]

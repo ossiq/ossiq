@@ -364,3 +364,50 @@ class TestInvalidConfiguration:
         assert "Invalid Configuration" in result.output
         assert "OSSIQ_GITHUB_AUTH" in result.output
         assert "Traceback" not in result.output
+
+
+def test_maintenance_is_read_from_changelogiq_by_default():
+    assert Settings().measures_locally() is False
+
+
+def test_maintenance_is_measured_locally_when_the_api_is_disabled(monkeypatch):
+    assert Settings(disable_ossiq_api=True).measures_locally() is True
+    monkeypatch.setenv("OSSIQ_DISABLE_OSSIQ_API", "1")
+    assert Settings().measures_locally() is True
+
+
+def test_a_cutoff_date_always_measures_locally_because_the_server_holds_only_this_week():
+    assert Settings(cutoff_date="2026-05-01").measures_locally() is True
+
+
+def test_cli_flag_disables_the_api(monkeypatch):
+    result = runner.invoke(app, ["--no-cache", "--disable-ossiq-api", "--verbose", "help"])
+
+    assert result.exit_code == 0
+    assert "disable_ossiq_api: True" in result.output
+
+
+def test_cli_flag_reads_its_environment_variable(monkeypatch):
+    monkeypatch.setenv("OSSIQ_DISABLE_OSSIQ_API", "1")
+
+    result = runner.invoke(app, ["--no-cache", "--verbose", "help"])
+
+    assert "disable_ossiq_api: True" in result.output
+
+
+def test_the_http_pool_size_defaults_to_16():
+    assert Settings().http_pool_size == 16
+
+
+def test_cli_flag_sets_the_http_pool_size():
+    result = runner.invoke(app, ["--no-cache", "--http-pool-size", "4", "--verbose", "help"])
+
+    assert result.exit_code == 0
+    assert "http_pool_size: 4" in result.output
+
+
+def test_an_http_pool_size_below_one_is_refused():
+    result = runner.invoke(app, ["--no-cache", "--http-pool-size", "0", "help"])
+
+    assert result.exit_code != 0
+    assert "--http-pool-size" in result.output

@@ -107,6 +107,8 @@ class TestLoadProjectPolicy:
             ("version: 1\npolicy:\n  cooldown:\n    days: true\n", "policy.cooldown.days"),
             ("version: 1\npolicy:\n  cooldown: {}\n", "days"),
             ("version: 1\npolicy:\n  source: {}\n", "minimum"),
+            ("version: 1\nhttp:\n  pool-size: 0\n", "http.pool-size"),
+            ("version: 1\nhttp:\n  pool_size: 4\n", "pool_size"),
             ("version: 1\npolicy:\n  exceptions:\n    - package: pkg\n", "policy.exceptions.0"),
             ("version: 1\npolicy:\n  exceptions:\n    - reason: why\n", "policy.exceptions.0"),
             (

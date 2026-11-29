@@ -17,11 +17,14 @@ from ossiq.messages import (
     ARGS_HELP_COOLDOWN_PERIOD,
     ARGS_HELP_CUTOFF_DATE,
     ARGS_HELP_DEBUG,
+    ARGS_HELP_DISABLE_OSSIQ_API,
     ARGS_HELP_ENGINE,
     ARGS_HELP_GITHUB_AUTH,
     ARGS_HELP_GITHUB_CLIENT_ID,
     ARGS_HELP_GITHUB_TOKEN,
+    ARGS_HELP_HTTP_POOL_SIZE,
     ARGS_HELP_PROBE_RUNTIME,
+    ARGS_HELP_SILENT,
     ARGS_HELP_STABILITY,
     ARGS_HELP_STABILITY_CACHE_TTL,
     ARGS_HELP_STABILITY_RESPONSIVENESS,
@@ -101,7 +104,10 @@ class Settings(BaseSettings):
     )
     cache_ttl: int = Field(default=24, description=ARGS_HELP_CACHE_TTL)
     stability_cache_ttl: int = Field(default=168, description=ARGS_HELP_STABILITY_CACHE_TTL)
+    # Must cover the most workers any one batch strategy runs (tests/clients/test_common.py checks it).
+    http_pool_size: int = Field(default=16, ge=1, description=ARGS_HELP_HTTP_POOL_SIZE)
     verbose: bool = Field(default=False, description="Enable verbose output")
+    silent: bool = Field(default=False, description=ARGS_HELP_SILENT)
     debug: bool = Field(default=False, description=ARGS_HELP_DEBUG)
     traceback: bool = Field(default=False, description="Show full traceback on error instead of logging to file")
 
@@ -124,6 +130,7 @@ class Settings(BaseSettings):
 
     cutoff_date: datetime | None = Field(default=None, description=ARGS_HELP_CUTOFF_DATE)
     cooldown_period: int = Field(default=7, description=ARGS_HELP_COOLDOWN_PERIOD)
+    disable_ossiq_api: bool = Field(default=False, description=ARGS_HELP_DISABLE_OSSIQ_API)
     stability: bool = Field(default=True, description=ARGS_HELP_STABILITY)
     stability_responsiveness: bool | None = Field(default=None, description=ARGS_HELP_STABILITY_RESPONSIVENESS)
     probe_runtime: bool = Field(default=True, description=ARGS_HELP_PROBE_RUNTIME)
@@ -179,6 +186,13 @@ class Settings(BaseSettings):
                 for problem in error.errors()
             )
             raise InvalidConfiguration(problems) from None
+
+    def measures_locally(self) -> bool:
+        """Whether maintenance is measured on this machine instead of read from changelog IQ.
+
+        A `--cutoff-date` scan always is: the server holds only the current week's measurement.
+        """
+        return self.disable_ossiq_api or self.cutoff_date is not None
 
     def responsiveness_enabled(self) -> bool:
         """Whether to run the GraphQL issue/PR/engagement stability channels.

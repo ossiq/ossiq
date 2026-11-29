@@ -19,7 +19,7 @@ from ossiq.domain.policy import Policy
 from ossiq.messages import HINT_NO_PACKAGE_MANAGER, WARNING_MULTIPLE_REGISTRY_TYPES
 from ossiq.settings import Settings
 from ossiq.sources.core import AbstractProjectSources
-from ossiq.sources.project_config import find_project_config, load_project_policy
+from ossiq.sources.project_config import find_project_config, load_http_pool_size, load_project_policy
 from ossiq.strategy.overrides import StrategyPlan
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY, PRERELEASE_TIERS
 
@@ -63,8 +63,6 @@ class ProjectSources(AbstractProjectSources):
         self.rewrite_versions = rewrite_versions
         self.ignore_packages = tuple(normalize_dist_name(p) for p in ignore_packages)
         self.narrow_package_registry = narrow_package_registry
-        self.cve_database = create_cve_database(settings)
-        self.epss_score_database = create_epss_score_database(settings)
 
     def __enter__(self):
         """
@@ -79,6 +77,13 @@ class ProjectSources(AbstractProjectSources):
             # A flag, the environment and the user config all list the field as set; only the default does not.
             if self.policy.cooldown_days is not None and "cooldown_period" not in self.settings.model_fields_set:
                 self.settings = self.settings.model_copy(update={"cooldown_period": self.policy.cooldown_days})
+            pool_size = load_http_pool_size(config_path)
+            if pool_size is not None and "http_pool_size" not in self.settings.model_fields_set:
+                self.settings = self.settings.model_copy(update={"http_pool_size": pool_size})
+
+        # After the file, so their sessions get the pool size it sets.
+        self.cve_database = create_cve_database(self.settings)
+        self.epss_score_database = create_epss_score_database(self.settings)
 
         packages_managers = list(create_package_managers(self.project_path, self.settings))
 

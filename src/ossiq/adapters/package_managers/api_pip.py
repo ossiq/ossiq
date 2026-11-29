@@ -13,6 +13,7 @@ from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
 from ossiq.adapters.package_managers.api_pypi import enrich_registry_constraints
 from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_release_cutoff
 from ossiq.adapters.package_managers.utils import extract_min_python_version, find_lockfile_parser
+from ossiq.clients.common import make_session
 from ossiq.domain.common import ConstraintType, normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import PIP, PackageManagerType
@@ -294,6 +295,7 @@ class PackageManagerPythonPip(AbstractPackageManagerApi):
         if not self.settings.skip_pypi_enrichment:
             enrich_registry_constraints(
                 registry,
+                make_session(self.settings.http_pool_size),
                 python_floor=engine_constraints["python"] if engine_constraints else None,
                 root=dependency_tree,
                 base_url=self.settings.pypi_json_url,

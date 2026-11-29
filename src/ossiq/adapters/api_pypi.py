@@ -15,7 +15,7 @@ from ossiq.adapters.detectors import is_repository_root_url
 from ossiq.adapters.package_managers.api_pypi import batch_fetch_requires_dist
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_pypi import PypiBatchStrategy, PypiSimpleIndexBatchStrategy
-from ossiq.clients.common import get_user_agent
+from ossiq.clients.common import make_session
 from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RegistryStatus
 from ossiq.domain.exceptions import UnableLoadPackage
 from ossiq.domain.package import Package
@@ -315,8 +315,7 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
 
     def __init__(self, settings: Settings):
         self.settings = settings
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": get_user_agent()})
+        self.session = make_session(settings.http_pool_size)
         self.packages = {}
         self.releases = {}
         # Raw requires_dist per release, as published; what applies is decided per read, under the

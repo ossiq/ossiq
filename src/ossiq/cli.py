@@ -51,10 +51,13 @@ from ossiq.messages import (
     ARGS_HELP_COOLDOWN_PERIOD,
     ARGS_HELP_CUTOFF_DATE,
     ARGS_HELP_DEBUG,
+    ARGS_HELP_DISABLE_OSSIQ_API,
     ARGS_HELP_ENGINE,
     ARGS_HELP_GITHUB_TOKEN,
+    ARGS_HELP_HTTP_POOL_SIZE,
     ARGS_HELP_OUTPUT,
     ARGS_HELP_PROBE_RUNTIME,
+    ARGS_HELP_SILENT,
     ARGS_HELP_STABILITY,
     ARGS_HELP_STABILITY_CACHE_TTL,
     ARGS_HELP_STABILITY_RESPONSIVENESS,
@@ -83,6 +86,7 @@ from ossiq.messages import (
     HELP_UPGRADE_INTERACTIVE,
     HELP_UPGRADE_LIMIT,
     HELP_UPGRADE_PACKAGE,
+    HELP_UPGRADE_SHOW_PROGRESS,
     HELP_UPGRADE_SKIP_REASON,
     HELP_UPGRADE_TEST_COMMAND,
 )
@@ -328,6 +332,10 @@ def main(
             help=f"Enable verbose output. Overrides {Settings.ENV_PREFIX}VERBOSE env var.",
         ),
     ] = None,
+    silent: Annotated[
+        bool | None,
+        typer.Option("--silent", is_flag=True, envvar=f"{Settings.ENV_PREFIX}SILENT", help=ARGS_HELP_SILENT),
+    ] = None,
     debug: Annotated[
         bool | None,
         typer.Option(
@@ -368,6 +376,12 @@ def main(
         bool,
         typer.Option("--no-cache", is_flag=True, help="Disable persistent HTTP cache for this run."),
     ] = False,
+    http_pool_size: Annotated[
+        int | None,
+        typer.Option(
+            "--http-pool-size", min=1, envvar=f"{Settings.ENV_PREFIX}HTTP_POOL_SIZE", help=ARGS_HELP_HTTP_POOL_SIZE
+        ),
+    ] = None,
     cutoff_date: Annotated[
         str | None,
         typer.Option(
@@ -383,6 +397,15 @@ def main(
             "--cooldown-period",
             envvar=f"{Settings.ENV_PREFIX}COOLDOWN_PERIOD",
             help=ARGS_HELP_COOLDOWN_PERIOD,
+        ),
+    ] = None,
+    disable_ossiq_api: Annotated[
+        bool | None,
+        typer.Option(
+            "--disable-ossiq-api",
+            is_flag=True,
+            envvar=f"{Settings.ENV_PREFIX}DISABLE_OSSIQ_API",
+            help=ARGS_HELP_DISABLE_OSSIQ_API,
         ),
     ] = None,
     stability: Annotated[
@@ -441,13 +464,16 @@ def main(
     cli_overrides = {
         "github_token": github_token,
         "verbose": verbose,
+        "silent": silent,
         "debug": debug,
         "traceback": traceback_flag,
         "cache_destination": cache_destination,
         "cache_ttl": cache_ttl,
         "stability_cache_ttl": stability_cache_ttl,
+        "http_pool_size": http_pool_size,
         "cutoff_date": cutoff_datetime_from_iso_date(cutoff_date) if cutoff_date else None,
         "cooldown_period": cooldown_period,
+        "disable_ossiq_api": disable_ossiq_api,
         "stability": stability,
         "stability_responsiveness": stability_responsiveness,
         "probe_runtime": probe_runtime,
@@ -939,6 +965,12 @@ app.add_typer(upgrade_app, name="upgrade")
 
 UpgradeFormatOption = Annotated[Literal["console", "agent"], typer.Option("--format", "-f", help=HELP_UPGRADE_FORMAT)]
 UpgradeInteractiveOption = Annotated[bool, typer.Option("--interactive", help=HELP_UPGRADE_INTERACTIVE)]
+UpgradeShowProgressOption = Annotated[bool, typer.Option("--show-progress", help=HELP_UPGRADE_SHOW_PROGRESS)]
+
+
+def set_upgrade_progress(context: typer.Context, show_progress: bool) -> None:
+    """Make `upgrade` scan behind one spinner line, as every step scans again, unless asked for the step list."""
+    context.obj = context.obj.model_copy(update={"silent": not show_progress})
 
 
 def check_interactive(interactive: bool, output_format: str) -> None:
@@ -964,8 +996,10 @@ def upgrade_plan(
     override: OverrideOption = None,
     allow_partial: AllowPartialOption = False,
     output_format: UpgradeFormatOption = "console",
+    show_progress: UpgradeShowProgressOption = False,
 ):
     """Show the steps an upgrade would take and what is held back. Changes and saves nothing."""
+    set_upgrade_progress(context, show_progress)
     options = plan_options(
         project_path,
         registry_type,
@@ -1005,8 +1039,10 @@ def upgrade_start(
     test_command: Annotated[str | None, typer.Option("--test-command", help=HELP_UPGRADE_TEST_COMMAND)] = None,
     output_format: UpgradeFormatOption = "console",
     interactive: UpgradeInteractiveOption = False,
+    show_progress: UpgradeShowProgressOption = False,
 ):
     """Queue the project's updates as steps, test the project, and show the first step."""
+    set_upgrade_progress(context, show_progress)
     check_interactive(interactive, output_format)
     options = plan_options(
         project_path,
@@ -1041,7 +1077,7 @@ def upgrade_changelog(
     web: Annotated[bool, typer.Option("--web", help=HELP_UPGRADE_CHANGELOG_WEB)] = False,
     output_format: UpgradeFormatOption = "console",
 ):
-    """Read the current step's changelog from changelog IQ, whole."""
+    """Read the current step's changelog from changelog IQ, whole; with --disable-ossiq-api, point to the registry."""
     with error_boundary(context.obj):
         command_upgrade_changelog(context, project_path, web, output_format)
 
@@ -1053,8 +1089,10 @@ def upgrade_skip(
     project_path: Annotated[str, typer.Argument()] = ".",
     reason: Annotated[str | None, typer.Option("--reason", help=HELP_UPGRADE_SKIP_REASON)] = None,
     output_format: UpgradeFormatOption = "console",
+    show_progress: UpgradeShowProgressOption = False,
 ):
     """Leave this step out, rolling it back first if it was applied, and show the next one."""
+    set_upgrade_progress(context, show_progress)
     with error_boundary(context.obj):
         command_upgrade(context, lambda env, path: upgrade_engine.skip(env, path, reason), project_path, output_format)
 
@@ -1066,8 +1104,10 @@ def upgrade_status(
     project_path: Annotated[str, typer.Argument()] = ".",
     output_format: UpgradeFormatOption = "console",
     interactive: UpgradeInteractiveOption = False,
+    show_progress: UpgradeShowProgressOption = False,
 ):
     """Show the current step, and with --interactive carry on from there."""
+    set_upgrade_progress(context, show_progress)
     check_interactive(interactive, output_format)
     with error_boundary(context.obj):
         command_upgrade(context, upgrade_engine.status, project_path, output_format, interactive=interactive)
@@ -1080,21 +1120,23 @@ def upgrade_continue(
     project_path: Annotated[str, typer.Argument()] = ".",
     output_format: UpgradeFormatOption = "console",
     interactive: UpgradeInteractiveOption = False,
+    show_progress: UpgradeShowProgressOption = False,
 ):
     """Keep the applied step and show the next one, or show the pending one; --interactive carries on from there."""
+    set_upgrade_progress(context, show_progress)
     check_interactive(interactive, output_format)
     with error_boundary(context.obj):
         command_upgrade(context, upgrade_engine.accept, project_path, output_format, interactive=interactive)
 
 
 def add_session_command(name: str, run: Callable[..., UpgradeView], summary: str, *, scans: bool) -> None:
-    """Register an `upgrade` subcommand that takes only the project path and the output format.
+    """Register an `upgrade` subcommand that takes the project path and the output format.
 
     Args:
         name: The subcommand.
         run: The engine function it calls.
         summary: Its help text.
-        scans: Whether it plans the project, and so needs the GitHub login a scan needs.
+        scans: Whether it plans the project. A scan needs the GitHub login and takes `--show-progress`.
     """
 
     def command(
@@ -1105,8 +1147,18 @@ def add_session_command(name: str, run: Callable[..., UpgradeView], summary: str
         with error_boundary(context.obj):
             command_upgrade(context, run, project_path, output_format)
 
-    command.__doc__ = summary
-    upgrade_app.command(name)(requires_github_login(command) if scans else command)
+    def scanning_command(
+        context: typer.Context,
+        project_path: Annotated[str, typer.Argument()] = ".",
+        output_format: UpgradeFormatOption = "console",
+        show_progress: UpgradeShowProgressOption = False,
+    ) -> None:
+        set_upgrade_progress(context, show_progress)
+        command(context, project_path, output_format)
+
+    handler = scanning_command if scans else command
+    handler.__doc__ = summary
+    upgrade_app.command(name)(requires_github_login(handler) if scans else handler)
 
 
 add_session_command("apply", upgrade_engine.apply, "Install the current step, then run the test command.", scans=True)

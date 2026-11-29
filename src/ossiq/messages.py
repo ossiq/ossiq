@@ -12,6 +12,11 @@ Supported units: y/m/w/d/h, default: d (days).
 
 ARGS_HELP_DEBUG = "Enable debug logging output (logging module). Overrides OSSIQ_DEBUG env var."
 
+ARGS_HELP_SILENT = (
+    "Show one spinner line while a scan runs, in place of the step list. "
+    "`upgrade` runs this way unless you pass --show-progress. Overrides OSSIQ_SILENT env var."
+)
+
 ARGS_HELP_GITHUB_TOKEN = """Github Token to increase requests limits"""
 ARGS_HELP_GITHUB_AUTH = """GitHub login: 'auto' offers a device-flow login when no token is found, 'off' never does"""
 ARGS_HELP_GITHUB_CLIENT_ID = """Client ID of the GitHub OAuth app used for login (public, not a secret)"""
@@ -90,19 +95,31 @@ ARGS_HELP_COOLDOWN_PERIOD = (
     "(default: 7). Overrides OSSIQ_COOLDOWN_PERIOD env var."
 )
 ARGS_HELP_STABILITY = (
-    "Measure upstream repository stability and maintenance state (default: on). Costs two GitHub "
-    "requests per direct-dependency repo (commit sample + README deprecation scan); disable it "
-    "with --no-stability where the API quota is tight. Overrides OSSIQ_STABILITY env var."
+    "Measure upstream repository stability and maintenance state (default: on). Read from changelog IQ "
+    "unless --disable-ossiq-api is set; measured on this machine it costs two GitHub requests per "
+    "direct-dependency repo (commit sample + README deprecation scan), so disable it with "
+    "--no-stability where the API quota is tight. Overrides OSSIQ_STABILITY env var."
+)
+ARGS_HELP_DISABLE_OSSIQ_API = (
+    "Never call changelog IQ (api.changelogiq.dev): measure maintenance on this machine from GitHub, "
+    "which is slower and spends your GitHub quota, and point `ossiq upgrade` at the registry's "
+    "version history instead of a changelog. --cutoff-date always measures maintenance on this "
+    "machine. Overrides OSSIQ_DISABLE_OSSIQ_API env var."
 )
 ARGS_HELP_STABILITY_CACHE_TTL = (
     "For how long GitHub stability data (commits, activity, README) is cached, in hours "
     "(default: 168, i.e. 7 days). Overrides OSSIQ_STABILITY_CACHE_TTL env var."
 )
+ARGS_HELP_HTTP_POOL_SIZE = (
+    "Connections kept open to each server OSS IQ reads, shared by its parallel requests to that server "
+    "(default: 16). Overrides OSSIQ_HTTP_POOL_SIZE env var and the project's http.pool-size."
+)
 ARGS_HELP_STABILITY_RESPONSIVENESS = (
     "Compute the engagement-flow trend of the maintenance model from a batched GitHub GraphQL "
-    "query over a 180-day window (~2-6 requests per direct-dependency repo). Requires a GitHub "
-    "token; defaults on when one is set, off otherwise. Overrides OSSIQ_STABILITY_RESPONSIVENESS "
-    "env var."
+    "query over a 180-day window (~2-6 requests per direct-dependency repo). Applies only when "
+    "maintenance is measured on this machine (--disable-ossiq-api or --cutoff-date); changelog IQ's "
+    "verdict already includes it. Requires a GitHub token; defaults on when one is set, off "
+    "otherwise. Overrides OSSIQ_STABILITY_RESPONSIVENESS env var."
 )
 ARGS_HELP_PROBE_RUNTIME = (
     "Detect the actually-installed Python/Node/npm/pnpm runtime (default: on), preferred over the "
@@ -305,10 +322,23 @@ HELP_WARNING_COUNTS_ARE_REQUESTS = (
     "  Run `ossiq status --full` for the Upstream Signal Coverage panel, which names them."
 )
 
+HELP_WARNING_PARTIAL_DATA_BRIEF = (
+    "Some data sources did not fully respond, so results may be incomplete. Run again with --verbose for the details."
+)
+
+HELP_WARNING_MAINTENANCE_API = (
+    "  Maintenance verdicts come from changelog IQ; packages it could not answer for are assessed from\n"
+    "  registry data only. Run again with --disable-ossiq-api to measure them from GitHub on this machine."
+)
+
 HELP_STATUS_COVERAGE_HEADER = "Upstream Signal Coverage"
 
 HELP_STATUS_COVERAGE_INTRO = (
     "Maintenance and activity signals are read from GitHub. "
+    "{gaps} of {total} packages (including transitive) gave up less than the full signal set:"
+)
+HELP_STATUS_COVERAGE_INTRO_API = (
+    "Maintenance and activity signals are read from changelog IQ, measured within the last 7 days. "
     "{gaps} of {total} packages (including transitive) gave up less than the full signal set:"
 )
 
@@ -363,6 +393,13 @@ HELP_UPGRADE_TEST_COMMAND = (
 HELP_UPGRADE_FORMAT = (
     "Output format: console (human) or agent (JSON on stdout; exit status 3 means the step needs attention)"
 )
-HELP_UPGRADE_CHANGELOG_WEB = "Open the changelog on changelogiq.dev in your browser instead of printing it."
+HELP_UPGRADE_CHANGELOG_WEB = (
+    "Open the changelog on changelogiq.dev in your browser instead of printing it "
+    "(the registry's release history with --disable-ossiq-api)."
+)
 HELP_UPGRADE_INTERACTIVE = "Keep going as a menu: pick the next action with a key until the session ends or you quit."
+
+HELP_UPGRADE_SHOW_PROGRESS = (
+    "Show the step list while the project is scanned, in place of one spinner line. Beats --silent."
+)
 HELP_UPGRADE_SKIP_REASON = "Why the step is skipped; kept in the session."

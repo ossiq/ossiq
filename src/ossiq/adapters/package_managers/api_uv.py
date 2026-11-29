@@ -29,6 +29,7 @@ from ossiq.adapters.package_managers.utils import (
     find_lockfile_parser,
     parse_exclude_newer,
 )
+from ossiq.clients.common import make_session
 from ossiq.domain.common import ConstraintType, normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import UV, PackageManagerType
@@ -853,6 +854,7 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
         if not self.settings.skip_pypi_enrichment:
             enrich_registry_constraints(
                 registry,
+                make_session(self.settings.http_pool_size),
                 python_floor=engine_constraints["python"] if engine_constraints else None,
                 root=dependency_tree,
                 base_url=self.settings.pypi_json_url,

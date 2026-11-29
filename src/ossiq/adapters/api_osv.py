@@ -6,7 +6,7 @@ import requests
 
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_osv import ECOSYSTEM_MAPPING, OsvBatchStrategy, OsvDetailsBatchStrategy
-from ossiq.clients.common import get_user_agent
+from ossiq.clients.common import make_session
 from ossiq.domain.common import CveDatabase, SourceFetch, combine_statuses
 from ossiq.domain.cve import CVE, AffectedRange, Severity
 from ossiq.domain.package import Package
@@ -58,8 +58,7 @@ class CveApiOsv:
 
     def __init__(self, settings: Settings):
 
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": get_user_agent()})
+        self.session = make_session(settings.http_pool_size)
 
         self._strategy = OsvBatchStrategy(self.session, settings.osv_api_url)
         self._batch_client = BatchClient(self._strategy)

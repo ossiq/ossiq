@@ -21,9 +21,10 @@ from pathlib import Path
 from packaging.requirements import InvalidRequirement, Requirement
 
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
-from ossiq.adapters.package_managers.api_pypi import batch_fetch_requires_dist, make_session
+from ossiq.adapters.package_managers.api_pypi import batch_fetch_requires_dist
 from ossiq.adapters.package_managers.api_uv import PackageManagerPythonUv
 from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_release_cutoff
+from ossiq.clients.common import make_session
 from ossiq.domain.common import normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import PIP_CLASSIC, PackageManagerType
@@ -343,7 +344,9 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
         pkg_lookup: dict[str, Dependency] = {dep.canonical_name: dep for dep in dependencies.values()}
 
         packages = [(dep.canonical_name, dep.version_installed) for dep in dependencies.values()]
-        requires_dist_map = batch_fetch_requires_dist(packages, make_session(), self.settings.pypi_json_url)
+        requires_dist_map = batch_fetch_requires_dist(
+            packages, make_session(self.settings.http_pool_size), self.settings.pypi_json_url
+        )
 
         is_child: set[str] = set()
 

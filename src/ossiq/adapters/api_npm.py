@@ -14,7 +14,7 @@ import semver
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_npm import NpmBatchStrategy
-from ossiq.clients.common import get_user_agent
+from ossiq.clients.common import make_session
 from ossiq.domain.common import ConstraintType, ModuleSystem, ProjectPackagesRegistry, RegistryStatus
 from ossiq.domain.exceptions import UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.package import Package
@@ -347,8 +347,7 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
 
     def __init__(self, settings: Settings):
         self.settings = settings
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": get_user_agent()})
+        self.session = make_session(settings.http_pool_size)
         self.packages = {}
         self.releases = {}
         self._strategy = NpmBatchStrategy(self.session, settings.npm_registry_url)

@@ -4,7 +4,7 @@ import requests
 
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_epss import EpssBatchStrategy
-from ossiq.clients.common import get_user_agent
+from ossiq.clients.common import make_session
 from ossiq.domain.common import SourceFetch
 from ossiq.settings import Settings
 
@@ -18,8 +18,7 @@ class EpssApiFirstOrg:
 
     def __init__(self, settings: Settings):
 
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": get_user_agent()})
+        self.session = make_session(settings.http_pool_size)
 
         self._strategy = EpssBatchStrategy(self.session, settings.epss_api_url)
         self._batch_client = BatchClient(self._strategy)
