@@ -197,6 +197,10 @@ def install_requests_cache(cache_destination: str, cache_ttl_hours: int, stabili
             # The quota pre-flight check reports a number that only means anything live - a
             # replayed reading would claim yesterday's budget and is worse than no reading.
             "*/rate_limit*": requests_cache.DO_NOT_CACHE,
+            # A maintenance verdict is measured weekly on the server, so a measured answer is as good as
+            # any other cached read. Listed first: the first matching pattern wins, and only a 200 is
+            # stored (allowable_codes), so a 202 "still measuring" is never replayed.
+            "*changelogiq.dev/v1/*/maintenance*": cache_ttl_hours * 3600,
             # A changelog can carry a "temporarily unavailable" notice the API itself marks no-store.
             "*changelogiq.dev*": requests_cache.DO_NOT_CACHE,
             # A replayed poll never completes a login, and the token response holds the secrets.

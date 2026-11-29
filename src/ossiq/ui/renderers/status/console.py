@@ -18,6 +18,7 @@ from ossiq.messages import (
     HELP_STATUS_COVERAGE_ACTIVITY_UNAVAILABLE,
     HELP_STATUS_COVERAGE_HEADER,
     HELP_STATUS_COVERAGE_INTRO,
+    HELP_STATUS_COVERAGE_INTRO_API,
     HELP_STATUS_COVERAGE_NO_REPOSITORY,
     HELP_STATUS_COVERAGE_REPOSITORY_UNAVAILABLE,
     HELP_STATUS_COVERAGE_UNSUPPORTED_HOST,
@@ -688,7 +689,8 @@ class ConsoleStatusRenderer(AbstractUserInterfaceRenderer):
             return
 
         gaps = sum(1 for record in records if record.signal_coverage != SignalCoverage.FULL)
-        intro = HELP_STATUS_COVERAGE_INTRO.format(gaps=gaps, total=len(records))
+        template = HELP_STATUS_COVERAGE_INTRO if self.settings.measures_locally() else HELP_STATUS_COVERAGE_INTRO_API
+        intro = template.format(gaps=gaps, total=len(records))
         self.console.print(Rule(HELP_STATUS_COVERAGE_HEADER, style="dim"))
         self.console.print()
         # Padding rather than a literal two-space prefix: the intro is long enough to wrap on a

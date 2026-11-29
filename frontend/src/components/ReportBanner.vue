@@ -6,6 +6,7 @@ const store = useOssiqStore()
 
 const SOURCE_LABELS: Record<string, string> = {
   repositories: 'GitHub (repository info, commits, activity, READMEs)',
+  maintenance: 'changelog IQ (maintenance verdicts)',
   vulnerabilities: 'OSV.dev (vulnerabilities)',
   epss: 'api.first.org (EPSS scores)',
 }

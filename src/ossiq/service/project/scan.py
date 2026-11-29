@@ -11,7 +11,7 @@ from typing import Protocol
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.adapters.detectors import is_git_hosted_source
+from ossiq.adapters.detectors import is_git_hosted_source, is_github_url
 from ossiq.domain.common import (
     ConstraintType,
     DataCompleteness,
@@ -49,6 +49,7 @@ from ossiq.service.project.prefetch import (
     forecast_github_budget,
     partition_git_hosted,
     prefetch_packages_info,
+    prefetch_remote_maintenance,
     prefetch_repository_activity,
     prefetch_repository_commits,
     prefetch_repository_readmes,
@@ -71,7 +72,7 @@ from ossiq.service.project.runtime_context import (
     provided_runtime_from_settings,
     runtime_pin_mismatch,
 )
-from ossiq.service.project.stability import populate_stability
+from ossiq.service.project.stability import RemoteMaintenance, populate_stability
 from ossiq.service.project.strategy import apply_update_strategy
 from ossiq.service.update_impact import (
     DirectUpdateImpact,
@@ -418,13 +419,18 @@ def prefetch_scan_data(
     # is nobody's decision to make, so asking about it would only spend quota.
     measure_source = sources.settings.stability or sources.policy.min_source is not None
 
+    # Where the commit, README and activity signals come from: changelog IQ measured them once for
+    # everyone, unless the user opted out or a cutoff date needs history the server does not keep.
+    measure_locally = sources.settings.stability and sources.settings.measures_locally()
+    ask_changelogiq = sources.settings.stability and not sources.settings.measures_locally()
+
     # Quota first: it costs nothing against the limit it reports, and it is the only way a scan
     # that is about to run out can say so before it starts paying for it.
     forecast = forecast_github_budget(
         provider,
         repo_urls,
         direct_repo_urls,
-        stability=sources.settings.stability,
+        stability=measure_locally,
         responsiveness=sources.settings.responsiveness_enabled(),
         source_controls=measure_source,
     )
@@ -447,7 +453,7 @@ def prefetch_scan_data(
         source_levels = source_fetch.data
         repository_statuses.append(source_fetch.status)
         repository_diagnostics.append(source_fetch.diagnostics)
-    if sources.settings.stability:
+    if measure_locally:
         commits_fetch = prefetch_repository_commits(provider, sources, direct_repo_urls)
         readmes_fetch = prefetch_repository_readmes(provider, direct_repo_urls)
         commits, readmes = commits_fetch.data, readmes_fetch.data
@@ -466,6 +472,27 @@ def prefetch_scan_data(
     completeness: dict[ScanStep, DataSourceStatus] = {ScanStep.REPOSITORIES: repositories_status}
     diagnostics: dict[ScanStep, FetchDiagnostics] = {ScanStep.REPOSITORIES: merge_diagnostics(repository_diagnostics)}
     progress.on_step_done(ScanStep.REPOSITORIES, repositories_status, diagnostics[ScanStep.REPOSITORIES])
+
+    # Its own step, so a changelog IQ outage is not reported as a GitHub one and the warning can point at
+    # --disable-ossiq-api. Direct dependencies on GitHub only, the scope a local measurement covers.
+    remote_verdicts: dict[str, RemoteMaintenance] | None = None
+    if ask_changelogiq:
+        progress.on_step_start(ScanStep.MAINTENANCE)
+        ecosystem = "pypi" if isinstance(sources.packages_registry, PackageRegistryApiPypi) else "npm"
+        asked = sorted(
+            {
+                dep.canonical_name
+                for dep in all_deps
+                if dep.dependency_path is None and is_github_url(packages_info[dep.canonical_name].repo_url or "")
+            }
+        )
+        maintenance_fetch = prefetch_remote_maintenance(
+            ecosystem, asked, sources.settings.changelogiq_api_url, sources.settings.http_pool_size
+        )
+        remote_verdicts = maintenance_fetch.data
+        completeness[ScanStep.MAINTENANCE] = maintenance_fetch.status
+        diagnostics[ScanStep.MAINTENANCE] = maintenance_fetch.diagnostics
+        progress.on_step_done(ScanStep.MAINTENANCE, maintenance_fetch.status, maintenance_fetch.diagnostics)
 
     # Batch CVE fetch for all unique packages
     # force unique pair package/version regardless position in the graph
@@ -509,6 +536,7 @@ def prefetch_scan_data(
         activity=activity,
         readmes=readmes,
         source_levels=source_levels,
+        remote_maintenance=remote_verdicts,
         data_completeness=DataCompleteness(by_step=completeness, diagnostics=diagnostics),
     )
 
@@ -851,6 +879,7 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
             now,
             prefetched.activity,
             cve_data_unavailable=vulnerabilities_status != DataSourceStatus.OK,
+            remote=prefetched.remote_maintenance,
         )
 
         # Must run after populate_stability: record.maintenance/triage feed classify_motives's

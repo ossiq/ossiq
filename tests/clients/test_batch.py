@@ -19,6 +19,7 @@ import pytest
 import requests
 
 from ossiq.clients.batch import (
+    MAX_POLL_SECONDS,
     BatchClient,
     BatchRunSummary,
     BatchStrategy,
@@ -974,6 +975,72 @@ class TestBatchStrategyDecodeResponse:
 
         assert collect(client.run_batch([1])) == []
         assert client.last_summary.failures == ((DegradeReason.EMPTY_RESPONSE, 1),)
+
+
+class TestBatchStrategyRetryAfter:
+    """`retry_after` sets aside one item that is not ready, unlike a rate limit, which pauses everyone."""
+
+    class WaitingStrategy(FakeBatchStrategy):
+        def __init__(self, session: MagicMock, wait_budget: float, delay: float = 2.0, max_workers: int = 3):
+            super().__init__(session=session, chunk_size=1)
+            self._config.wait_budget = wait_budget
+            self._config.max_workers = max_workers
+            self.delay = delay
+
+        def retry_after(self, resp: requests.Response) -> float | None:
+            return self.delay if resp.status_code == 202 else None
+
+    def test_a_not_ready_item_is_asked_again_after_its_delay_and_the_gate_stays_open(self):
+        session = MagicMock()
+        session.post.side_effect = [make_response(202, {}), make_response(200, {"ready": True})]
+        client = make_client(self.WaitingStrategy(session, wait_budget=10.0))
+
+        with patch("ossiq.clients.batch.time.sleep") as sleep:
+            results = collect(client.run_batch([1]))
+
+        assert results == [{"ready": True}]
+        (slept,) = [c.args[0] for c in sleep.call_args_list]
+        assert slept == pytest.approx(2.0, abs=0.5)
+        assert client._gate.is_set()
+        assert not client.last_summary.rate_limited
+
+    def test_a_waiting_item_frees_its_worker_for_the_next_one(self):
+        answers = {
+            "slow": [make_response(202, {}), make_response(200, {"slow": True})],
+            "fast": [make_response(200, {"fast": True})],
+        }
+        session = MagicMock()
+        session.post.side_effect = lambda url, json, timeout: answers[json["items"][0]].pop(0)
+        client = make_client(self.WaitingStrategy(session, wait_budget=10.0, max_workers=1))
+
+        with patch("ossiq.clients.batch.time.sleep"):
+            results = collect(client.run_batch(["slow", "fast"]))
+
+        # One worker: "fast" is asked while "slow" waits, not after it.
+        assert [c.kwargs["json"]["items"][0] for c in session.post.call_args_list] == ["slow", "fast", "slow"]
+        assert results == [{"fast": True}, {"slow": True}]
+
+    def test_a_long_estimate_inside_the_budget_is_polled_at_most_a_minute_apart(self):
+        session = MagicMock()
+        session.post.side_effect = [make_response(202, {}), make_response(200, {"ready": True})]
+        client = make_client(self.WaitingStrategy(session, wait_budget=1000.0, delay=600.0))
+
+        with patch("ossiq.clients.batch.time.sleep") as sleep:
+            collect(client.run_batch([1]))
+
+        assert sleep.call_args.args[0] == pytest.approx(MAX_POLL_SECONDS, abs=0.5)
+
+    def test_an_estimate_past_the_budget_is_not_waited_on_and_the_response_is_decoded_as_it_is(self):
+        session = MagicMock()
+        session.post.return_value = make_response(202, {"pending": True})
+        # Past the budget even though one poll interval would fit inside it: the estimate decides.
+        client = make_client(self.WaitingStrategy(session, wait_budget=100.0, delay=600.0))
+
+        with patch("ossiq.clients.batch.time.sleep") as sleep:
+            results = collect(client.run_batch([1]))
+
+        assert results == [{"pending": True}]
+        sleep.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

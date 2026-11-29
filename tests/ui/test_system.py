@@ -18,8 +18,10 @@ from ossiq.domain.common import (
     ScanStep,
 )
 from ossiq.domain.github_auth import TokenSource
+from ossiq.messages import HELP_WARNING_PARTIAL_DATA_BRIEF
 from ossiq.settings import Settings
 from ossiq.ui.system import (
+    SCAN_STEPS,
     STEP_INDEX,
     TOKEN_SOURCE_LABELS,
     describe_token_source,
@@ -120,9 +122,25 @@ class TestShowScanProgressIntegration:
                 progress.on_step_done(ScanStep.VULNERABILITIES, DataSourceStatus.UNREACHABLE)
                 progress.on_step_start(ScanStep.EPSS)
 
-        warn.assert_called_once()
-        message = warn.call_args.args[0]
-        assert "vulnerabilities" in message.lower() or "OSV" in message
+        warn.assert_called_once_with(HELP_WARNING_PARTIAL_DATA_BRIEF)
+        assert "--verbose" in HELP_WARNING_PARTIAL_DATA_BRIEF
+
+    def test_silent_shows_one_spinner_line_in_place_of_the_step_list(self):
+        error_console = MagicMock()
+        spinner = error_console.status.return_value.__enter__.return_value
+        with (
+            patch("ossiq.ui.system.RICH_AVAILABLE", True),
+            patch("ossiq.ui.system.error_console", error_console),
+            patch("ossiq.ui.system.Live") as live,
+            patch("ossiq.ui.system.show_warning") as warn,
+        ):
+            with show_scan_progress(Settings(silent=True)) as progress:
+                progress.on_step_start(ScanStep.VULNERABILITIES)
+                progress.on_step_done(ScanStep.VULNERABILITIES, DataSourceStatus.UNREACHABLE)
+
+        live.assert_not_called()
+        assert spinner.update.call_args.args[0].plain == dict(SCAN_STEPS)[ScanStep.VULNERABILITIES]
+        warn.assert_called_once_with(HELP_WARNING_PARTIAL_DATA_BRIEF)
 
     def test_clean_run_produces_no_warning(self):
         settings = Settings(verbose=False)
@@ -152,8 +170,7 @@ class TestShowScanProgressIntegration:
             with show_scan_progress(settings) as progress:
                 progress.on_step_done(ScanStep.REPOSITORIES, DataSourceStatus.RATE_LIMITED)
 
-        warn.assert_called_once()
-        assert "GitHub" in warn.call_args.args[0]
+        warn.assert_called_once_with(HELP_WARNING_PARTIAL_DATA_BRIEF)
 
     def test_verbose_mode_yields_a_progress_that_draws_nothing(self):
         """The verbose/agent-format path yields a real ScanProgress, so scan() never has to check
@@ -166,13 +183,66 @@ class TestShowScanProgressIntegration:
             progress.on_step_done(ScanStep.VULNERABILITIES, DataSourceStatus.UNREACHABLE)
 
 
+class TestMaintenanceStep:
+    """changelog IQ's verdicts are a scan step of their own, so an outage is not blamed on GitHub."""
+
+    def test_the_stepper_has_a_row_for_it(self):
+        text = render_to_text(STEP_INDEX[ScanStep.MAINTENANCE] + 1, {ScanStep.MAINTENANCE: DataSourceStatus.PARTIAL})
+
+        assert "Fetching maintenance verdicts from changelog IQ" in text
+        assert "✓  Fetching maintenance verdicts from changelog IQ" not in text
+
+    @pytest.mark.parametrize(
+        ("settings", "drawn"),
+        [
+            (Settings(verbose=False), True),
+            (Settings(verbose=False, disable_ossiq_api=True), False),
+            (Settings(verbose=False, stability=False), False),
+        ],
+        ids=["default", "--disable-ossiq-api", "--no-stability"],
+    )
+    def test_only_a_scan_that_asks_changelogiq_draws_the_row(self, settings, drawn):
+        with (
+            patch("ossiq.ui.system.RICH_AVAILABLE", True),
+            patch("ossiq.ui.system.error_console", MagicMock()),
+            patch("ossiq.ui.system.Live"),
+            patch("ossiq.ui.system.show_warning"),
+            patch("ossiq.ui.system.render_scan_steps", wraps=render_scan_steps) as render,
+        ):
+            with show_scan_progress(settings) as progress:
+                progress.on_step_start(ScanStep.PACKAGES)
+
+        steps = render.call_args.args[2]
+        assert (ScanStep.MAINTENANCE in [key for key, _ in steps]) is drawn
+
+    def test_a_degraded_maintenance_step_points_at_disable_ossiq_api(self):
+        with patch("ossiq.ui.system.show_warning") as warn:
+            warn_about_degraded_steps(
+                DataCompleteness(by_step={ScanStep.MAINTENANCE: DataSourceStatus.UNREACHABLE}), verbose=True
+            )
+
+        message = warn.call_args.args[0]
+        assert "Fetching maintenance verdicts from changelog IQ: unreachable" in message
+        assert "--disable-ossiq-api" in message
+
+    def test_a_degraded_github_step_does_not(self):
+        with patch("ossiq.ui.system.show_warning") as warn:
+            warn_about_degraded_steps(
+                DataCompleteness(by_step={ScanStep.REPOSITORIES: DataSourceStatus.RATE_LIMITED}), verbose=True
+            )
+
+        assert "--disable-ossiq-api" not in warn.call_args.args[0]
+
+
 class TestWarnAboutDegradedSteps:
     """The warning reads degradation off DataCompleteness.degraded_steps rather than
     re-implementing that filter — one definition of "this step did not come back ok"."""
 
     def test_no_warning_for_a_clean_completeness(self):
         with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_degraded_steps(DataCompleteness(by_step={ScanStep.VULNERABILITIES: DataSourceStatus.OK}))
+            warn_about_degraded_steps(
+                DataCompleteness(by_step={ScanStep.VULNERABILITIES: DataSourceStatus.OK}), verbose=True
+            )
 
         warn.assert_not_called()
 
@@ -184,7 +254,7 @@ class TestWarnAboutDegradedSteps:
             }
         )
         with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_degraded_steps(completeness)
+            warn_about_degraded_steps(completeness, verbose=True)
 
         message = warn.call_args.args[0]
         assert "Checking for vulnerabilities via OSV.dev: unreachable" in message
@@ -192,7 +262,7 @@ class TestWarnAboutDegradedSteps:
 
     def test_empty_completeness_is_not_a_warning(self):
         with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_degraded_steps(DataCompleteness())
+            warn_about_degraded_steps(DataCompleteness(), verbose=True)
 
         warn.assert_not_called()
 
@@ -204,7 +274,7 @@ class TestWarnAboutDegradedSteps:
             diagnostics={ScanStep.REPOSITORIES: FetchDiagnostics(failures=((DegradeReason.NOT_FOUND, 3),))},
         )
         with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_degraded_steps(completeness)
+            warn_about_degraded_steps(completeness, verbose=True)
 
         message = warn.call_args.args[0]
         assert "partial — 3 not found (renamed, deleted or private)" in message
@@ -218,7 +288,7 @@ class TestWarnAboutDegradedSteps:
             diagnostics={ScanStep.REPOSITORIES: FetchDiagnostics(failures=((DegradeReason.NOT_FOUND, 3),))},
         )
         with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_degraded_steps(completeness)
+            warn_about_degraded_steps(completeness, verbose=True)
 
         message = warn.call_args.args[0]
         assert "Counts are requests, not packages" in message
@@ -229,7 +299,7 @@ class TestWarnAboutDegradedSteps:
         # the reader somewhere that says nothing about it.
         completeness = DataCompleteness(by_step={ScanStep.VULNERABILITIES: DataSourceStatus.UNREACHABLE})
         with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_degraded_steps(completeness)
+            warn_about_degraded_steps(completeness, verbose=True)
 
         assert "Upstream Signal Coverage" not in warn.call_args.args[0]
 
@@ -244,7 +314,7 @@ class TestWarnAboutDegradedSteps:
             },
         )
         with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_degraded_steps(completeness)
+            warn_about_degraded_steps(completeness, verbose=True)
 
         message = warn.call_args.args[0]
         assert "core: 0/5000 left" in message

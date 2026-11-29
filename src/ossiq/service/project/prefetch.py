@@ -13,7 +13,9 @@ from packaging.version import InvalidVersion
 from ossiq.adapters.api_epss import EpssApiFirstOrg
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi, AbstractSourceCodeProviderApi
 from ossiq.adapters.detectors import is_git_hosted_source, is_github_url
-from ossiq.domain.common import RateLimitBudget, SourceFetch
+from ossiq.clients.client_changelogiq import fetch_maintenance_batch
+from ossiq.clients.common import make_session
+from ossiq.domain.common import DataSourceStatus, DegradeReason, FetchDiagnostics, RateLimitBudget, SourceFetch
 from ossiq.domain.cve import CVE
 from ossiq.domain.exceptions import UnknownPackageVersion
 from ossiq.domain.package import Package
@@ -24,6 +26,7 @@ from ossiq.messages import IGNORE_REASON_IGNORE_FLAG, IGNORE_REASON_NON_REGISTRY
 from ossiq.risk.stability import engagement_window_since
 from ossiq.service.common import package_versions
 from ossiq.service.project.models import DependencyDescriptor, IgnoredDependency
+from ossiq.service.project.stability import RemoteMaintenance, remote_maintenance
 from ossiq.sources.core import AbstractProjectSources
 from ossiq.timeutil import age_days_from_iso
 
@@ -342,6 +345,40 @@ def prefetch_repository_readmes(
     if not github_urls:
         return SourceFetch({})
     return provider.readmes_batch(github_urls)
+
+
+def prefetch_remote_maintenance(
+    ecosystem: str, names: Iterable[str], base_url: str, pool_size: int
+) -> SourceFetch[dict[str, RemoteMaintenance]]:
+    """Ask changelog IQ for the weekly maintenance verdict of each direct dependency.
+
+    Replaces the commit, README and activity fetches of a local measurement: the server ran them
+    once for everyone. An answer that fails validation counts as a failed fetch, so the package stays
+    unmeasured and the step reports it, rather than the scan trusting a payload it cannot read.
+
+    Args:
+        ecosystem: "npm" or "pypi".
+        names: Canonical package names; the server normalises them the way the registry does.
+        base_url: The changelog IQ API root.
+        pool_size: Connections to keep open to changelog IQ; `Settings.http_pool_size`.
+
+    Returns:
+        Verdicts keyed by the name asked for; the status says how many came back usable.
+    """
+    wanted = list(dict.fromkeys(names))
+    if not wanted:
+        return SourceFetch({})
+    fetch = fetch_maintenance_batch(make_session(pool_size), ecosystem, wanted, base_url=base_url)
+    verdicts = {name: verdict for name, payload in fetch.data.items() if (verdict := remote_maintenance(payload))}
+    unreadable = len(fetch.data) - len(verdicts)
+    if len(verdicts) == len(wanted):
+        status = DataSourceStatus.OK
+    else:
+        status = DataSourceStatus.PARTIAL if verdicts else DataSourceStatus.UNREACHABLE
+    diagnostics = fetch.diagnostics
+    if unreadable:
+        diagnostics = diagnostics.merge(FetchDiagnostics(failures=((DegradeReason.UNKNOWN, unreadable),)))
+    return SourceFetch(verdicts, status, diagnostics)
 
 
 def prefetch_repository_source_levels(

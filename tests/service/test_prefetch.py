@@ -3,13 +3,16 @@
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, call, patch
 
+import pytest
 from packaging.version import Version
+from pytest_httpserver import HTTPServer
 
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
 from ossiq.domain.common import (
     ConstraintType,
     CveDatabase,
     DataSourceStatus,
+    DegradeReason,
     ProjectPackagesRegistry,
     RateLimitBudget,
     ScanStep,
@@ -26,6 +29,7 @@ from ossiq.service.project.models import DependencyDescriptor
 from ossiq.service.project.prefetch import (
     enrich_cves_with_epss_and_fix_age,
     forecast_github_budget,
+    prefetch_remote_maintenance,
     prefetch_repository_source_levels,
 )
 from ossiq.service.project.scan import ScanProgress, apply_cutoff_date, prefetch_scan_data
@@ -295,6 +299,7 @@ def test_prefetch_scan_data_fetches_stability_signals_for_direct_deps_only():
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
     sources.settings.stability = True
+    sources.settings.measures_locally.return_value = True
     sources.settings.responsiveness_enabled.return_value = True
     sources.packages_registry.packages_info_batch.return_value = {
         "foo": _make_package("foo", "https://github.com/org/foo"),
@@ -328,6 +333,7 @@ def test_prefetch_scan_data_skips_activity_when_responsiveness_disabled():
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
     sources.settings.stability = True
+    sources.settings.measures_locally.return_value = True
     sources.settings.responsiveness_enabled.return_value = False
     sources.packages_registry.packages_info_batch.return_value = {
         "foo": _make_package("foo", "https://github.com/org/foo"),
@@ -345,6 +351,135 @@ def test_prefetch_scan_data_skips_activity_when_responsiveness_disabled():
 
     activity.assert_not_called()
     assert result.activity == {}
+
+
+def api_mode_sources(*, stability: bool = True, locally: bool = False) -> MagicMock:
+    """Sources for a scan with two direct dependencies, one of them off GitHub, and one transitive."""
+    sources = MagicMock()
+    sources.allow_prerelease = False
+    sources.allow_prerelease_packages = ()
+    sources.settings.stability = stability
+    sources.settings.measures_locally.return_value = locally
+    sources.settings.responsiveness_enabled.return_value = True
+    sources.settings.changelogiq_api_url = "http://changelogiq.test"
+    sources.settings.http_pool_size = 16
+    sources.packages_registry.packages_info_batch.return_value = {
+        "foo": _make_package("foo", "https://github.com/org/foo"),
+        "gl": _make_package("gl", "https://gitlab.com/org/gl"),
+        "bar": _make_package("bar", "https://github.com/org/bar"),
+    }
+    sources.packages_registry.package_versions.return_value = []
+    sources.cve_database.get_cves_batch.return_value = SourceFetch({})
+    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
+    return sources
+
+
+API_MODE_DEPS = [_make_dep("foo", None), _make_dep("gl", None), _make_dep("bar", ["foo"])]
+
+
+def prefetch_with_local_fetches_patched(sources: MagicMock, progress: ScanProgress | None = None):
+    with (
+        patch("ossiq.service.project.scan.prefetch_source_code_repositories_info", return_value=SourceFetch({})),
+        patch("ossiq.service.project.scan.prefetch_repository_commits", return_value=SourceFetch({})) as commits,
+        patch("ossiq.service.project.scan.prefetch_repository_readmes", return_value=SourceFetch({})) as readmes,
+        patch("ossiq.service.project.scan.prefetch_repository_activity", return_value=SourceFetch({})) as activity,
+        patch("ossiq.service.project.scan.prefetch_remote_maintenance") as remote,
+    ):
+        remote.return_value = SourceFetch({"foo": "verdict"}, DataSourceStatus.PARTIAL)
+        result = prefetch_scan_data(
+            sources, API_MODE_DEPS, datetime(2025, 1, 11, tzinfo=UTC), progress or ScanProgress()
+        )
+    return result, commits, readmes, activity, remote
+
+
+def test_prefetch_scan_data_asks_changelogiq_for_github_direct_deps_and_skips_the_local_signals():
+    on_start, on_done = MagicMock(), MagicMock()
+    progress = ScanProgress(on_step_start=on_start, on_step_done=on_done)
+
+    result, commits, readmes, activity, remote = prefetch_with_local_fetches_patched(api_mode_sources(), progress)
+
+    remote.assert_called_once_with("npm", ["foo"], "http://changelogiq.test", 16)
+    commits.assert_not_called()
+    readmes.assert_not_called()
+    activity.assert_not_called()
+    assert result.remote_maintenance == {"foo": "verdict"}
+    assert result.data_completeness.status_for(ScanStep.MAINTENANCE) == DataSourceStatus.PARTIAL
+    assert call(ScanStep.MAINTENANCE) in on_start.call_args_list
+    assert on_done.call_args_list[1].args[:2] == (ScanStep.MAINTENANCE, DataSourceStatus.PARTIAL)
+
+
+def test_prefetch_scan_data_budget_forecast_leaves_out_the_signals_changelogiq_serves():
+    sources = api_mode_sources()
+
+    with patch("ossiq.service.project.scan.forecast_github_budget", return_value=()) as forecast:
+        prefetch_with_local_fetches_patched(sources)
+
+    assert forecast.call_args.kwargs["stability"] is False
+
+
+@pytest.mark.parametrize(
+    ("stability", "locally"),
+    [(True, True), (False, False)],
+    ids=["--disable-ossiq-api or --cutoff-date", "--no-stability"],
+)
+def test_prefetch_scan_data_does_not_ask_changelogiq_unless_it_serves_the_signals(stability, locally):
+    result, _, _, _, remote = prefetch_with_local_fetches_patched(
+        api_mode_sources(stability=stability, locally=locally)
+    )
+
+    remote.assert_not_called()
+    assert result.remote_maintenance is None
+    assert ScanStep.MAINTENANCE not in result.data_completeness.by_step
+
+
+def test_prefetch_scan_data_measures_locally_when_told_to():
+    result, commits, readmes, activity, _ = prefetch_with_local_fetches_patched(api_mode_sources(locally=True))
+
+    assert commits.call_args.args[2] == {"https://github.com/org/foo", "https://gitlab.com/org/gl"}
+    readmes.assert_called_once()
+    activity.assert_called_once()
+
+
+class TestPrefetchRemoteMaintenance:
+    def answer(self, name: str, **changes) -> dict:
+        return {
+            "package": name,
+            "maintenance": None,
+            "stability": None,
+            "deprecation": {"signals": [], "successor": None},
+            **changes,
+        }
+
+    def test_every_readable_answer_is_a_verdict(self, httpserver: HTTPServer) -> None:
+        httpserver.expect_request("/v1/pypi/packages/foo/maintenance").respond_with_json(self.answer("foo"))
+
+        fetch = prefetch_remote_maintenance("pypi", ["foo"], httpserver.url_for("").rstrip("/"), 16)
+
+        assert fetch.status is DataSourceStatus.OK
+        assert list(fetch.data) == ["foo"]
+
+    def test_an_answer_that_fails_validation_is_a_failed_fetch(self, httpserver: HTTPServer) -> None:
+        httpserver.expect_request("/v1/pypi/packages/foo/maintenance").respond_with_json(self.answer("foo"))
+        httpserver.expect_request("/v1/pypi/packages/bar/maintenance").respond_with_json(
+            self.answer("bar", deprecation={"signals": ["haunted"], "successor": None})
+        )
+
+        fetch = prefetch_remote_maintenance("pypi", ["foo", "bar"], httpserver.url_for("").rstrip("/"), 16)
+
+        assert fetch.status is DataSourceStatus.PARTIAL
+        assert list(fetch.data) == ["foo"]
+        assert fetch.diagnostics.failures == ((DegradeReason.UNKNOWN, 1),)
+
+    def test_when_nothing_is_readable_the_source_is_unreachable(self) -> None:
+        fetch = prefetch_remote_maintenance("pypi", ["foo"], "http://127.0.0.1:1", 16)
+
+        assert fetch.status is DataSourceStatus.UNREACHABLE
+        assert fetch.data == {}
+
+    def test_nothing_to_ask_is_not_a_failure(self) -> None:
+        fetch = prefetch_remote_maintenance("npm", [], "http://127.0.0.1:1", 16)
+
+        assert fetch.status is DataSourceStatus.OK
 
 
 class TestForecastGithubBudget:

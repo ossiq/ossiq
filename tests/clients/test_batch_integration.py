@@ -34,7 +34,14 @@ class RealHTTPBatchStrategy(BatchStrategy):
     No mocking — requests.Session makes genuine TCP connections to the test server.
     """
 
-    def __init__(self, url: str, timeout: float = 10.0, max_retries: int = 3, chunk_size: int = 5):
+    def __init__(
+        self,
+        url: str,
+        timeout: float = 10.0,
+        max_retries: int = 3,
+        chunk_size: int = 5,
+        decoded_statuses: tuple[int, ...] = (),
+    ):
         self._session = requests.Session()
         self._url = url
         self._timeout = timeout
@@ -44,6 +51,7 @@ class RealHTTPBatchStrategy(BatchStrategy):
             max_retries=max_retries,
             max_workers=3,
             request_timeout=timeout,
+            decoded_statuses=decoded_statuses,
         )
 
     @property
@@ -92,6 +100,18 @@ class TestBatch5xxRetry:
             results = run(httpserver.url_for("/test"))
         assert len(results) == 1
         assert results[0] == {"items": []}
+
+
+class TestBatchDecodedStatuses:
+    def test_a_decoded_status_is_an_answer_not_a_rejection(self, httpserver):
+        """A 4xx the strategy decodes reaches process_response instead of being dropped as rejected."""
+        httpserver.expect_request("/test").respond_with_json({"detail": "range too wide"}, status=422)
+        strategy = RealHTTPBatchStrategy(httpserver.url_for("/test"), chunk_size=5, decoded_statuses=(422,))
+
+        results = list(BatchClient(strategy).run_batch(list(range(5))))
+
+        assert results == [{"detail": "range too wide"}]
+        assert len(httpserver.log) == 1
 
 
 # ---------------------------------------------------------------------------

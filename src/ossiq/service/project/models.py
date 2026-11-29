@@ -28,7 +28,7 @@ from ossiq.risk.maintenance import DeprecationEvidence, MaintenanceAssessment
 from ossiq.service.common import package_versions
 from ossiq.service.library_scan import UpgradePath
 from ossiq.service.project.epss import ProjectEpss
-from ossiq.service.project.stability import ProjectStability, RepositoryStability, TriageResult
+from ossiq.service.project.stability import ProjectStability, RemoteMaintenance, RepositoryStability, TriageResult
 from ossiq.strategy.targeting import StrategySelection
 
 
@@ -298,6 +298,9 @@ class PrefetchedData:
     source_levels: dict[str, SourceLevel] = field(default_factory=dict)
     """Repo URL -> how well the default branch protects its history. Absent keys are unmeasured (a
     transitive's repo, a non-GitHub host, a failed lookup, or neither --stability nor a source policy)."""
+    remote_maintenance: dict[str, RemoteMaintenance] | None = None
+    """Canonical package name -> the verdict changelog IQ measured. None when the API was not asked
+    (--disable-ossiq-api, --cutoff-date, --no-stability); {} when it was asked and nothing came back."""
     data_completeness: DataCompleteness = field(default_factory=DataCompleteness)
     """B4: per-step status (ok/partial/unreachable/rate_limited) for the data sources fetched
     above - see prefetch_scan_data. Carried onto ScanResult so the CLI, export, and exit-code

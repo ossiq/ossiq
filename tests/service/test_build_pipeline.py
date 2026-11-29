@@ -16,6 +16,7 @@ from ossiq.domain.package import Package
 from ossiq.domain.project import ConstraintSource, IncomingEdge, InstalledCopy
 from ossiq.domain.repository import Repository
 from ossiq.domain.version import PackageVersion, VersionsDifference
+from ossiq.risk.maintenance import NO_DEPRECATION, DeprecationEvidence, DeprecationSignal
 from ossiq.service.common.package_versions import filter_versions_between
 from ossiq.service.project.models import DependencyDescriptor, PrefetchedData, ScanRecord
 from ossiq.service.project.recommendations import (
@@ -25,6 +26,7 @@ from ossiq.service.project.recommendations import (
     settle_transitive_picks,
 )
 from ossiq.service.project.records import build_records
+from ossiq.service.project.stability import RemoteMaintenance, RepositoryStability
 from ossiq.solver.dependencies_solver import (
     EMPTY_OUTPUT,
     ConstraintConflict,
@@ -198,6 +200,58 @@ class TestBuildRecords:
             SignalCoverage.ACTIVITY_UNAVAILABLE,
             SignalCoverage.FULL,
         ]
+
+    def test_a_remote_verdict_counts_as_measured_and_its_deprecation_replaces_the_local_one(self):
+        # Under changelog IQ no commits are fetched here: the verdict is the signal, and it already
+        # holds the README and pinned-issue evidence this machine never read.
+        measured = make_package("measured-pkg")
+        measured.repo_url = "https://github.com/owner/measured"
+        unanswered = make_package("unanswered-pkg")
+        unanswered.repo_url = "https://github.com/owner/unanswered"
+        prefetched = make_prefetched(
+            {"measured-pkg": measured, "unanswered-pkg": unanswered},
+            [("measured-pkg", "1.0.0"), ("unanswered-pkg", "1.0.0")],
+        )
+        prefetched.repositories_info = {
+            "https://github.com/owner/measured": make_repository(),
+            "https://github.com/owner/unanswered": make_repository(),
+        }
+        evidence = DeprecationEvidence(frozenset({DeprecationSignal.README_MARKED}), "successor-pkg")
+        prefetched.remote_maintenance = {
+            "measured-pkg": RemoteMaintenance(RepositoryStability(commits_sampled=9), evidence, None)
+        }
+
+        records = build_records(
+            [make_dep("measured-pkg"), make_dep("unanswered-pkg")], make_version_rules(), prefetched
+        )
+
+        assert [r.signal_coverage for r in records] == [SignalCoverage.FULL, SignalCoverage.ACTIVITY_UNAVAILABLE]
+        assert records[0].deprecation is evidence
+        assert records[1].deprecation is not None and not records[1].deprecation.signals
+
+    def test_a_verdict_the_server_could_not_measure_is_a_gap_not_a_clean_bill(self):
+        package = make_package("quiet-pkg")
+        package.repo_url = "https://github.com/owner/quiet"
+        prefetched = make_prefetched({"quiet-pkg": package}, [("quiet-pkg", "1.0.0")])
+        prefetched.repositories_info = {"https://github.com/owner/quiet": make_repository()}
+        prefetched.remote_maintenance = {"quiet-pkg": RemoteMaintenance(None, NO_DEPRECATION, None)}
+
+        (record,) = build_records([make_dep("quiet-pkg")], make_version_rules(), prefetched)
+
+        assert record.signal_coverage is SignalCoverage.ACTIVITY_UNAVAILABLE
+
+    def test_a_package_changelogiq_gave_no_answer_for_is_a_gap(self):
+        # The channel ran (an empty dict, not None), so a direct dependency missing from it is degraded;
+        # only a channel that never ran, as under --disable-ossiq-api or --no-stability, is not.
+        package = make_package("direct-pkg")
+        package.repo_url = "https://github.com/owner/direct"
+        prefetched = make_prefetched({"direct-pkg": package}, [("direct-pkg", "1.0.0")])
+        prefetched.repositories_info = {"https://github.com/owner/direct": make_repository()}
+        prefetched.remote_maintenance = {}
+
+        (record,) = build_records([make_dep("direct-pkg")], make_version_rules(), prefetched)
+
+        assert record.signal_coverage is SignalCoverage.ACTIVITY_UNAVAILABLE
 
     def test_installed_version_matches_descriptor(self):
         pkg = make_package("django")

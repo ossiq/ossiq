@@ -8,24 +8,25 @@ from __future__ import annotations
 
 import json
 import re
-import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from urllib.parse import quote, urlencode
 
 import requests
 
+from ossiq.clients.batch import BatchClient, BatchStrategy, BatchStrategySettings, ChunkResult, retry_delay
 from ossiq.clients.common import get_user_agent
 from ossiq.domain.changelog import ChangelogItem, ChangelogStatus, MigrationGuide, RangeChangelog
+from ossiq.domain.common import DegradeReason, SourceFetch
 
 API_URL = "https://api.changelogiq.dev"
 WEB_URL = "https://changelogiq.dev"
 REQUEST_TIMEOUT = 30.0
-DEFAULT_RETRY_SECONDS = 10.0
-MAX_RETRY_SECONDS = 60.0
 # Generating a long range takes a while the first time. shortcut: a fixed 15-minute budget, no setting;
 # add one if anyone's range genuinely takes longer.
 WAIT_BUDGET_SECONDS = 900.0
-RETRY_STATUSES = (202, 429, 503)
+# A maintenance verdict is measured on first ask too, but a scan waits for dozens at once, so the budget is
+# shared across them. shortcut: fixed 3 minutes, no setting; add one if cold scans of big projects run out.
+MAINTENANCE_WAIT_BUDGET_SECONDS = 180.0
 
 BREAKING_PREFIX = "**Breaking:** "
 FRONT_MATTER_KEY = re.compile(r"^(\w+): (.*)$")
@@ -131,12 +132,56 @@ def parse_ucs(text: str, source_url: str, page_url: str) -> RangeChangelog:
     )
 
 
-def retry_delay(response: requests.Response) -> float:
-    try:
-        seconds = float(response.headers.get("Retry-After", DEFAULT_RETRY_SECONDS))
-    except ValueError:
-        seconds = DEFAULT_RETRY_SECONDS
-    return min(max(seconds, 1.0), MAX_RETRY_SECONDS)
+class RangeChangelogBatchStrategy(BatchStrategy):
+    """GET one range changelog as UCS markdown.
+
+    The answer is the response itself: whether it is the changelog, still generating or too wide a
+    range is in its status code, which `fetch_range_changelog` reads.
+    """
+
+    def __init__(
+        self,
+        session: requests.Session,
+        on_wait: Callable[[str], None] | None = None,
+        budget: float = WAIT_BUDGET_SECONDS,
+    ):
+        self.session = session
+        self.on_wait = on_wait
+        self.budget = budget
+
+    @property
+    def config(self) -> BatchStrategySettings:
+        return BatchStrategySettings(
+            chunk_size=1,
+            max_retries=3,
+            max_workers=1,
+            request_timeout=REQUEST_TIMEOUT,
+            decoded_statuses=(422,),
+            wait_budget=self.budget,
+        )
+
+    def retry_after(self, resp: requests.Response) -> float | None:
+        if resp.status_code != 202:
+            return None
+        if self.on_wait is not None and (text := resp.text.strip()):
+            self.on_wait(text)  # one worker only, so the progress text is never interleaved
+        return retry_delay(resp)
+
+    def prepare_item(self, item: str) -> str:
+        return item
+
+    def perform_request(self, chunk: list[str]) -> requests.Response:
+        return self.session.get(
+            chunk[0],
+            headers={"Accept": "text/markdown", "User-Agent": get_user_agent()},
+            timeout=self.config.request_timeout,
+        )
+
+    def decode_response(self, resp: requests.Response) -> requests.Response:
+        return resp
+
+    def process_response(self, source_items: list[str], response: ChunkResult) -> requests.Response:  # noqa: ARG002
+        return response.data[0]
 
 
 def fetch_range_changelog(
@@ -148,8 +193,6 @@ def fetch_range_changelog(
     *,
     base_url: str = API_URL,
     on_wait: Callable[[str], None] | None = None,
-    sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
     budget: float = WAIT_BUDGET_SECONDS,
 ) -> RangeChangelog:
     """Fetch the changelog of the versions after *from_version* up to *to_version*.
@@ -165,8 +208,6 @@ def fetch_range_changelog(
         to_version: The target version.
         base_url: The API root; replaced in tests.
         on_wait: Receives the API's progress text each time it asks for a retry.
-        sleep: How to wait; replaced in tests.
-        clock: A monotonic clock; replaced in tests.
         budget: Seconds to wait for generation before giving up as PENDING.
 
     Returns:
@@ -178,29 +219,109 @@ def fetch_range_changelog(
     def missing(status: ChangelogStatus, detail: str) -> RangeChangelog:
         return RangeChangelog(status=status, source_url=source_url, web_url=page_url, detail=detail)
 
-    deadline = clock() + budget
-    while True:
-        try:
-            response = session.get(
-                source_url,
-                headers={"Accept": "text/markdown", "User-Agent": get_user_agent()},
-                timeout=REQUEST_TIMEOUT,
-            )
-        except requests.RequestException as exc:
-            return missing(ChangelogStatus.UNAVAILABLE, f"{type(exc).__name__}: {exc}")
-        if response.status_code == 200:
-            return parse_ucs(response.text, source_url, page_url)
-        text = response.text.strip()
-        if response.status_code in RETRY_STATUSES:
-            delay = retry_delay(response)
-            if clock() + delay > deadline:
-                return missing(ChangelogStatus.PENDING, text or "still generating")
-            if on_wait is not None and text:
-                on_wait(text)
-            sleep(delay)
-            continue
-        if response.status_code == 404:
+    client = BatchClient(RangeChangelogBatchStrategy(session, on_wait, budget))
+    answers = list(client.run_batch([source_url]))
+    if not answers:
+        failures = client.last_summary.failures
+        reason = failures[0][0] if failures else DegradeReason.UNKNOWN
+        if reason is DegradeReason.NOT_FOUND:
             return missing(ChangelogStatus.NOT_FOUND, "changelog IQ does not know this package or version")
-        if response.status_code == 422:
-            return missing(ChangelogStatus.RANGE_TOO_WIDE, text or "range not accepted")
-        return missing(ChangelogStatus.UNAVAILABLE, f"changelog IQ answered {response.status_code}")
+        return missing(ChangelogStatus.UNAVAILABLE, f"changelog IQ could not answer: {reason}")
+    response = answers[0]
+    if response.status_code == 200:
+        return parse_ucs(response.text, source_url, page_url)
+    text = response.text.strip()
+    if response.status_code == 202:  # still generating when the budget ended
+        return missing(ChangelogStatus.PENDING, text or "still generating")
+    if response.status_code == 422:
+        return missing(ChangelogStatus.RANGE_TOO_WIDE, text or "range not accepted")
+    return missing(ChangelogStatus.UNAVAILABLE, f"changelog IQ answered {response.status_code}")
+
+
+def maintenance_url(ecosystem: str, package: str, base_url: str = API_URL) -> str:
+    return f"{base_url}/v1/{ecosystem}/packages/{quote(package, safe='')}/maintenance"
+
+
+class MaintenanceBatchStrategy(BatchStrategy):
+    """GET each package's weekly maintenance verdict, one package per request.
+
+    A measured package answers with its JSON object; one still being measured answers `202` and is
+    set aside until its `Retry-After` is due, so the others are not held up.
+    """
+
+    def __init__(
+        self,
+        session: requests.Session,
+        ecosystem: str,
+        base_url: str = API_URL,
+        budget: float = MAINTENANCE_WAIT_BUDGET_SECONDS,
+    ):
+        self.session = session
+        self.ecosystem = ecosystem
+        self.base_url = base_url
+        self.budget = budget
+
+    @property
+    def config(self) -> BatchStrategySettings:
+        return BatchStrategySettings(
+            chunk_size=1,
+            max_retries=3,
+            max_workers=8,
+            request_timeout=REQUEST_TIMEOUT,
+            wait_budget=self.budget,
+        )
+
+    def retry_after(self, resp: requests.Response) -> float | None:
+        return retry_delay(resp) if resp.status_code == 202 else None
+
+    def prepare_item(self, item: str) -> str:
+        return item
+
+    def perform_request(self, chunk: list[str]) -> requests.Response:
+        return self.session.get(
+            maintenance_url(self.ecosystem, chunk[0], self.base_url),
+            headers={"Accept": "application/json", "User-Agent": get_user_agent()},
+            timeout=self.config.request_timeout,
+        )
+
+    def decode_response(self, resp: requests.Response) -> dict:
+        if resp.status_code == 202:  # still being measured when the budget ended
+            raise ValueError("maintenance verdict is still being measured")
+        payload = resp.json()
+        if not isinstance(payload, dict):
+            raise ValueError("maintenance verdict is not a JSON object")
+        return payload
+
+    def process_response(self, source_items: list[str], response: ChunkResult) -> dict[str, dict]:
+        return {source_items[0]: response.data[0]}
+
+
+def fetch_maintenance_batch(
+    session: requests.Session,
+    ecosystem: str,
+    names: Iterable[str],
+    *,
+    base_url: str = API_URL,
+    budget: float = MAINTENANCE_WAIT_BUDGET_SECONDS,
+) -> SourceFetch[dict[str, dict]]:
+    """Fetch the weekly maintenance verdict of each package from changelog IQ.
+
+    A package still being measured is asked again when its `Retry-After` is due, until the shared budget
+    runs out; one whose estimate ends past the budget is given up on at once.
+
+    Args:
+        session: The HTTP session to use.
+        ecosystem: "npm" or "pypi".
+        names: Registry names; repeats are asked once.
+        base_url: The API root; replaced in tests.
+        budget: Seconds to wait, shared by all names, before the ones still pending are given up on.
+
+    Returns:
+        The raw JSON of each name that was measured, keyed by name. The status is OK when every name
+        was, PARTIAL when some were, UNREACHABLE when none were; the diagnostics count why the rest were not.
+    """
+    client = BatchClient(MaintenanceBatchStrategy(session, ecosystem, base_url, budget))
+    found: dict[str, dict] = {}
+    for answers in client.run_batch(dict.fromkeys(names)):
+        found.update(answers)
+    return SourceFetch(found, client.last_summary.status, client.last_summary.diagnostics)

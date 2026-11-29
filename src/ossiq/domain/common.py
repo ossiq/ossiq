@@ -501,7 +501,8 @@ class ScanStep(StrEnum):
     stepper that draws them (`ui.system.SCAN_STEPS` supplies only the labels), and
     `DataCompleteness.by_step`. They used to be magic strings duplicated across all three.
 
-    Only REPOSITORIES, VULNERABILITIES and EPSS report a DataSourceStatus:
+    Only REPOSITORIES, MAINTENANCE, VULNERABILITIES and EPSS report a DataSourceStatus. MAINTENANCE is
+    changelog IQ's verdicts and exists only in a scan that asks for them (not --disable-ossiq-api):
 
     - PACKAGES / VERSIONS read the registry port the solver also depends on
       (`packages_info_batch`, `package_versions`). That is a per-package cached read, not one
@@ -514,6 +515,7 @@ class ScanStep(StrEnum):
     PROJECT = "project"
     PACKAGES = "packages"
     REPOSITORIES = "repositories"
+    MAINTENANCE = "maintenance"
     VULNERABILITIES = "vulnerabilities"
     EPSS = "epss"
     VERSIONS = "versions"

@@ -8,8 +8,18 @@ import pytest
 import requests
 from pytest_httpserver import HTTPServer
 
-from ossiq.clients.client_changelogiq import api_url, fetch_range_changelog, parse_ucs, plain_text, web_url
+from ossiq.clients.client_changelogiq import (
+    API_URL,
+    api_url,
+    fetch_maintenance_batch,
+    fetch_range_changelog,
+    maintenance_url,
+    parse_ucs,
+    plain_text,
+    web_url,
+)
 from ossiq.domain.changelog import ChangelogStatus
+from ossiq.domain.common import DataSourceStatus, DegradeReason
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PATH = "/v1/npm/packages/zod/changelog"
@@ -64,19 +74,24 @@ _Deprecates the legacy loader._
 """
 
 
+@pytest.fixture(autouse=True)
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Every sleep BatchClient would do, recorded: backoff after a 5xx or a refused connection, and 202 waits."""
+    slept: list[float] = []
+    monkeypatch.setattr("ossiq.clients.batch.time.sleep", slept.append)
+    return slept
+
+
 def fetch(httpserver: HTTPServer, **kwargs):
-    waits: list[float] = []
-    result = fetch_range_changelog(
+    return fetch_range_changelog(
         requests.Session(),
         "npm",
         "zod",
         "3.21.0",
         "3.23.8",
         base_url=httpserver.url_for("").rstrip("/"),
-        sleep=waits.append,
         **kwargs,
     )
-    return result, waits
 
 
 def test_the_front_matter_becomes_the_summary_and_unknown_keys_are_ignored() -> None:
@@ -139,34 +154,34 @@ def test_the_urls_name_the_range_and_encode_a_scoped_package() -> None:
     assert web == "https://changelogiq.dev/?ecosystem=npm&package=%40types%2Fnode&from=20.0.0&to=22.1.0"
 
 
-def test_a_ready_changelog_is_fetched_with_the_range(httpserver: HTTPServer) -> None:
+def test_a_ready_changelog_is_fetched_with_the_range(httpserver: HTTPServer, waits: list[float]) -> None:
     httpserver.expect_request(PATH, query_string={"from": "3.21.0", "to": "3.23.8"}).respond_with_data(
         UCS_EXAMPLE, content_type="text/markdown"
     )
 
-    result, waits = fetch(httpserver)
+    result = fetch(httpserver)
 
     assert result.status is ChangelogStatus.OK and waits == []
 
 
-def test_a_202_is_waited_out_and_its_progress_text_reported(httpserver: HTTPServer) -> None:
+def test_a_202_is_waited_out_and_its_progress_text_reported(httpserver: HTTPServer, waits: list[float]) -> None:
     httpserver.expect_ordered_request(PATH).respond_with_data(
         "Generating 3 of 8 versions of zod. Retry in 2 s.", status=202, headers={"Retry-After": "2"}
     )
     httpserver.expect_ordered_request(PATH).respond_with_data(UCS_EXAMPLE, content_type="text/markdown")
     seen: list[str] = []
 
-    result, waits = fetch(httpserver, on_wait=seen.append)
+    result = fetch(httpserver, on_wait=seen.append)
 
     assert result.status is ChangelogStatus.OK
-    assert waits == [2.0]
+    assert waits == pytest.approx([2.0], abs=0.5)
     assert seen == ["Generating 3 of 8 versions of zod. Retry in 2 s."]
 
 
 def test_a_changelog_still_generating_when_the_budget_ends_is_pending(httpserver: HTTPServer) -> None:
     httpserver.expect_request(PATH).respond_with_data("Generating.", status=202, headers={"Retry-After": "30"})
 
-    result, _ = fetch(httpserver, budget=10.0)
+    result = fetch(httpserver, budget=10.0)
 
     assert result.status is ChangelogStatus.PENDING
 
@@ -178,7 +193,7 @@ def test_a_changelog_still_generating_when_the_budget_ends_is_pending(httpserver
 def test_an_error_is_a_status_not_an_exception(httpserver: HTTPServer, code: int, status: ChangelogStatus) -> None:
     httpserver.expect_request(PATH).respond_with_data("nope", status=code)
 
-    result, _ = fetch(httpserver)
+    result = fetch(httpserver)
 
     assert result.status is status
     assert result.web_url.startswith("https://changelogiq.dev/")
@@ -188,3 +203,103 @@ def test_an_unreachable_host_is_unavailable() -> None:
     result = fetch_range_changelog(requests.Session(), "npm", "zod", "1.0.0", "2.0.0", base_url="http://127.0.0.1:1")
 
     assert result.status is ChangelogStatus.UNAVAILABLE
+
+
+def maintenance_path(name: str) -> str:
+    return f"/v1/npm/packages/{name}/maintenance"
+
+
+def fetch_maintenance(httpserver: HTTPServer, names: list[str], **kwargs):
+    return fetch_maintenance_batch(
+        requests.Session(), "npm", names, base_url=httpserver.url_for("").rstrip("/"), **kwargs
+    )
+
+
+def test_a_scoped_name_is_percent_encoded_in_the_maintenance_url() -> None:
+    assert maintenance_url("npm", "@types/node") == f"{API_URL}/v1/npm/packages/%40types%2Fnode/maintenance"
+
+
+def test_a_measured_package_comes_back_as_its_raw_json(httpserver: HTTPServer, waits: list[float]) -> None:
+    httpserver.expect_request(maintenance_path("zod")).respond_with_json({"package": "zod", "maintenance": None})
+
+    result = fetch_maintenance(httpserver, ["zod", "zod"])
+
+    assert result.status is DataSourceStatus.OK
+    assert result.data == {"zod": {"package": "zod", "maintenance": None}}
+    assert waits == []
+    assert len(httpserver.log) == 1  # a repeated name is asked once
+
+
+def test_a_package_still_being_measured_is_asked_again_after_its_retry_after(
+    httpserver: HTTPServer, waits: list[float]
+) -> None:
+    httpserver.expect_ordered_request(maintenance_path("zod")).respond_with_data(
+        "Measuring zod. Retry in 2 s.", status=202, headers={"Retry-After": "2"}
+    )
+    httpserver.expect_ordered_request(maintenance_path("zod")).respond_with_json({"package": "zod"})
+
+    result = fetch_maintenance(httpserver, ["zod"])
+
+    assert result.status is DataSourceStatus.OK
+    assert result.data == {"zod": {"package": "zod"}}
+    assert waits == pytest.approx([2.0], abs=0.5)
+
+
+def test_the_budget_ends_the_wait_and_the_pending_name_is_left_out(httpserver: HTTPServer, waits: list[float]) -> None:
+    httpserver.expect_request(maintenance_path("zod")).respond_with_json({"package": "zod"})
+    httpserver.expect_request(maintenance_path("slow")).respond_with_data(
+        "Measuring.", status=202, headers={"Retry-After": "30"}
+    )
+
+    result = fetch_maintenance(httpserver, ["zod", "slow"], budget=10.0)
+
+    assert result.status is DataSourceStatus.PARTIAL
+    assert list(result.data) == ["zod"]
+    assert result.diagnostics.failures == ((DegradeReason.EMPTY_RESPONSE, 1),)
+    assert waits == []
+
+
+def test_an_unknown_package_is_dropped_and_counted(httpserver: HTTPServer) -> None:
+    httpserver.expect_request(maintenance_path("zod")).respond_with_json({"package": "zod"})
+    httpserver.expect_request(maintenance_path("ghost")).respond_with_json({"detail": "package not found"}, status=404)
+
+    result = fetch_maintenance(httpserver, ["zod", "ghost"])
+
+    assert result.status is DataSourceStatus.PARTIAL
+    assert list(result.data) == ["zod"]
+    assert result.diagnostics.failures == ((DegradeReason.NOT_FOUND, 1),)
+
+
+def test_a_rejected_name_and_a_server_error_are_told_apart(httpserver: HTTPServer) -> None:
+    httpserver.expect_request(maintenance_path("bad")).respond_with_data("invalid", status=422)
+    httpserver.expect_request(maintenance_path("down")).respond_with_data("boom", status=500)
+
+    result = fetch_maintenance(httpserver, ["bad", "down"])
+
+    assert result.status is DataSourceStatus.UNREACHABLE
+    assert dict(result.diagnostics.failures) == {DegradeReason.REJECTED: 1, DegradeReason.UNAVAILABLE: 1}
+
+
+def test_a_200_that_is_not_a_json_object_is_an_empty_response(httpserver: HTTPServer) -> None:
+    httpserver.expect_request(maintenance_path("zod")).respond_with_data("<html>", content_type="text/html")
+
+    result = fetch_maintenance(httpserver, ["zod"])
+
+    assert result.data == {}
+    assert result.diagnostics.failures == ((DegradeReason.EMPTY_RESPONSE, 1),)
+
+
+def test_an_unreachable_host_gives_nothing_and_says_unreachable() -> None:
+    result = fetch_maintenance_batch(requests.Session(), "npm", ["zod", "ky"], base_url="http://127.0.0.1:1")
+
+    assert result.status is DataSourceStatus.UNREACHABLE
+    assert result.data == {}
+    assert result.diagnostics.failures == ((DegradeReason.UNAVAILABLE, 2),)
+
+
+def test_no_names_make_no_request(httpserver: HTTPServer) -> None:
+    result = fetch_maintenance(httpserver, [])
+
+    assert result.status is DataSourceStatus.OK
+    assert result.data == {}
+    assert httpserver.log == []

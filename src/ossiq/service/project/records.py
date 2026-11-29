@@ -2,7 +2,7 @@
 Building and sorting ScanRecord instances from dependency descriptors and pre-fetched data.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 from ossiq.domain.common import EngineContext, build_purl, parse_spdx_expression
@@ -21,6 +21,7 @@ from ossiq.service.project.breaking_changes import (
 from ossiq.service.project.coverage import classify_signal_coverage
 from ossiq.service.project.ladder import compute_version_ladder
 from ossiq.service.project.models import DependencyDescriptor, PrefetchedData, ScanRecord
+from ossiq.service.project.stability import RemoteMaintenance
 from ossiq.solver.ports import VersionRules
 from ossiq.solver.version_matchers import version_satisfies_constraint
 
@@ -144,9 +145,13 @@ def scan_record(
     project_declares_esm: bool = False,
     installed_copies: list[InstalledCopy] | None = None,
     unresolved_peers: list[UnresolvedPeer] | None = None,
+    remote_deprecation: DeprecationEvidence | None = None,
 ) -> ScanRecord:
     """
     Factory to generate ScanRecord instances
+
+    `remote_deprecation` is changelog IQ's evidence for this package; it replaces the local collection,
+    which cannot see the README or pinned issues in a scan that never fetched them.
     """
     releases_since_installed = prefetched_versions_since
 
@@ -216,7 +221,9 @@ def scan_record(
         node_version=node_version,
     )
 
-    deprecation = package_deprecation(package_info, prefetched_repository, readme_head, pinned_titles)
+    deprecation = remote_deprecation or package_deprecation(
+        package_info, prefetched_repository, readme_head, pinned_titles
+    )
 
     return ScanRecord(
         package_name=canonical_name,
@@ -286,6 +293,14 @@ def scan_record(
     )
 
 
+def verdict_deprecation(
+    remote: Mapping[str, RemoteMaintenance] | None, canonical_name: str
+) -> DeprecationEvidence | None:
+    """The deprecation evidence changelog IQ measured for a package, None when it gave none."""
+    verdict = (remote or {}).get(canonical_name)
+    return verdict.deprecation if verdict is not None else None
+
+
 def build_records(
     descriptors: list[DependencyDescriptor],
     version_rules: VersionRules,
@@ -302,8 +317,14 @@ def build_records(
 
     # Whether the commit channel ran at all this scan, rather than whether it ran for any one
     # package: under --no-stability it is switched off for everyone, and a channel the user
-    # turned off is not missing data. Direct dependencies are the only ones it covers.
-    commits_ran = bool(prefetched.commits)
+    # turned off is not missing data. Direct dependencies are the only ones it covers. Asking
+    # changelog IQ for the verdict is that channel too, even when every answer failed.
+    remote = prefetched.remote_maintenance
+    commits_ran = bool(prefetched.commits) or remote is not None
+
+    def has_commits_for(dep: DependencyDescriptor) -> bool:
+        verdict = (remote or {}).get(dep.canonical_name)
+        return bool(prefetched.commits.get(repo_url_of(dep))) or (verdict is not None and verdict.stability is not None)
 
     return [
         scan_record(
@@ -326,12 +347,13 @@ def build_records(
             prefetched.readmes.get(repo_url_of(dep)),
             (prefetched.activity.get(repo_url_of(dep)) or {}).get("pinned_titles"),
             commits_expected=commits_ran and dep.dependency_path is None,
-            has_commits=bool(prefetched.commits.get(repo_url_of(dep))),
+            has_commits=has_commits_for(dep),
             now=now,
             engine_context=engine_context,
             project_declares_esm=project_declares_esm,
             installed_copies=dep.installed_copies,
             unresolved_peers=dep.unresolved_peers,
+            remote_deprecation=verdict_deprecation(remote, dep.canonical_name),
         )
         for dep in descriptors
     ]

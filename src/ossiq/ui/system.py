@@ -16,7 +16,11 @@ from ossiq.domain.common import (
     ScanStep,
 )
 from ossiq.domain.github_auth import RAISE_LIMIT_ADVICE, TokenSource
-from ossiq.messages import HELP_WARNING_COUNTS_ARE_REQUESTS
+from ossiq.messages import (
+    HELP_WARNING_COUNTS_ARE_REQUESTS,
+    HELP_WARNING_MAINTENANCE_API,
+    HELP_WARNING_PARTIAL_DATA_BRIEF,
+)
 from ossiq.service.project.scan import ScanProgress
 from ossiq.settings import Settings
 
@@ -41,6 +45,7 @@ SCAN_STEPS: list[tuple[ScanStep, str]] = [
     (ScanStep.PROJECT, "Reading project dependencies"),
     (ScanStep.PACKAGES, "Fetching package metadata"),
     (ScanStep.REPOSITORIES, "Fetching repository info and activity from GitHub"),
+    (ScanStep.MAINTENANCE, "Fetching maintenance verdicts from changelog IQ"),
     (ScanStep.VULNERABILITIES, "Checking for vulnerabilities via OSV.dev"),
     (ScanStep.EPSS, "Fetching EPSS scores via api.first.org"),
     (ScanStep.VERSIONS, "Analyzing version history"),
@@ -60,9 +65,12 @@ STEP_STATUS_ICON: dict[DataSourceStatus, tuple[str, str, str]] = {
 }
 
 
-def render_scan_steps(idx: int, step_status: dict[ScanStep, DataSourceStatus]) -> "Group":
+def render_scan_steps(
+    idx: int, step_status: dict[ScanStep, DataSourceStatus], steps: list[tuple[ScanStep, str]] | None = None
+) -> "Group":
     """Build the vertical stepper display for scan step `idx` (in progress), with earlier steps
-    rendered per their recorded outcome in `step_status` (ok if never reported).
+    rendered per their recorded outcome in `step_status` (ok if never reported). `steps` is the
+    list of rows to draw, SCAN_STEPS unless a step is left out of this scan.
 
     A standalone function (rather than a closure inside show_scan_progress) specifically so this
     rendering decision - never draw success for a degraded step - is directly testable without
@@ -70,7 +78,8 @@ def render_scan_steps(idx: int, step_status: dict[ScanStep, DataSourceStatus]) -
     `Group` only exists on the branch where rich imported successfully.
     """
     rows: list = [Text("")]
-    for i, (key, label) in enumerate(SCAN_STEPS):
+    steps = steps or SCAN_STEPS
+    for i, (key, label) in enumerate(steps):
         if i < idx:
             icon, style, suffix = STEP_STATUS_ICON[step_status.get(key, DataSourceStatus.OK)]
             rows.append(Text(f"  {icon}  {label}{suffix}", style=style))
@@ -78,7 +87,7 @@ def render_scan_steps(idx: int, step_status: dict[ScanStep, DataSourceStatus]) -
             rows.append(Spinner("dots", text=Text(f"  {label}", style="bold cyan")))
         else:
             rows.append(Text(f"  ○  {label}", style="dim"))
-        if i < len(SCAN_STEPS) - 1:
+        if i < len(steps) - 1:
             rows.append(Text("  │", style="dim"))
     return Group(*rows)
 
@@ -86,7 +95,7 @@ def render_scan_steps(idx: int, step_status: dict[ScanStep, DataSourceStatus]) -
 @contextmanager
 def show_scan_progress(settings: Settings):
     """
-    Show an animated vertical stepper while a scan runs.
+    Show an animated vertical stepper while a scan runs, or one spinner line with `settings.silent`.
 
     Yields a `ScanProgress` whose callbacks do three different jobs:
       on_step_start(step)                       - advance the spinner to this step.
@@ -124,25 +133,48 @@ def show_scan_progress(settings: Settings):
             return
 
         assert error_console is not None
-        current = [-1]
+        if settings.silent:
+            labels = dict(SCAN_STEPS)
 
-        with Live(render_scan_steps(-1, step_status), console=error_console, refresh_per_second=8) as live:
+            def step_text(step: ScanStep) -> Text:
+                return Text(labels.get(step, step.value), style="bold cyan")
+
+            with error_console.status(step_text(ScanStep.PROJECT)) as spinner:
+                yield ScanProgress(
+                    on_step_start=lambda step: spinner.update(step_text(step)),
+                    on_step_done=record_step_done,
+                    on_budget=record_budget,
+                )
+            return
+
+        current = [-1]
+        # A scan that does not ask changelog IQ never runs the maintenance step, so it gets no row.
+        steps = [
+            entry
+            for entry in SCAN_STEPS
+            if entry[0] is not ScanStep.MAINTENANCE or (settings.stability and not settings.measures_locally())
+        ]
+        step_index = {key: i for i, (key, _) in enumerate(steps)}
+
+        with Live(render_scan_steps(-1, step_status, steps), console=error_console, refresh_per_second=8) as live:
 
             def on_step_start(step: ScanStep) -> None:
-                current[0] = STEP_INDEX.get(step, current[0])
-                live.update(render_scan_steps(current[0], step_status))
+                current[0] = step_index.get(step, current[0])
+                live.update(render_scan_steps(current[0], step_status, steps))
 
             def on_step_done(
                 step: ScanStep, status: DataSourceStatus, diagnostics: FetchDiagnostics | None = None
             ) -> None:
                 record_step_done(step, status, diagnostics)
-                live.update(render_scan_steps(current[0], step_status))
+                live.update(render_scan_steps(current[0], step_status, steps))
 
             yield ScanProgress(on_step_start=on_step_start, on_step_done=on_step_done, on_budget=record_budget)
-            live.update(render_scan_steps(len(SCAN_STEPS), step_status))
+            live.update(render_scan_steps(len(steps), step_status, steps))
         print("\n", file=sys.stderr)
     finally:
-        warn_about_degraded_steps(DataCompleteness(by_step=step_status, diagnostics=step_diagnostics))
+        warn_about_degraded_steps(
+            DataCompleteness(by_step=step_status, diagnostics=step_diagnostics), verbose=settings.verbose
+        )
 
 
 UNAUTHENTICATED_LIMIT = 60
@@ -208,18 +240,23 @@ def warn_about_budget(budgets: tuple[RateLimitBudget, ...]) -> None:
     show_warning("The API quota may not cover this scan:\n" + "\n".join(lines) + hint)
 
 
-def warn_about_degraded_steps(completeness: DataCompleteness) -> None:
+def warn_about_degraded_steps(completeness: DataCompleteness, verbose: bool) -> None:
     """Warn on stderr when any scan step came back degraded.
 
     Takes the domain value rather than a bare dict so `degraded_steps` decides what counts as
-    degraded — this used to re-implement that filter as its own comprehension. A smaller icon is
-    easy to scroll past, and a log line no one is watching is not a warning at all.
+    degraded. A smaller icon is easy to scroll past, and a log line no one is watching is not a
+    warning at all. `upgrade` scans after every step, so the warning is one line unless asked for more.
 
     Args:
         completeness: Per-step outcomes accumulated over the scan.
+        verbose: Whether to name each degraded step, its cause and the quota the scan ended on,
+            rather than say only that data is missing.
     """
     degraded = completeness.degraded_steps
     if not degraded:
+        return
+    if not verbose:
+        show_warning(HELP_WARNING_PARTIAL_DATA_BRIEF)
         return
     labels = dict(SCAN_STEPS)
     lines = []
@@ -236,6 +273,9 @@ def warn_about_degraded_steps(completeness: DataCompleteness) -> None:
         # ahead of the number of packages affected and match nothing a reader can see. Naming
         # the packages is the coverage panel's job; this says where to find it.
         lines.append(HELP_WARNING_COUNTS_ARE_REQUESTS)
+    if ScanStep.MAINTENANCE in degraded:
+        # Only this step can be fixed by leaving changelog IQ out; a degraded GitHub step cannot.
+        lines.append(HELP_WARNING_MAINTENANCE_API)
     show_warning(
         "Some data sources did not fully respond, so this report may be based on incomplete data:\n" + "\n".join(lines)
     )

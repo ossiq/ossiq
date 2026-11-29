@@ -1,6 +1,8 @@
 """Tests for ossiq.service.project.stability."""
 
+import json
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -15,20 +17,25 @@ from ossiq.risk.maintenance import (
     DeprecationEvidence,
     DeprecationSignal,
     MaintenanceState,
+    assess_maintenance,
 )
 from ossiq.risk.stability import (
     ENGAGEMENT_BUCKET_DAYS,
     FLOW_DECLINING,
     RESPONSIVENESS_WINDOW_DAYS,
     SECONDS_PER_DAY,
+    EngagementBucket,
+    EngagementSeries,
 )
 from ossiq.risk.triage import ACTION_EVICT, ACTION_REFACTOR, ACTION_RETAIN
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.project.stability import (
+    RemoteMaintenance,
     RepositoryStability,
     engagement_series,
     maintenance_observations,
     populate_stability,
+    remote_maintenance,
     repository_stability,
 )
 
@@ -367,3 +374,178 @@ class TestPopulateStability:
         assert record.triage is not None
         assert record.triage.action == ACTION_RETAIN
         assert project.scored_packages == 0
+
+
+# What api.changelogiq.dev answered for `requests` (trimmed): observations leave out what is unknown, and
+# the answer carries fields this client never reads.
+SERVER_ANSWER = {
+    "ecosystem": "pypi",
+    "package": "requests",
+    "repo_url": "https://github.com/psf/requests",
+    "downloads_last_month": 1474493787,
+    "measured_at": "2026-11-29T12:55:48.452027+00:00",
+    "model_version": "0.1.15",
+    "maintenance": {
+        "posterior": {"maintained": 0.4014, "winding_down": 0.4944, "abandoned": 0.0487, "deprecated": 0.0556},
+        "state": "winding_down",
+        "p_not_maintained": 0.1042,
+        "observations": {"has_stopped": True, "push_age": "fresh"},
+    },
+    "stability": {
+        "gap_cv": 2.358,
+        "median_gap_days": 0.481,
+        "silence_days": 96.5,
+        "silence_p": 0.0,
+        "commits_sampled": 71,
+        "span_days": 195.0,
+        "flow_trend": "declining",
+        "engagement": {
+            "buckets": [{"index": 0, "issues_opened": 2, "issues_closed": 3, "prs_opened": 43, "prs_closed": 42}],
+            "flow_trend": "declining",
+        },
+    },
+    "deprecation": {"signals": [], "successor": None},
+}
+
+
+def answer(**changes: object) -> dict:
+    return {**json.loads(json.dumps(SERVER_ANSWER)), **changes}
+
+
+class TestRemoteMaintenance:
+    def test_the_servers_answer_becomes_the_dataclasses_a_local_scan_builds(self) -> None:
+        verdict = remote_maintenance(SERVER_ANSWER)
+
+        assert verdict is not None
+        assert verdict.maintenance is not None
+        assert verdict.maintenance.state == "winding_down"
+        assert verdict.maintenance.observations == {"has_stopped": True, "push_age": "fresh"}
+        assert verdict.stability == RepositoryStability(
+            gap_cv=2.358,
+            median_gap_days=0.481,
+            silence_days=96.5,
+            silence_p=0.0,
+            commits_sampled=71,
+            span_days=195.0,
+            flow_trend="declining",
+            engagement=EngagementSeries([EngagementBucket(0, 2, 3, 43, 42)], "declining"),
+        )
+        assert verdict.deprecation == DeprecationEvidence(frozenset(), None)
+
+    def test_what_the_server_serialises_is_rebuilt_exactly(self) -> None:
+        stability = RepositoryStability(
+            gap_cv=1.2,
+            median_gap_days=1.0,
+            silence_days=4.0,
+            silence_p=0.3,
+            commits_sampled=25,
+            span_days=24.0,
+            flow_trend="declining",
+            engagement=EngagementSeries(
+                [EngagementBucket(0, 1, 2, 3, 4), EngagementBucket(1, 5, 6, 7, 8)], "declining"
+            ),
+        )
+        deprecation = DeprecationEvidence(
+            frozenset({DeprecationSignal.README_MARKED, DeprecationSignal.TOPIC_TAGGED}), "newpkg"
+        )
+        assessment = assess_maintenance(maintenance_observations(stability, deprecation, 10, 5))
+        assert assessment is not None
+        # The server's payload: asdict for stability and maintenance, a sorted list for the frozenset.
+        sent = json.dumps(
+            {
+                "stability": asdict(stability),
+                "maintenance": asdict(assessment),
+                "deprecation": {"signals": sorted(deprecation.signals), "successor": deprecation.successor},
+            }
+        )
+
+        assert remote_maintenance(json.loads(sent)) == RemoteMaintenance(stability, deprecation, assessment)
+
+    def test_a_package_the_server_could_not_measure_keeps_its_nulls(self) -> None:
+        verdict = remote_maintenance(answer(stability=None, maintenance=None))
+
+        assert verdict == RemoteMaintenance(None, DeprecationEvidence(frozenset(), None), None)
+
+    def test_unknown_keys_are_ignored_so_a_newer_server_still_reads(self) -> None:
+        payload = answer(future_field={"a": 1})
+        payload["maintenance"]["confidence"] = 0.9
+        payload["stability"]["new_metric"] = 3
+        payload["deprecation"]["note"] = "x"
+
+        assert remote_maintenance(payload) == remote_maintenance(SERVER_ANSWER)
+
+    @pytest.mark.parametrize(
+        "damage",
+        [
+            lambda p: p["maintenance"].update(state="thriving"),
+            lambda p: p["maintenance"]["posterior"].update(thriving=0.5),
+            lambda p: p["maintenance"].update(p_not_maintained=1.5),
+            lambda p: p["maintenance"]["posterior"].update(maintained="high"),
+            lambda p: p["maintenance"]["posterior"].update(maintained=True),
+            lambda p: p["maintenance"].pop("posterior"),
+            lambda p: p["stability"].update(commits_sampled="many"),
+            lambda p: p["stability"].update(gap_cv=True),
+            lambda p: p["stability"]["engagement"]["buckets"][0].pop("prs_closed"),
+            lambda p: p["deprecation"].update(signals=["haunted"]),
+            lambda p: p["deprecation"].update(signals=5),
+            lambda p: p["deprecation"].update(successor=7),
+            lambda p: p.pop("deprecation"),
+            lambda p: p.update(stability=[1, 2]),
+        ],
+    )
+    def test_anything_malformed_leaves_the_package_unmeasured(self, damage) -> None:
+        payload = answer()
+        damage(payload)
+
+        assert remote_maintenance(payload) is None
+
+
+class TestPopulateStabilityWithRemoteVerdicts:
+    def test_a_remote_verdict_is_taken_as_measured_and_other_records_are_assessed_here(self) -> None:
+        remote = make_record("remote-pkg", repo_url=GITHUB_URL)
+        local = make_record("local-pkg", repo_url="https://github.com/example/other")
+        verdict = remote_maintenance(
+            answer(
+                maintenance={
+                    "posterior": {"maintained": 0.05, "winding_down": 0.05, "abandoned": 0.85, "deprecated": 0.05},
+                    "state": "abandoned",
+                    "p_not_maintained": 0.9,
+                    "observations": {"has_stopped": True},
+                }
+            )
+        )
+        assert verdict is not None
+
+        project = populate_stability(
+            [remote, local],
+            {"https://github.com/example/other": active_commits()},
+            NOW,
+            remote={"remote-pkg": verdict},
+        )
+
+        assert remote.stability is verdict.stability
+        assert remote.maintenance is verdict.maintenance
+        assert local.stability is not None
+        assert local.stability.commits_sampled == 25
+        assert local.maintenance is not None
+        assert local.maintenance.state != "abandoned"
+        assert project.unmaintained_packages == 1
+
+    def test_without_a_verdict_a_record_gets_what_a_local_scan_gives_it(self) -> None:
+        record = make_record("pkg")
+
+        populate_stability([record], {GITHUB_URL: active_commits()}, NOW, remote={})
+
+        assert record.stability is not None
+        assert record.stability.commits_sampled == 25
+
+    def test_the_servers_own_unknown_leaves_the_record_unassessed(self) -> None:
+        record = make_record("pkg")
+        verdict = remote_maintenance(answer(stability=None, maintenance=None))
+        assert verdict is not None
+
+        project = populate_stability([record], {}, NOW, remote={"pkg": verdict})
+
+        assert record.stability is None
+        assert record.maintenance is None
+        assert project.unknown_packages == 1

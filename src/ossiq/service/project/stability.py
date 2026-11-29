@@ -6,6 +6,7 @@ probability, so there is deliberately no project-level index. The project view r
 including how many packages could not be assessed at all.
 """
 
+import logging
 import statistics
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -14,7 +15,9 @@ from datetime import UTC, datetime
 from ossiq.risk.maintenance import (
     MAINTENANCE_THRESHOLD,
     NOT_MAINTAINED,
+    STATES,
     DeprecationEvidence,
+    DeprecationSignal,
     MaintenanceAssessment,
     MaintenanceState,
     assess_maintenance,
@@ -45,12 +48,16 @@ from ossiq.timeutil import age_days_from_iso
 __all__ = (
     "MaintenanceAssessment",
     "ProjectStability",
+    "RemoteMaintenance",
     "RepositoryStability",
     "TriageResult",
     "engagement_series",
     "populate_stability",
+    "remote_maintenance",
     "repository_stability",
 )
+
+logger = logging.getLogger(__name__)
 
 
 def iso_epoch(value: str | None) -> float | None:
@@ -231,6 +238,127 @@ def maintenance_observations(
     )
 
 
+@dataclass(frozen=True)
+class RemoteMaintenance:
+    """One package's maintenance verdict as changelog IQ measured it, already validated."""
+
+    stability: RepositoryStability | None
+    """None when the server found no repository on GitHub or no non-bot commit."""
+
+    deprecation: DeprecationEvidence
+    """Every marker the server found, including the README and pinned issues this machine never fetched."""
+
+    maintenance: MaintenanceAssessment | None
+    """None when the server had no observation to assess."""
+
+
+def whole_number(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"expected an integer, got {value!r}")
+    return value
+
+
+def optional_float(value: object) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"expected a number, got {value!r}")
+    return float(value)
+
+
+def probability(value: object) -> float:
+    number = optional_float(value)
+    if number is None or not 0.0 <= number <= 1.0:
+        raise ValueError(f"expected a probability, got {value!r}")
+    return number
+
+
+def optional_text(value: object) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise TypeError(f"expected text, got {value!r}")
+    return value
+
+
+def mapping_of(value: object) -> Mapping:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"expected an object, got {value!r}")
+    return value
+
+
+def engagement_from_payload(data: Mapping) -> EngagementSeries:
+    buckets = [
+        EngagementBucket(
+            index=whole_number(bucket["index"]),
+            issues_opened=whole_number(bucket["issues_opened"]),
+            issues_closed=whole_number(bucket["issues_closed"]),
+            prs_opened=whole_number(bucket["prs_opened"]),
+            prs_closed=whole_number(bucket["prs_closed"]),
+        )
+        for bucket in (mapping_of(item) for item in data["buckets"])
+    ]
+    return EngagementSeries(buckets, optional_text(data.get("flow_trend")))
+
+
+def stability_from_payload(data: Mapping) -> RepositoryStability:
+    engagement = data.get("engagement")
+    return RepositoryStability(
+        gap_cv=optional_float(data.get("gap_cv")),
+        median_gap_days=optional_float(data.get("median_gap_days")),
+        silence_days=optional_float(data.get("silence_days")),
+        silence_p=optional_float(data.get("silence_p")),
+        commits_sampled=whole_number(data.get("commits_sampled", 0)),
+        span_days=optional_float(data.get("span_days")),
+        flow_trend=optional_text(data.get("flow_trend")),
+        engagement=engagement_from_payload(mapping_of(engagement)) if engagement is not None else None,
+    )
+
+
+def assessment_from_payload(data: Mapping) -> MaintenanceAssessment:
+    state = data["state"]
+    if state not in STATES:
+        raise ValueError(f"unknown maintenance state {state!r}")
+    posterior = {key: probability(value) for key, value in mapping_of(data["posterior"]).items()}
+    if not posterior or not set(posterior) <= set(STATES):
+        raise ValueError(f"unknown posterior states {sorted(posterior)}")
+    return MaintenanceAssessment(
+        posterior=posterior,
+        state=state,
+        p_not_maintained=probability(data["p_not_maintained"]),
+        observations=dict(mapping_of(data.get("observations") or {})),
+    )
+
+
+def remote_maintenance(payload: Mapping) -> RemoteMaintenance | None:
+    """Rebuild changelog IQ's `/maintenance` answer into the dataclasses a local scan would have built.
+
+    This is the trust boundary for the server's JSON: the state and the posterior's keys must be known
+    states, probabilities must lie in [0, 1] and deprecation signals must be known ones. Unknown keys
+    are ignored so a newer server stays readable. `signals` travels as a sorted list because a frozenset
+    is not JSON, and is turned back into one here.
+
+    Args:
+        payload: The decoded body of a 200 answer.
+
+    Returns:
+        The verdict, or None when anything in it is malformed: the package then stays unmeasured.
+    """
+    try:
+        stability = payload.get("stability")
+        assessment = payload.get("maintenance")
+        deprecation = mapping_of(payload["deprecation"])
+        return RemoteMaintenance(
+            stability=stability_from_payload(mapping_of(stability)) if stability is not None else None,
+            deprecation=DeprecationEvidence(
+                frozenset(DeprecationSignal(signal) for signal in deprecation["signals"]),
+                optional_text(deprecation.get("successor")),
+            ),
+            maintenance=assessment_from_payload(mapping_of(assessment)) if assessment is not None else None,
+        )
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        logger.debug("Ignoring a malformed maintenance verdict from changelog IQ: %r", exc)
+        return None
+
+
 def populate_stability(
     records: Iterable["models.ScanRecord"],
     commits: Mapping[str, list[dict]],
@@ -238,12 +366,17 @@ def populate_stability(
     activity: Mapping[str, dict] | None = None,
     *,
     cve_data_unavailable: bool = False,
+    remote: Mapping[str, RemoteMaintenance] | None = None,
 ) -> ProjectStability:
     """Assign `record.stability`, `record.maintenance` and `record.triage` on every record.
 
     `commits` and `activity` are keyed by repository URL, so packages sharing a monorepo are
     measured once and the result reused. `activity` is empty when the responsiveness channel is
     disabled (no token / --no-stability-responsiveness).
+
+    `remote` is changelog IQ's verdict by canonical package name. A record it covers takes
+    `stability` and `maintenance` from it as measured; every other record, transitive ones and direct
+    ones the server could not answer for, is assessed here from whatever this machine has.
 
     `cve_data_unavailable` (N1): this scan's vulnerabilities fetch was itself degraded, so an
     empty `record.cve` cannot be read as "checked, found nothing" - forwarded to every triage()
@@ -254,9 +387,12 @@ def populate_stability(
     by_package: dict[str, MaintenanceAssessment | None] = {}
 
     for record in records:
+        verdict = remote.get(record.package_name) if remote else None
         url = record.repo_url or ""
         repo_commits = commits.get(url)
-        if repo_commits:
+        if verdict is not None:
+            record.stability = verdict.stability
+        elif repo_commits:
             if url not in by_url:
                 repo_activity = activity.get(url) if activity else None
                 by_url[url] = repository_stability(repo_commits, now, repo_activity)
@@ -265,11 +401,14 @@ def populate_stability(
         if record.repository is not None:
             record.days_since_push = age_days_from_iso(record.repository.pushed_at, now=now)
 
-        record.maintenance = assess_maintenance(
-            maintenance_observations(
-                record.stability, record.deprecation, record.days_since_push, record.latest_release_age_days
+        if verdict is not None:
+            record.maintenance = verdict.maintenance
+        else:
+            record.maintenance = assess_maintenance(
+                maintenance_observations(
+                    record.stability, record.deprecation, record.days_since_push, record.latest_release_age_days
+                )
             )
-        )
         unstable = None
         if record.maintenance is not None:
             unstable = record.maintenance.p_not_maintained >= MAINTENANCE_THRESHOLD

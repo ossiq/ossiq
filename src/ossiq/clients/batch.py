@@ -57,6 +57,20 @@ def is_rate_limit_response(response: requests.Response) -> bool:
     return "Retry-After" in response.headers or response.headers.get("x-ratelimit-remaining") == "0"
 
 
+DEFAULT_RETRY_SECONDS = 10.0
+# A long estimate is still re-read this often, which also gives a waiting user a fresh progress line.
+MAX_POLL_SECONDS = 60.0
+
+
+def retry_delay(response: requests.Response) -> float:
+    """Seconds a `Retry-After` header asks to wait, at least 1 s; 10 s when it is missing or not a number."""
+    try:
+        seconds = float(response.headers.get("Retry-After", DEFAULT_RETRY_SECONDS))
+    except ValueError:
+        seconds = DEFAULT_RETRY_SECONDS
+    return max(seconds, 1.0)
+
+
 def observed_budget(response: requests.Response) -> RateLimitBudget | None:
     """The quota snapshot a response's `x-ratelimit-*` headers carry, or None if it carries none.
 
@@ -92,6 +106,11 @@ class BatchStrategySettings:
     # A 401 stops the whole run. Right for one host and one credential (GitHub); wrong for a registry
     # that can refuse a single private package.
     abort_on_unauthorized: bool = False
+    # Non-2xx statuses the strategy reads as an answer (through decode_response) instead of having them
+    # dropped: changelog IQ's 422 carries the reason a range was refused, which the caller shows.
+    decoded_statuses: tuple[int, ...] = ()
+    # Seconds one run may spend waiting on items a strategy says are not ready yet (BatchStrategy.retry_after).
+    wait_budget: float = 0.0
 
 
 @dataclass
@@ -102,6 +121,8 @@ class ChunkResult:
     message: str | None = None
     reason: DegradeReason | None = None
     """Why this chunk failed, for the caller's diagnostics. None on success."""
+    retry_after: float | None = None
+    """Seconds until this chunk is asked again, because the server said it is not ready yet."""
 
 
 @dataclass(frozen=True)
@@ -194,12 +215,22 @@ class BatchStrategy(ABC):
 
     def decode_response(self, resp: requests.Response) -> Any:
         """
-        Turn a successful (2xx) response into the payload `process_response` receives.
+        Turn a 2xx response, or one in `config.decoded_statuses`, into the payload `process_response` receives.
 
         JSON by default. A strategy that reads a non-JSON body overrides this and raises
         ValueError when the body is unusable, which BatchClient reports as an empty response.
         """
         return resp.json()
+
+    def retry_after(self, resp: requests.Response) -> float | None:  # noqa: ARG002
+        """
+        Seconds to wait before asking for this one item again, or None if the response is final.
+
+        For an item that is not ready yet (changelog IQ's 202), unlike a rate limit, which pauses every
+        worker. The item is set aside and asked again when due, while the other items carry on. An
+        estimate that would end past `config.wait_budget` is not waited on: the response is decoded as is.
+        """
+        return None
 
     def next_items(self, source_items: list, response: ChunkResult) -> Sequence[Any]:  # noqa: ARG002
         """
@@ -259,6 +290,9 @@ class BatchClient:
         self._budget_lock = threading.Lock()
         self._budgets: dict[str, RateLimitBudget] = {}
 
+        # When this run stops waiting on items that are not ready; set per run in run_batch.
+        self._wait_deadline = 0.0
+
         # B4: completeness signal for the most recent run_batch() call. Defaults to "nothing
         # attempted yet", which BatchRunSummary().status correctly reports as ok.
         self.last_summary = BatchRunSummary()
@@ -297,11 +331,18 @@ class BatchClient:
 
         # 3. Use a deque ONLY for dynamic follow-up items
         pending_follow_ups = deque()
+        # Chunks the server said are not ready, as (when to ask again, chunk). They hold no worker meanwhile.
+        parked: list[tuple[float, list]] = []
+
+        def release(until: float) -> None:
+            pending_follow_ups.extend(chunk for due, chunk in parked if due <= until)
+            parked[:] = [(due, chunk) for due, chunk in parked if due > until]
 
         t0 = time.perf_counter()
         chunks_ok = chunks_failed = chunks_aborted = items_yielded = 0
         self._rate_limited = False  # this run's own state, not a prior call's
         self._budgets = {}  # likewise: quota observed by this run, not a prior one
+        self._wait_deadline = time.monotonic() + self.strategy.config.wait_budget
         failures: dict[DegradeReason, int] = {}
 
         def count_failure(reason: DegradeReason) -> None:
@@ -311,6 +352,7 @@ class BatchClient:
             future_to_chunk: dict = {}
 
             while not self._abort.is_set():
+                release(time.monotonic())
                 # Fill worker pool lazily
                 while not self._abort.is_set() and len(future_to_chunk) < self.strategy.config.max_workers:
                     chunk = None
@@ -328,11 +370,20 @@ class BatchClient:
                         future = pool.submit(self._fetch_chunk, chunk, self.strategy)
                         future_to_chunk[future] = chunk
 
-                # If no tasks are running and no chunks left, we're done
                 if not future_to_chunk:
-                    break
+                    # If no tasks are running and no chunks left, we're done
+                    if not parked:
+                        break
+                    # Only parked chunks are left: sleep until the first one is due.
+                    first_due = min(due for due, _ in parked)
+                    time.sleep(max(0.0, first_due - time.monotonic()))
+                    release(first_due)
+                    continue
 
-                done, _ = wait(future_to_chunk, return_when=FIRST_COMPLETED)
+                # Wake when a parked chunk falls due, even if no request has finished by then.
+                first_due = min((due for due, _ in parked), default=None)
+                timeout = None if first_due is None else max(0.0, first_due - time.monotonic())
+                done, _ = wait(future_to_chunk, timeout=timeout, return_when=FIRST_COMPLETED)
 
                 for future in done:
                     original_chunk = future_to_chunk.pop(future)
@@ -343,6 +394,10 @@ class BatchClient:
                         if not response:  # [] — dropped with no attempt: the abort flag was set
                             chunks_aborted += 1
                             count_failure(DegradeReason.ABORTED)
+                            continue
+
+                        if response.retry_after is not None:
+                            parked.append((time.monotonic() + response.retry_after, original_chunk))
                             continue
 
                         if not response.success:
@@ -438,21 +493,19 @@ class BatchClient:
                     self._handle_rate_limit(resp)
                     continue  # Retry after the pause — does not count as an error attempt.
 
-                # short-circuit for 404 Not Found
-                if resp.status_code == 404:
+                # The raw estimate decides whether to wait at all; only the poll interval is capped.
+                delay = strategy.retry_after(resp)
+                if delay is not None and time.monotonic() + delay <= self._wait_deadline:
+                    # Handed back to run_batch to be parked, so this worker takes the next item.
                     return ChunkResult(
                         data=[],
                         success=False,
-                        message="404 Not Found",
-                        error=Exception("404 Page Not Found"),
-                        reason=DegradeReason.NOT_FOUND,
+                        message=f"not ready, asked again in {delay:.0f}s",
+                        retry_after=min(delay, MAX_POLL_SECONDS),
                     )
 
-                # Retry on 5xx server errors
-                if resp.status_code is None or resp.status_code >= 500:
-                    resp.raise_for_status()
-
-                if resp.status_code is not None and resp.status_code >= 200 and resp.status_code < 300:
+                code = resp.status_code
+                if code is not None and (200 <= code < 300 or code in strategy.config.decoded_statuses):
                     try:
                         return ChunkResult(data=[strategy.decode_response(resp)], success=True)
                     except ValueError as exc:
@@ -467,6 +520,20 @@ class BatchClient:
                             error=exc,
                             reason=DegradeReason.EMPTY_RESPONSE,
                         )
+
+                # short-circuit for 404 Not Found
+                if resp.status_code == 404:
+                    return ChunkResult(
+                        data=[],
+                        success=False,
+                        message="404 Not Found",
+                        error=Exception("404 Page Not Found"),
+                        reason=DegradeReason.NOT_FOUND,
+                    )
+
+                # Retry on 5xx server errors
+                if resp.status_code is None or resp.status_code >= 500:
+                    resp.raise_for_status()
 
                 # A refused token fails every request alike; going on would only pay for each one.
                 if resp.status_code == 401 and strategy.config.abort_on_unauthorized:
