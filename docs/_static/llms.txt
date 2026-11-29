@@ -7,7 +7,7 @@
 OSS IQ is a Software Composition Analysis (SCA) tool for platform engineers and development teams. It goes beyond vulnerability scanning. Before you change a dependency, it shows what the upgrade moves across the dependency graph. It also shows whether a package is worth depending on at all.
 
 - Scans project manifest files (package.json with package-lock.json; pyproject.toml with uv.lock; pylock.toml; requirements.txt)
-- Cross-references against public package registries (npm, PyPI), CVE databases, and GitHub repository signals
+- Cross-references against public package registries (npm, PyPI), CVE databases, GitHub repository details and changelog IQ maintenance verdicts; `--disable-ossiq-api` keeps a scan on the registries, OSV, EPSS and GitHub and measures maintenance on your machine
 - Reports a next action per package, plus a repository-stability verdict (`retain`, `patch`, `refactor` or `evict`) built from exploit probability and upstream maintenance
 - Supports JavaScript (npm, pnpm) and Python (uv, pip lock, pip) ecosystems
 - Outputs reports as terminal console, HTML, JSON, or a compact agent format
@@ -64,7 +64,7 @@ Source: the Round 3 agent benchmark of 28 September 2026, with 60 sessions acros
 - [Cooldown](https://ossiq.dev/explanation/cooldown.html): Why a release must age 7 days before OSS IQ recommends it, and what skips the wait
 - [Reference](https://ossiq.dev/reference.html): Map of the reference pages, grouped by what you have in front of you: a command, a report, a rule, or code
 - [Commands](https://ossiq.dev/reference/commands.html): Every command with its arguments, options and exit codes
-- [Configuration](https://ossiq.dev/reference/configuration.html): Global flags, `OSSIQ_*` environment variables, the config file, GitHub token precedence, the hosts a scan calls, and private registries and mirrors
+- [Configuration](https://ossiq.dev/reference/configuration.html): Global flags (including `--disable-ossiq-api`), `OSSIQ_*` environment variables, the config file, GitHub token precedence, the hosts a scan calls, and private registries and mirrors
 - [Console and HTML reports](https://ossiq.dev/reference/reports.html): Every column, marker and sub-row of `ossiq status`, `ossiq info` and the HTML report
 - [JSON export and agent format](https://ossiq.dev/reference/export-and-agent-format.html): Every field of the `ossiq export` file, the `--format agent` decision, and the MCP tools
 - [Update rules](https://ossiq.dev/reference/update-rules.html): The five update strategy tiers, the version ladder, and the solver's cooldown, CVE, peer and override rules

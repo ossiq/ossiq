@@ -22,6 +22,39 @@ advisory is the most common way a dependency scanner misleads you.
 The units don't mix either: EPSS is an exploit probability over 30 days; maintenance state is a
 statement about upstream capacity. Multiplying them would hide both.
 
+## Where the verdict is measured
+
+**By default, maintenance verdicts come from changelog IQ.** It measures each package once and serves
+the result to every scan. OSS IQ asks it for each direct dependency whose repository is on GitHub.
+It takes the answer as measured: the state, the posterior, the observations, the stability numbers
+and the deprecation signals. The server runs this model on the same code.
+
+What that changes for your scan:
+
+- **Maintenance needs no GitHub token.** The commit, README and GraphQL requests don't run on your
+  machine. GitHub still answers the repository request (archived flag, last push, license) and the
+  branch-protection requests.
+- **A verdict is up to 7 days old, or older while the server measures it again.** Your HTTP cache keeps
+  an answer for `--cache-ttl` hours, so a repeat scan the same day makes no request.
+- **Transitive dependencies are not measured.** They keep the registry-data verdict described under
+  [Sampling](#sampling).
+- **A missing answer stays missing.** The server can be down, or still measuring a package when the
+  3-minute wait ends. That package gets the registry-data verdict, and the scan reports the
+  *Fetching maintenance verdicts from changelog IQ* step as degraded, with a hint to use
+  `--disable-ossiq-api`. OSS IQ never falls back to GitHub by itself.
+
+Pass `--disable-ossiq-api` (`OSSIQ_DISABLE_OSSIQ_API=1`) to measure on your machine instead. OSS IQ
+then sends nothing to changelog IQ. It reads commits, READMEs and activity from GitHub and spends
+your quota: 60 requests an hour without a token. A scan with `--cutoff-date` always measures on your
+machine, because the server holds only the current week.
+
+**Privacy.** By default OSS IQ sends changelogiq.dev the names of your direct dependencies on GitHub,
+one request each. `ossiq upgrade` already sends package names and versions there to fetch
+changelogs. `--disable-ossiq-api` keeps both on your machine.
+
+The sections that follow describe the measurement itself: what the server does by default, and what
+your machine does with `--disable-ossiq-api`.
+
 ## The maintenance-state model
 
 [`risk/maintenance.py`](https://github.com/ossiq/ossiq/blob/main/src/ossiq/risk/maintenance.py)
@@ -299,9 +332,10 @@ The JSON export (schema 1.5 and later) carries `maintenance_state`, `maintenance
 
 **Any field is `null` when it couldn't be measured. That means "unknown", never "no risk."**
 
-Switch the whole channel off with `--no-stability` (`OSSIQ_STABILITY=false`); switch just the
-GraphQL flow channel off with `--no-stability-responsiveness` — already off by default on
-unauthenticated scans, where GitHub allows 60 requests an hour.
+Switch the whole channel off with `--no-stability` (`OSSIQ_STABILITY=false`). When you measure on
+your machine, switch just the GraphQL flow channel off with `--no-stability-responsiveness`. It is
+already off by default on unauthenticated scans, where GitHub allows 60 requests an hour. Under
+changelog IQ the flow trend is part of the verdict and that flag has no effect.
 
 ## Calibration
 

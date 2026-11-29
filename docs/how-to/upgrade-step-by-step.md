@@ -88,6 +88,21 @@ versions. The first request for a range can take a while, because the service wr
 OSS IQ waits and reports progress on stderr. When the service is unreachable, the step shows "Not
 available" with the web link, and nothing else changes.
 
+### Read the changes yourself
+
+With `--disable-ossiq-api`, OSS IQ sends nothing to changelog IQ and shows no changelog. Each direct
+package gets a link to its release history on the registry instead, and `--web` and the `w` key open
+that link:
+
+```text
+  Changelog
+    Read the changes yourself:
+https://www.npmjs.com/package/zod?activeTab=versions
+```
+
+The registry page links on to the repository, where the maintainers keep their release notes. In
+the `--format agent` output, `changelog.status` is `off` and `changelog.web_url` is the link.
+
 ## Apply a step and test it
 
 1. Install the step and run the test command:

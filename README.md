@@ -52,7 +52,8 @@ installs from PyPI and sits outside that chain.
 
 ## Log in to GitHub
 
-OSS IQ reads repository activity from GitHub, and a full scan needs hundreds of API requests.
+OSS IQ reads repository details from GitHub, and with `--disable-ossiq-api` also commits and activity,
+so a full scan can need hundreds of API requests.
 Log in once to raise GitHub's limit from 60 requests an hour to 5,000:
 
 ```bash

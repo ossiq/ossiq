@@ -6,7 +6,9 @@ description: Log in to GitHub with a one-time code so OSS IQ can make 5,000 GitH
 # Log in to GitHub
 
 Run `ossiq auth login` once, and scans can make 5,000 GitHub API requests an hour instead of 60.
-OSS IQ reads repository activity from GitHub, and a full scan needs hundreds of requests.
+A default scan makes about one request per repository, plus two per direct dependency for branch
+protection. With `--disable-ossiq-api`, OSS IQ also reads commits, READMEs and activity from GitHub.
+That adds at least two requests per direct dependency, so a full scan needs hundreds.
 
 The login keeps its token in your operating system's secret store:
 

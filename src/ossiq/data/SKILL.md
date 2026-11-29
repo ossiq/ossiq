@@ -381,8 +381,10 @@ Read `step.packages` before you apply. Each direct package carries `update` (the
 `{{ossiq}} status --format agent` prints), `update_context` (module-system and engine breaks)
 and `changelog`: `risk_level`, the `breaking` items by version, and `migration_guides` to open
 when the step is a major bump. `changelog.status` other than `ok` means the changelog was not
-available; read the release notes yourself. Run `{{ossiq}} upgrade changelog --format agent` for
-the whole text as `changelogs[].markdown`.
+available; read the release notes yourself. `off` means changelog IQ is switched off
+(`--disable-ossiq-api`) and `changelog.web_url` is the registry's release history: open it and read
+the changes between the installed and target versions. Run `{{ossiq}} upgrade changelog --format agent`
+for the whole text as `changelogs[].markdown`.
 
 Then loop:
 

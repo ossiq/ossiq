@@ -19,6 +19,7 @@ show. Part of the [reference](../reference.md).
 | A `missing peer` or `out of reach` row | [Unresolved peers](#unresolved-peers) |
 | A section of `ossiq info` | [`info` report](#info-report) |
 | A badge or node color in the HTML report | [HTML report](#html-report) |
+| A spinner line, or a warning that says *Run again with --verbose* | [Scan progress and warnings](#scan-progress-and-warnings) |
 
 For the same data as JSON, see
 [JSON export and agent format](export-and-agent-format.md).
@@ -359,3 +360,42 @@ The Explorer supports:
 - Zoom and pan
 
 For full Explorer interaction details, see [EXPLORER.md](https://github.com/ossiq/ossiq/blob/main/frontend/EXPLORER.md).
+
+## Scan progress and warnings
+
+While a scan runs, OSS IQ draws progress on stderr. When it ends, OSS IQ warns on stderr if a data source did
+not fully respond. Neither changes the report. `--format agent` draws no progress and prints no warning: it, like MCP,
+reports the same facts as [`data_completeness`](export-and-agent-format.md) inside the payload.
+
+### Progress display
+
+| You run | Progress |
+|---|---|
+| `ossiq status`, `info`, `export`, `html`, `plan` or `apply` | The step list: one row per scan step, each ending in `✓`, `⚠` or `✗` |
+| `ossiq --silent <command>`, or `OSSIQ_SILENT=1` | One spinner line that names the step now running |
+| `ossiq upgrade <subcommand>` | One spinner line, because `upgrade` scans again after every step |
+| `ossiq upgrade <subcommand> --show-progress` | The step list. This beats `--silent` |
+| `ossiq --verbose <command>` | None. OSS IQ prints the settings in use instead |
+
+A degraded step never ends in `✓`: it ends in `⚠` (some data missing) or `✗` (no data). Without Rich
+installed, OSS IQ draws no progress. See [Partial data](../recommendations/partial-data.md) for what each status means.
+
+### Partial-data warning
+
+When a step came back degraded, OSS IQ prints one line:
+
+```text
+[WARNING] Some data sources did not fully respond, so results may be incomplete. Run again with --verbose for the details.
+```
+
+With `--verbose`, the warning names each degraded step and what caused it, and the API quota the scan ended on:
+
+```text
+[WARNING] Some data sources did not fully respond, so this report may be based on incomplete data:
+  - Fetching repository info and activity from GitHub: partial — 59 unreachable after retries
+  Counts are requests, not packages — one package can lose several.
+  Run `ossiq status --full` for the Upstream Signal Coverage panel, which names them.
+```
+
+Both forms appear in every console mode in the table, including `--silent` and `upgrade`. A separate warning appears before the scan, in
+every mode, when GitHub's remaining quota does not cover what the scan needs.

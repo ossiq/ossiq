@@ -205,7 +205,8 @@ stdout, and npm, uv and the test command write to stderr instead.
 | `--limit N` | `start` | Queue only the first `N` steps. Default: `upgrade.limit` in `.ossiq.yaml` |
 | `--package NAME` | `start` | Queue only the step of one direct dependency |
 | `--interactive` | `start`, `status` | Carry on as a menu. Needs `--format console` |
-| `--web` | `changelog` | Open the changelog on changelogiq.dev instead of printing it |
+| `--show-progress` | `plan`, `start`, `status`, `continue`, `skip`, `apply`, `rollback` | Draw the step list while the project is scanned. Without it, `upgrade` draws one spinner line, because it scans again after every step. Beats `--silent` |
+| `--web` | `changelog` | Open the changelog on changelogiq.dev instead of printing it. With `--disable-ossiq-api`, open the registry's release history |
 | `--reason TEXT` | `skip` | Why the step is skipped. The session keeps it |
 
 A flag beats the `.ossiq.yaml` default.

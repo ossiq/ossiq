@@ -30,7 +30,7 @@ reference/configuration
 
 | Page | Look here for |
 |---|---|
-| [Console and HTML reports](reference/reports.md) | Every column, marker and `↳` row of `ossiq status`, `ossiq info` and the HTML report |
+| [Console and HTML reports](reference/reports.md) | Every column, marker and `↳` row of `ossiq status`, `ossiq info` and the HTML report, and the progress and warnings a scan prints |
 | [JSON export and agent format](reference/export-and-agent-format.md) | Every field of the `ossiq export` file, the `--format agent` decision, and the MCP tools |
 
 ```{toctree}
@@ -82,6 +82,8 @@ reference/stability
 | `OSSIQ_GITHUB_TOKEN`, or a question about which token a scan uses | [Token precedence](reference/configuration.md#token-precedence) |
 | A label under *What's Next* | [What's Next labels](reference/reports.md#whats-next-labels) |
 | `[NO RESOLUTION]`, `↳ ⚠` or another row under a package | [Sub-rows](reference/reports.md#sub-rows) |
+| `--silent`, `--show-progress`, or a step list that is missing | [Progress display](reference/reports.md#progress-display) |
+| A warning that says *Run again with --verbose* | [Partial-data warning](reference/reports.md#partial-data-warning) |
 | `✗ violation` or a `missing peer` row | [Peer Constraint Status](reference/reports.md#peer-constraint-status) |
 | A field that is missing from your export | [Profiles](reference/export-and-agent-format.md#profiles) |
 | A `next_action` an agent received | [Agent format](reference/export-and-agent-format.md#agent-format) |
