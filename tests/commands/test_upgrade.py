@@ -4,6 +4,7 @@ import dataclasses
 import json
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import pytest
@@ -14,6 +15,7 @@ from typer.testing import CliRunner
 from ossiq.cli import app
 from ossiq.commands.upgrade import (
     ENGINE_CALLS,
+    make_env,
     menu_line,
     offer_cve_fix_exemptions,
     run_interactive,
@@ -353,3 +355,85 @@ class TestStartOffersExemptions:
         runner.invoke(app, ["upgrade", "start", str(project.root), "--limit", "1", "--format", "agent"])
 
         assert calls == []
+
+
+class TestShowProgress:
+    """`upgrade` scans after every step, so it draws one spinner line unless --show-progress asks for the step list."""
+
+    @pytest.fixture
+    def silent_seen(self, tmp_path, monkeypatch) -> tuple[object, list[bool]]:
+        project = make_project(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            "ossiq.commands.upgrade.plan_project", lambda settings, options, progress=None: project.plan(options)
+        )
+        seen: list[bool] = []
+
+        @contextmanager
+        def spy(settings):
+            seen.append(settings.silent)
+            yield None
+
+        monkeypatch.setattr("ossiq.commands.upgrade.show_scan_progress", spy)
+        return project, seen
+
+    @pytest.mark.parametrize(
+        ("args", "expected"),
+        [
+            ([], True),
+            (["--show-progress"], False),
+        ],
+    )
+    def test_the_spinner_is_the_default_and_the_flag_asks_for_the_step_list(self, silent_seen, args, expected) -> None:
+        project, seen = silent_seen
+
+        result = runner.invoke(app, ["upgrade", "plan", str(project.root), *args])
+
+        assert result.exit_code == 0 and seen == [expected]
+
+    def test_show_progress_beats_the_global_silent_flag(self, silent_seen) -> None:
+        project, seen = silent_seen
+
+        result = runner.invoke(app, ["--silent", "upgrade", "plan", str(project.root), "--show-progress"])
+
+        assert result.exit_code == 0 and seen == [False]
+
+    def test_a_subcommand_that_never_scans_has_no_such_option(self) -> None:
+        result = runner.invoke(app, ["upgrade", "finish", "--show-progress"])
+
+        assert result.exit_code == 2
+
+
+class TestChangelogSource:
+    """--disable-ossiq-api keeps every request away from changelog IQ and hands the user a link instead."""
+
+    def test_the_default_fetches_from_changelogiq(self, monkeypatch) -> None:
+        asked: list[str] = []
+        monkeypatch.setattr(
+            "ossiq.service.upgrade.preview.fetch_range_changelog",
+            lambda session, ecosystem, package, *rest, **kwargs: asked.append(package),
+        )
+        env = make_env(Settings(), "agent")
+        assert env.fetch_changelog is not None
+
+        env.fetch_changelog("npm", move("zod"))
+
+        assert asked == ["zod"]
+
+    def test_disabling_the_api_answers_with_the_registry_link_and_no_request(self, monkeypatch) -> None:
+        monkeypatch.setattr(
+            "ossiq.service.upgrade.preview.fetch_range_changelog",
+            lambda *args, **kwargs: pytest.fail("changelog IQ was asked"),
+        )
+        env = make_env(Settings(disable_ossiq_api=True), "agent")
+        assert env.fetch_changelog is not None
+
+        changelog = env.fetch_changelog("npm", move("zod"))
+
+        assert changelog.status.value == "off"
+        assert changelog.web_url == "https://www.npmjs.com/package/zod?activeTab=versions"
+
+
+def move(name: str):
+    from ossiq.service.upgrade.models import StepPackage
+
+    return StepPackage(move_key=name, name=name, registry_name=name, is_direct=True, current="1.0.0", target="2.0.0")

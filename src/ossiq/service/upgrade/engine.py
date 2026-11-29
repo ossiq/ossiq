@@ -30,7 +30,7 @@ from ossiq.service.project.models import ScanResult
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import store
 from ossiq.service.upgrade.models import APPLIED, CommandRun, StepPackage, StepStatus, UpgradeSession, UpgradeStep
-from ossiq.service.upgrade.preview import ChangelogFetcher, build_preview
+from ossiq.service.upgrade.preview import ChangelogFetcher, build_preview, release_history_url
 from ossiq.service.upgrade.queue import build_queue, step_links, step_packages
 from ossiq.service.upgrade.runner import run_command
 from ossiq.service.upgrade.view import Outcome, UpgradeView
@@ -392,17 +392,25 @@ def changelog(env: UpgradeEnv, path: str) -> UpgradeView:
     return UpgradeView(Outcome.IN_PROGRESS, session, step, commands=next_commands(session, step), changelogs=found)
 
 
-def web_links(path: str) -> tuple[tuple[StepPackage, str], ...]:
+def web_links(path: str, *, use_api: bool = True) -> tuple[tuple[StepPackage, str], ...]:
     """Where to read the current step's changelogs on the web; nothing is fetched to get there.
+
+    Args:
+        path: The project root.
+        use_api: False sends the reader to the registry's release history instead of changelog IQ.
 
     Raises:
         UpgradeSessionError: No step is open.
     """
     session = store.load(Path(path))
     step = require_step(session, StepStatus.PENDING, *APPLIED)
-    return tuple(
-        (p, web_url(session.registry, p.registry_name, p.current, p.target)) for p in step.packages if p.is_direct
-    )
+
+    def link(package: StepPackage) -> str:
+        if use_api:
+            return web_url(session.registry, package.registry_name, package.current, package.target)
+        return release_history_url(session.registry, package.registry_name)
+
+    return tuple((p, link(p)) for p in step.packages if p.is_direct)
 
 
 def apply(env: UpgradeEnv, path: str) -> UpgradeView:

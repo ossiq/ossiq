@@ -326,6 +326,15 @@ def test_web_links_name_the_page_for_each_direct_package_without_fetching(projec
     assert url == "https://changelogiq.dev/?ecosystem=npm&package=vite&from=1.0.0&to=2.0.0"
 
 
+def test_web_links_point_at_the_registry_release_history_without_changelogiq(project: Project) -> None:
+    start(project)
+
+    ((package, url),) = engine.web_links(str(project.root), use_api=False)
+
+    assert package.name == "vite"
+    assert url == "https://www.npmjs.com/package/vite?activeTab=versions"
+
+
 def test_start_takes_the_limit_and_test_command_from_the_project_file(project: Project) -> None:
     (project.root / ".git").mkdir()
     (project.root / ".ossiq.yaml").write_text('version: 1\nupgrade:\n  limit: 1\n  test-command: "true"\n')

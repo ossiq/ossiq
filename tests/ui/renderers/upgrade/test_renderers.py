@@ -228,6 +228,29 @@ def test_console_says_so_when_a_changelog_is_missing(capsys) -> None:
     assert "Not available (not_found)" in out and "https://changelogiq.dev/?x" in out
 
 
+def test_console_points_to_the_release_history_when_changelogiq_is_off(capsys) -> None:
+    off = RangeChangelog(
+        ChangelogStatus.OFF, "", "https://www.npmjs.com/package/zod?activeTab=versions", detail="switched off"
+    )
+    view = pending_view()
+    assert view.preview is not None
+    first = view.preview.packages[0]
+    preview = StepPreview(
+        (PackagePreview(first.package, None, None, None, off), *view.preview.packages[1:]), cast(Any, None)
+    )
+
+    get_renderer(Command.UPGRADE, UserInterfaceType.CONSOLE, Settings()).render(
+        data=UpgradeView(view.outcome, view.session, view.step, preview=preview, commands=view.commands)
+    )
+
+    out = capsys.readouterr().out
+    # The narrow test console wraps the long URL onto its own line, so the two are checked apart.
+    assert "Read the changes yourself:" in out
+    assert "https://www.npmjs.com/package/zod?activeTab=versions" in out
+    assert "Not available" not in out
+    assert "(changelog IQ)" not in out
+
+
 def test_console_shows_the_tail_of_a_failing_test_run(capsys) -> None:
     step = UpgradeStep(
         1,

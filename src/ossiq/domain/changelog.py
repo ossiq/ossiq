@@ -15,6 +15,8 @@ class ChangelogStatus(StrEnum):
     NOT_FOUND = "not_found"
     RANGE_TOO_WIDE = "range_too_wide"
     UNAVAILABLE = "unavailable"
+    OFF = "off"
+    """changelog IQ is disabled (--disable-ossiq-api); `web_url` is where the user reads the changes."""
 
 
 @dataclass(frozen=True)

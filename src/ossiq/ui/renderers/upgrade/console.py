@@ -126,7 +126,8 @@ class ConsoleUpgradeRenderer(AbstractUserInterfaceRenderer):
                 self.render_changelog_summary(item.changelog)
 
     def render_changelog_summary(self, changelog: RangeChangelog) -> None:
-        self.console.print("  [bold]Changelog[/bold] [dim](changelog IQ)[/dim]")
+        source = "" if changelog.status is ChangelogStatus.OFF else " [dim](changelog IQ)[/dim]"
+        self.console.print(f"  [bold]Changelog[/bold]{source}")
         if changelog.status is not ChangelogStatus.OK:
             self.print_unavailable(changelog, indent="    ")
             self.console.print()
@@ -159,6 +160,10 @@ class ConsoleUpgradeRenderer(AbstractUserInterfaceRenderer):
         self.console.print()
 
     def print_unavailable(self, changelog: RangeChangelog, indent: str = "") -> None:
+        if changelog.status is ChangelogStatus.OFF:
+            # Chosen, not failed: no "Not available", just where to read the changes.
+            self.console.print(f"{indent}Read the changes yourself: {changelog.web_url}", highlight=False)
+            return
         detail = escape(changelog.detail or "")
         self.console.print(f"{indent}[yellow]Not available ({changelog.status.value}):[/yellow] {detail}")
         self.console.print(f"{indent}Read it on the web: {changelog.web_url}")

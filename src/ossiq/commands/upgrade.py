@@ -21,7 +21,7 @@ from ossiq.service.update.models import PlanOptions
 from ossiq.service.update.plan import plan_from_scan, plan_project
 from ossiq.service.upgrade import engine
 from ossiq.service.upgrade.engine import Planned, UpgradeEnv
-from ossiq.service.upgrade.preview import changelog_fetcher
+from ossiq.service.upgrade.preview import changelog_fetcher, release_history_fetcher
 from ossiq.service.upgrade.view import UpgradeView
 from ossiq.settings import Settings
 from ossiq.ui.registry import get_renderer
@@ -72,8 +72,14 @@ def stdout_to_stderr() -> Generator[None, None, None]:
 
 def make_env(settings: Settings, output_format: Literal["console", "agent"]) -> UpgradeEnv:
     # On stderr in both formats: it is progress, and an agent reads stdout.
-    fetch_changelog = changelog_fetcher(
-        on_wait=lambda text: typer.echo(f"  changelog IQ: {text}", err=True), base_url=settings.changelogiq_api_url
+    fetch_changelog = (
+        release_history_fetcher()
+        if settings.disable_ossiq_api
+        else changelog_fetcher(
+            settings.http_pool_size,
+            on_wait=lambda text: typer.echo(f"  changelog IQ: {text}", err=True),
+            base_url=settings.changelogiq_api_url,
+        )
     )
     if output_format == "agent":
         return UpgradeEnv(
@@ -159,7 +165,7 @@ def ask_key(allowed: list[str]) -> str:
 def choose(env: UpgradeEnv, command: str, project_path: str, view: UpgradeView) -> UpgradeView:
     """Do what the menu entry says; return the view to show next."""
     if command == "web":
-        open_web(project_path)
+        open_web(project_path, env.settings)
         return view
     if command == "skip":
         reason = typer.prompt("Why (optional)", default="", show_default=False).strip()
@@ -169,8 +175,8 @@ def choose(env: UpgradeEnv, command: str, project_path: str, view: UpgradeView) 
     return ENGINE_CALLS[command](env, project_path)
 
 
-def open_web(project_path: str) -> None:
-    for package, url in engine.web_links(project_path):
+def open_web(project_path: str, settings: Settings) -> None:
+    for package, url in engine.web_links(project_path, use_api=not settings.disable_ossiq_api):
         typer.echo(f"{package.name}: {url}")
         webbrowser.open(url)
 
@@ -262,8 +268,8 @@ def command_upgrade(
 def command_upgrade_changelog(
     ctx: typer.Context, project_path: str, web: bool, output_format: Literal["console", "agent"]
 ) -> None:
-    """Show the current step's changelogs, or with *web* open them on changelogiq.dev instead."""
+    """Show the current step's changelogs, or with *web* open them in the browser instead."""
     if web:
-        open_web(project_path)
+        open_web(project_path, ctx.obj)
         return
     command_upgrade(ctx, engine.changelog, project_path, output_format)
