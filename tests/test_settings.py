@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 import requests
 from pydantic import ValidationError
+from rich.text import Text
 from typer.testing import CliRunner
 
 import ossiq.settings
@@ -410,4 +411,5 @@ def test_an_http_pool_size_below_one_is_refused():
     result = runner.invoke(app, ["--no-cache", "--http-pool-size", "0", "help"])
 
     assert result.exit_code != 0
-    assert "--http-pool-size" in result.output
+    # Rich colors the error under CI (GITHUB_ACTIONS) and splits the option name across ANSI codes.
+    assert "--http-pool-size" in Text.from_ansi(result.output).plain
