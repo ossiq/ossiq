@@ -327,21 +327,19 @@ def main(
         typer.Option(
             "--verbose",
             "-v",
-            is_flag=True,
             envvar=f"{Settings.ENV_PREFIX}VERBOSE",
             help=f"Enable verbose output. Overrides {Settings.ENV_PREFIX}VERBOSE env var.",
         ),
     ] = None,
     silent: Annotated[
         bool | None,
-        typer.Option("--silent", is_flag=True, envvar=f"{Settings.ENV_PREFIX}SILENT", help=ARGS_HELP_SILENT),
+        typer.Option("--silent", envvar=f"{Settings.ENV_PREFIX}SILENT", help=ARGS_HELP_SILENT),
     ] = None,
     debug: Annotated[
         bool | None,
         typer.Option(
             "--debug",
             "-d",
-            is_flag=True,
             envvar=f"{Settings.ENV_PREFIX}DEBUG",
             help=ARGS_HELP_DEBUG,
         ),
@@ -350,7 +348,6 @@ def main(
         bool | None,
         typer.Option(
             "--traceback",
-            is_flag=True,
             help="Print full traceback on error instead of the summary panel.",
         ),
     ] = None,
@@ -374,7 +371,7 @@ def main(
     ] = None,
     no_cache: Annotated[
         bool,
-        typer.Option("--no-cache", is_flag=True, help="Disable persistent HTTP cache for this run."),
+        typer.Option("--no-cache", help="Disable persistent HTTP cache for this run."),
     ] = False,
     http_pool_size: Annotated[
         int | None,
@@ -403,7 +400,6 @@ def main(
         bool | None,
         typer.Option(
             "--disable-ossiq-api",
-            is_flag=True,
             envvar=f"{Settings.ENV_PREFIX}DISABLE_OSSIQ_API",
             help=ARGS_HELP_DISABLE_OSSIQ_API,
         ),
@@ -547,7 +543,7 @@ def status(
     ] = None,
     update_strategy: UpdateStrategyOption = "standard",
     strategy_override: StrategyOverrideOption = None,
-    full: Annotated[bool, typer.Option("--full", is_flag=True, help=HELP_STATUS_FULL)] = False,
+    full: Annotated[bool, typer.Option("--full", help=HELP_STATUS_FULL)] = False,
     ignore: Annotated[
         list[str] | None,
         typer.Option("--ignore", "-i", help=HELP_IGNORE_PACKAGE),
@@ -671,7 +667,7 @@ def export(
         typer.Option("--ignore", "-i", help=HELP_IGNORE_PACKAGE),
     ] = None,
     allow_partial: Annotated[bool, typer.Option("--allow-partial", help=HELP_ALLOW_PARTIAL)] = False,
-    full: Annotated[bool, typer.Option("--full", is_flag=True, help=HELP_EXPORT_FULL)] = False,
+    full: Annotated[bool, typer.Option("--full", help=HELP_EXPORT_FULL)] = False,
 ):
     """
     Export project metrics to a file
@@ -770,7 +766,7 @@ def add(
     ] = None,
     force: Annotated[
         bool,
-        typer.Option("--force", is_flag=True, help=HELP_ADD_FORCE),
+        typer.Option("--force", help=HELP_ADD_FORCE),
     ] = False,
 ):
     """
@@ -855,11 +851,11 @@ def plan(
     ignore: Annotated[list[str] | None, typer.Option("--ignore", "-i", help=HELP_IGNORE_PACKAGE)] = None,
     pin_all: Annotated[
         bool,
-        typer.Option("--pin-all", is_flag=True, help=HELP_PIN_ALL),
+        typer.Option("--pin-all", help=HELP_PIN_ALL),
     ] = False,
     rewrite_versions: Annotated[
         bool,
-        typer.Option("--rewrite-versions", is_flag=True, help=HELP_REWRITE_VERSIONS),
+        typer.Option("--rewrite-versions", help=HELP_REWRITE_VERSIONS),
     ] = False,
     override: Annotated[
         list[str] | None,
@@ -917,11 +913,11 @@ def apply(
     ignore: Annotated[list[str] | None, typer.Option("--ignore", "-i", help=HELP_IGNORE_PACKAGE)] = None,
     pin_all: Annotated[
         bool,
-        typer.Option("--pin-all", is_flag=True, help=HELP_PIN_ALL),
+        typer.Option("--pin-all", help=HELP_PIN_ALL),
     ] = False,
     rewrite_versions: Annotated[
         bool,
-        typer.Option("--rewrite-versions", is_flag=True, help=HELP_REWRITE_VERSIONS),
+        typer.Option("--rewrite-versions", help=HELP_REWRITE_VERSIONS),
     ] = False,
     override: Annotated[
         list[str] | None,
@@ -929,7 +925,7 @@ def apply(
     ] = None,
     yes: Annotated[
         bool,
-        typer.Option("--yes", "-y", is_flag=True, help="Skip confirmation prompt (for CI)"),
+        typer.Option("--yes", "-y", help="Skip confirmation prompt (for CI)"),
     ] = False,
 ):
     """Apply solver-recommended updates; shows the plan first, then confirms before executing."""
