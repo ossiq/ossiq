@@ -72,20 +72,112 @@ Under pnpm, OSS IQ reads the same variable and `.npmrc` files, and not `pnpm-wor
 [config file](configuration.md#config-file) to scan against a different registry than the one npm
 installs from.
 
-OSS IQ asks the registry without logging in. It skips the `registry` setting, and asks
-`https://registry.npmjs.org` (or `OSSIQ_NPM_REGISTRY_URL`), when:
+### Scoped registries
 
-- an `.npmrc` sets `_authToken`, `_auth` or `_password` for the registry's host, as in
-  `//npm.example.com/:_authToken=...`;
-- the URL holds credentials, as in `https://user:pass@npm.example.com/`;
-- the URL doesn't start with `http://` or `https://`. OSS IQ doesn't expand variables in `.npmrc`,
-  so it skips `registry=${NPM_REGISTRY}` too.
+A `@scope:registry` line sends one scope's packages to another registry, as it does for npm. OSS IQ
+reads these lines from the same four places as `registry`, and the highest one that sets a scope
+wins. With this project `.npmrc`, OSS IQ asks `npm.pkg.github.com` for `@acme/lib` and
+`npm.example.com` for every other package:
 
-`ossiq --debug status` names each registry it skips:
-
-```text
-[DEBUG] ... npm registry npm.example.com needs credentials; not following it
+```ini
+registry=https://npm.example.com/
+@acme:registry=https://npm.pkg.github.com/
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
 ```
+
+Each registry gets only the login whose address matches it, so the GitHub token never goes to
+`npm.example.com`. OSS IQ requests a scoped name with its slash escaped (`@acme%2Flib`), as npm does.
+
+`OSSIQ_NPM_SCOPED_REGISTRIES` beats the `.npmrc` lines. Set it to a JSON object, for example
+`{"@acme": "https://npm.pkg.github.com"}`.
+
+What happens when a scoped registry misbehaves:
+
+- **It answers 401 to every package asked of it.** The login is the problem, so the scan stops with
+  "Registry Refused Access" and names that host. This holds even when the default registry served the
+  rest, and even when the scope has a single package.
+- **It answers 403 to a package.** The registry knows you and refuses that package: you can't read
+  it, or the registry's policy blocks it. The scan leaves it out and lists it under *Ignored
+  Dependencies*, whatever the count. A scope whose only package is refused doesn't stop the scan, unless no other package loads.
+- **Its URL doesn't start with `http://` or `https://`**, for example `${ACME_REGISTRY}` while the
+  variable is unset. The scan stops with "Unusable Registry URL", which names the line and the
+  variable, as `npm install` fails on it too. Asking the default registry instead would send the
+  scope's names to it and to the public services.
+- **Its scope is private**, unless the registry only [mirrors the public one](#scopes-that-mirror-the-public-registry). OSS IQ keeps the names of its packages off OSV, GitHub, changelog IQ and download counts. [What leaves your machine](configuration.md#what-leaves-your-machine) shows what that costs and how to opt in.
+- **The lockfile records a package from another host** than the one your config now routes it to.
+  The report warns "Installed from another registry than your config asks now", with each
+  package and both hosts. The versions in the lockfile might not exist at the new registry. OSS IQ
+  compares hosts only, and ignores `registry.npmjs.org` because npm rewrites it to your registry.
+
+### Scopes that mirror the public registry
+
+A proxy such as Artifactory or Nexus serves public packages under a scope as well as private ones.
+OSS IQ clears a package of its private status when every installed copy of it is a public release.
+
+1. The lockfile records an `integrity` hash for each installed tarball.
+2. The public npm registry signs the name, version and hash of each release it publishes. A proxy
+   passes the signature on with the package's metadata.
+3. A package is public when every copy carries a valid signature for its own name, version and
+   hash. OSS IQ checks the signatures with npm's public keys, which ship with OSS IQ.
+
+The check uses the metadata the scan already fetched, so nothing leaves your machine. The package
+stays private when:
+
+- a copy has no SHA-512 hash, as in lockfiles from npm 6 and older;
+- the registry drops npm's signatures from the metadata it serves;
+- npm signed the release with a key newer than your OSS IQ release.
+
+A name you list under `registries.private-packages` stays private whatever its signature says.
+
+### Logging in to the registry
+
+OSS IQ logs in to the registry the way npm does, from the same `.npmrc` lines, and keeps no secret
+of its own. Each line names a registry's address, and a request uses the line whose address matches
+its URL longest:
+
+| `.npmrc` line | OSS IQ sends |
+|---|---|
+| `//npm.example.com/:_authToken=<token>` | `Authorization: Bearer <token>` |
+| `//npm.example.com/:_auth=<base64 of user:password>` | `Authorization: Basic ...` |
+| `//npm.example.com/:username=<user>` with `//npm.example.com/:_password=<base64 password>` | `Authorization: Basic ...` |
+| `registry=https://user:password@npm.example.com/` | `Authorization: Basic ...`, and the URL OSS IQ asks has no credentials |
+
+When a registry has more than one of these, a token beats `_auth`, which beats `username` with
+`_password`. A line in a higher layer beats the same line in a lower one. OSS IQ reads only lines
+that name an address, as npm 9 and later does, so a bare `_authToken=<token>` sets nothing.
+
+`${VAR}` in an `.npmrc` key or value expands from the environment, as in npm. This is how
+`actions/setup-node` passes a token: it writes
+`//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}` to a user `.npmrc` that
+`npm_config_userconfig` names, and sets `NODE_AUTH_TOKEN` in the job. `registry=${NPM_REGISTRY}`
+works the same way once you set the variable.
+
+In a pnpm project, OSS IQ ignores a login line in the project `.npmrc` that names a variable, as
+pnpm does. That file is committed, so a pull request could point the line at its own host and
+collect the token. Put such a line in your user `.npmrc` instead.
+
+OSS IQ sends a login only to URLs under the address its line names:
+
+- Download counts come from `api.npmjs.org`, so they never carry a private registry's token.
+- `requests` drops the header when the registry redirects to another host.
+- The token isn't written to the HTTP cache, to `--debug` output or to the `--verbose` settings.
+
+If a line names a variable that isn't set, OSS IQ asks the registry without a token. A public
+registry answers, so a repository whose `.npmrc` holds a publish token for `registry.npmjs.org`
+still scans on a machine without it. A private registry answers 401, and the scan stops with
+"Registry Refused Access" after the first few refused requests. Its hint says what to do next:
+
+| The hint says | Because |
+|---|---|
+| No `.npmrc` line sets a token for this registry | No line's address matches the registry URL. The hint gives the line to add |
+| `<line>` reads the token from `NPM_TOKEN`, which is not set | The line names a variable the environment doesn't have |
+| The registry refused the token from `<line>` | The token is expired, revoked or can't read these packages |
+
+When the `registry` URL doesn't start with `http://` or `https://`, the scan stops with "Unusable
+Registry URL" instead of asking `https://registry.npmjs.org`. That includes
+`registry=${NPM_REGISTRY}` while `NPM_REGISTRY` is unset. `OSSIQ_NPM_REGISTRY_URL` replaces the
+`registry` setting, so the scan doesn't stop when you set it. It still gets the login its address
+matches, so you can point a scan at a mirror and keep the `.npmrc` token.
 
 The registry setting covers package metadata only. Download counts still come from
 `api.npmjs.org`, and CVE data from OSV. To move those, see
@@ -117,8 +209,8 @@ than the plan picked, the run ends with "Update Incomplete".
 
 - **`apply` and `add` need pnpm 10 or later on your `PATH`.** Without it, the run stops and leaves
   the project files as they were.
-- **Scoped registries are not read.** OSS IQ ignores `@myorg:registry=...` lines and looks up
-  `@myorg/*` packages in the default registry.
+- **`ossiq upgrade` doesn't check scopes for mirrors.** It treats every scope routed to its own
+  registry as private, so a mirrored package gets no changelog there.
 - **Older lockfiles are not read.** npm's `lockfileVersion` 1 and pnpm lockfiles older than 9.0
   stop the scan with a parsing error.
 - **OSS IQ scans only the root project of a pnpm workspace.** It reads the root importer (`.`) of

@@ -19,15 +19,16 @@ Every fetch returns its outcome as a value alongside its data:
 | `unreachable` | nothing came back — connection, timeout or HTTP failure |
 | `rate_limited` | the source's quota was exhausted mid-scan |
 
-Four of the eight scan steps report one:
+Five of the eight scan steps report one:
 
 | Step | Reports status? | Why |
 |---|---|---|
+| `packages` (package registry) | ✅ | one request per package. A package the registry does not return is left out of the scan and listed under the ignored dependencies |
 | `repositories` (GitHub) | ✅ | up to five fetches — repo info, branch protection, commits, activity, READMEs — combined into one status. Commits, activity and READMEs run only when maintenance is measured on your machine |
 | `maintenance` (changelog IQ) | ✅ | one batch, one request per direct dependency on GitHub. Absent with `--disable-ossiq-api`, `--cutoff-date` and `--no-stability` |
 | `vulnerabilities` (OSV) | ✅ | one batch |
 | `epss` (api.first.org) | ✅ | one batch |
-| `packages`, `versions` | ❌ | per-package cached registry reads, not one batch run — deferred deliberately |
+| `versions` | ❌ | reads the documents `packages` already fetched, so it has no outcome of its own |
 | `project`, `solver` | ❌ | no external data source; a status would be a category error |
 
 ```{note}
@@ -48,7 +49,8 @@ output:
 | **EPSS** | CVEs present, all unscored | The strategy treats unscored as exploitable and moves **more** packages than usual; triage sees no scores, finds no exploit signal, and falls back to `retain`/`refactor`. The two disagree — correctly. |
 | **GitHub** (`repositories`) | no maintenance state, no stability, weaker deprecation evidence | No `end_of_life` motive unless a registry marker exists, so `--update-strategy deprecation` under-reports. `Find alternative` / `Consider alternative` never fire. Triage cannot reach `refactor` or `evict`. |
 | **changelog IQ** (`maintenance`) | the packages it could not answer for get the registry-data verdict: push age, release age and registry deprecation markers, with no commit, engagement or README evidence | The same gaps as GitHub above, for the affected packages only. The warning suggests `--disable-ossiq-api` to measure them on your machine. |
-| **Registry** (`packages`, `versions`) | **not tracked** | A thin or failed registry read degrades the ladder itself, with no status to show for it. |
+| **Registry** (`packages`) | each package the registry did not return is missing from every list: no record, no CVE check, no recommendation | The package stays at its installed version. It is named under *Ignored Dependencies* with its cause and in a warning, so it never reads as clean. `--update-strategy security` does not refuse over it. A registry that answers `401` to its first five requests, or to every package asked of it, stops the scan with "Registry Refused Access" and names the host. That includes a scoped registry beside a default one that served the rest. A `403` only leaves out the package it refuses |
+| **Registry**, installed version not listed | the package loads, but its installed release is absent from the registry's metadata | A warning says the release may be blocked or removed by your registry. The package keeps its CVEs and gets a recommendation as usual |
 
 ## Where degradation is visible
 
@@ -61,6 +63,8 @@ output:
 | `export` | `metadata.data_completeness`, including per-source `failures[]` and `api_budgets[]` | ✅ |
 | HTML report | an **Incomplete data** banner above the table, naming each degraded source and carrying `metadata.warnings` | ✅ |
 | Exit code | non-zero (MCP: a titled error) when `--update-strategy security`/`deprecation` ran without vulnerability data. Every other tier still exits 0 | ✅ opt out with `--allow-partial` |
+
+A failure's `reason` is `not_found`, `rate_limited`, `unavailable`, `unauthorized`, `rejected`, `empty_response`, `aborted` or `unknown`. `unauthorized` is a `401`: the source doesn't accept the login. `rejected` is any other `4xx`, such as a `403` for a package you can't read. The JSON `export` reports a `401` as `rejected`, because that is the only `4xx` cause every released schema lists.
 
 ```{note}
 Every surface now says so, but they do not say it equally well. Machine-readable output
