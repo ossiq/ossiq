@@ -296,7 +296,7 @@ def registry_packages(settings: Settings) -> tuple[dict[str, Package], dict[str,
     ):
         if not names:
             continue
-        fetched = api.packages_info_batch(names)
+        fetched = api.packages_info_batch(names).data
         packages.update(fetched)
         for name, package in fetched.items():
             versions = list(api.package_versions(name))
@@ -322,7 +322,9 @@ def build_rows() -> tuple[list[Row], ActivityCoverage]:
     # fully offline and deterministic. `rm` the file (path printed below) to force a fresh sample.
     cache_path = calibrate_cache_path(settings)
     print(f"cache: {cache_path}  (rm to force a fresh sample)")
-    install_requests_cache(cache_path, settings.stability_cache_ttl, settings.stability_cache_ttl)
+    install_requests_cache(
+        cache_path, settings.stability_cache_ttl, settings.stability_cache_ttl, settings.github_api_url
+    )
 
     counter = ResourceLimitCounter()
     logging.getLogger("ossiq.clients.client_github").addHandler(counter)

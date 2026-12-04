@@ -13,6 +13,7 @@ from packaging.version import Version
 from ossiq.domain.common import ConstraintType, CveDatabase, ProjectPackagesRegistry, SignalCoverage
 from ossiq.domain.cve import CVE, Severity
 from ossiq.domain.package import Package
+from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.project import ConstraintSource, IncomingEdge, InstalledCopy
 from ossiq.domain.repository import Repository
 from ossiq.domain.version import PackageVersion, VersionsDifference
@@ -172,6 +173,33 @@ class TestBuildRecords:
             SignalCoverage.NO_REPOSITORY,
             SignalCoverage.REPOSITORY_UNAVAILABLE,
         ]
+
+    def test_a_private_package_is_flagged_has_no_registry_page_and_reads_as_withheld(self):
+        private, public = make_package("@acme/lib"), make_package("lodash")
+        for package in (private, public):
+            package.repo_url = f"https://github.com/owner/{package.name.rpartition('/')[2]}"
+            package.package_url = f"https://www.npmjs.com/package/{package.name}/"
+        prefetched = make_prefetched(
+            {"@acme/lib": private, "lodash": public}, [("@acme/lib", "1.0.0"), ("lodash", "1.0.0")]
+        )
+        prefetched.private_names = PrivateNames(patterns=("@acme/*",))
+
+        acme, lodash = build_records([make_dep("@acme/lib"), make_dep("lodash")], make_version_rules(), prefetched)
+
+        assert (acme.is_private, acme.package_url, acme.signal_coverage) == (True, None, SignalCoverage.WITHHELD)
+        assert (lodash.is_private, lodash.package_url) == (False, "https://www.npmjs.com/package/lodash/")
+        assert lodash.signal_coverage == SignalCoverage.REPOSITORY_UNAVAILABLE
+
+    def test_a_private_package_the_project_shares_with_github_is_not_withheld(self):
+        package = make_package("@acme/lib")
+        package.repo_url = "https://github.com/owner/lib"
+        prefetched = make_prefetched({"@acme/lib": package}, [("@acme/lib", "1.0.0")])
+        prefetched.private_names = PrivateNames(patterns=("@acme/*",), shared_with=frozenset({EgressService.GITHUB}))
+
+        (record,) = build_records([make_dep("@acme/lib")], make_version_rules(), prefetched)
+
+        assert record.is_private
+        assert record.signal_coverage == SignalCoverage.REPOSITORY_UNAVAILABLE
 
     def test_commit_gap_is_reported_for_direct_deps_only(self):
         # Commits are fetched for direct dependencies alone, so a transitive package without them

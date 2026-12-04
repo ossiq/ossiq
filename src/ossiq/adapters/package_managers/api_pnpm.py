@@ -24,7 +24,14 @@ from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.package_managers.npm import manifest
 from ossiq.adapters.package_managers.npm.constants import MANIFEST_FILE
 from ossiq.adapters.package_managers.npm.engines import declared_engine_floors
-from ossiq.adapters.package_managers.npm.settings import npm_config_layers, registry_from_npm_layers
+from ossiq.adapters.package_managers.npm.settings import (
+    PROJECT_LAYER,
+    npm_config_layers,
+    npm_credentials,
+    npm_scoped_registries,
+    read_npmrc,
+    registry_from_npm_layers,
+)
 from ossiq.adapters.package_managers.npm.writer import add_peer_repairs, apply_direct_specs
 from ossiq.adapters.package_managers.pnpm.constants import WORKSPACE_FILE
 from ossiq.adapters.package_managers.pnpm.lockfile import (
@@ -42,6 +49,7 @@ from ossiq.adapters.package_managers.pnpm.settings import (
 )
 from ossiq.adapters.package_managers.pnpm.writer import edit_exclusions, edit_workspace, load_workspace
 from ossiq.adapters.package_managers.utils import find_lockfile_parser
+from ossiq.domain.common import RegistryCredential
 from ossiq.domain.exceptions import (
     ApplicationError,
     PackageManagerExecutionError,
@@ -68,7 +76,9 @@ COOLDOWN_REFUSED_HINT = (
 )
 
 
-def fetch_declared_ranges(parents: Iterable[NodeKey], settings: Settings) -> DeclaredRanges:
+def fetch_declared_ranges(
+    parents: Iterable[NodeKey], settings: Settings, credentials: Mapping[str, RegistryCredential] | None = None
+) -> DeclaredRanges:
     """Fetch what each registry package declares for its dependencies, which pnpm-lock.yaml leaves out.
 
     The solver's hard clauses for transitive packages come from these ranges. Same contract as the
@@ -79,6 +89,7 @@ def fetch_declared_ranges(parents: Iterable[NodeKey], settings: Settings) -> Dec
     Args:
         parents: The (name, version) of each package to look up.
         settings: Scan settings, for the registry client.
+        credentials: What the project's `.npmrc` sends to a registry, by URL prefix.
 
     Returns:
         {(name, version): {dependency name: declared range}}, optional dependencies included.
@@ -86,22 +97,26 @@ def fetch_declared_ranges(parents: Iterable[NodeKey], settings: Settings) -> Dec
     parents = list(parents)
     if not parents:
         return {}
-    registry = PackageRegistryApiNpm(settings)
+    registry = PackageRegistryApiNpm(settings, credentials)
     try:
-        registry.packages_info_batch(list(dict.fromkeys(name for name, _ in parents)))
+        delivered = registry.packages_info_batch(list(dict.fromkeys(name for name, _ in parents))).data
     except (ApplicationError, requests.RequestException) as exc:
         logger.debug("pnpm: declared ranges are unavailable: %s", exc)
         return {}
+    # A parent the registry did not return keeps no entry; the others keep theirs.
     return {
         (name, version): {
             **registry.package_version_optional_requires(name, version),
             **registry.package_version_requires(name, version),
         }
         for name, version in parents
+        if name in delivered
     }
 
 
-def fetch_publish_dates(copies: Iterable[NodeKey], settings: Settings) -> dict[NodeKey, datetime]:
+def fetch_publish_dates(
+    copies: Iterable[NodeKey], settings: Settings, credentials: Mapping[str, RegistryCredential] | None = None
+) -> dict[NodeKey, datetime]:
     """Fetch when each (name, version) was published, which pnpm-lock.yaml leaves out.
 
     The scan fetches the same documents, so they come from the HTTP cache by then. A release the
@@ -112,6 +127,7 @@ def fetch_publish_dates(copies: Iterable[NodeKey], settings: Settings) -> dict[N
     Args:
         copies: The (name, version) of each release to look up.
         settings: Scan settings, for the registry client.
+        credentials: What the project's `.npmrc` sends to a registry, by URL prefix.
 
     Returns:
         {(name, version): publish time} for every release the registry could date.
@@ -119,7 +135,7 @@ def fetch_publish_dates(copies: Iterable[NodeKey], settings: Settings) -> dict[N
     wanted = set(copies)
     if not wanted:
         return {}
-    registry = PackageRegistryApiNpm(settings)
+    registry = PackageRegistryApiNpm(settings, credentials)
     try:
         registry.packages_info_batch(sorted({name for name, _ in wanted}))
     except (ApplicationError, requests.RequestException) as exc:
@@ -272,6 +288,20 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
         # pnpm reads the same `.npmrc` layers for `registry` as npm does.
         return registry_from_npm_layers(npm_config_layers(Path(project_path), os.environ))
 
+    @staticmethod
+    def registry_scopes(project_path: str) -> Mapping[str, str]:
+        return npm_scoped_registries(npm_config_layers(Path(project_path), os.environ))
+
+    def registry_credentials(self) -> Mapping[str, RegistryCredential]:
+        root = Path(self.project_path)
+        layers = npm_config_layers(root, os.environ)
+        # pnpm expands no `${VAR}` in the committed project `.npmrc`, where a pull request could point a
+        # token line at its own host, so such a line sends nothing. The other layers read as npm reads them.
+        layers[PROJECT_LAYER] = {
+            key: value for key, value in read_npmrc(root / ".npmrc").items() if "${" not in f"{key}{value}"
+        }
+        return npm_credentials(layers)
+
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()
         self.settings = settings
@@ -299,7 +329,9 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
             project_data: The decoded package.json, for the version and the overrides OSS IQ wrote.
         """
         root = (project_name, project_data.get("version", "0.0.0"))
-        declared_ranges = fetch_declared_ranges(registry_parents(lockfile_data), self.settings)
+        declared_ranges = fetch_declared_ranges(
+            registry_parents(lockfile_data), self.settings, self.registry_credentials()
+        )
         builder = PnpmTreeBuilderV9(lockfile_data, root, declared_ranges)
         ossiq_overrides: dict[str, str] = project_data.get("ossiq:metadata", {}).get("overrides", {})
         dependency_tree = builder.build_graph(project_name, ossiq_overrides)
@@ -374,7 +406,7 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
             os.environ,
             pnpm_settings_layers(root, os.environ),
             days=days,
-            published=fetch_publish_dates(wanted, self.settings),
+            published=fetch_publish_dates(wanted, self.settings, self.registry_credentials()),
             picks=picks,
             forced=forced,
             now=datetime.now(UTC),

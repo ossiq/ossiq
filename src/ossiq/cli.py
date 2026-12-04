@@ -493,7 +493,7 @@ def main(
 
     if not no_cache:
         cache_file = install_requests_cache(
-            settings.cache_destination, settings.cache_ttl, settings.stability_cache_ttl
+            settings.cache_destination, settings.cache_ttl, settings.stability_cache_ttl, settings.github_api_url
         )
         legacy_cache = settings_module.LEGACY_CONFIG_PATH.parent / "cache.sqlite3"
         freed = remove_legacy_cache(legacy_cache, cache_file)

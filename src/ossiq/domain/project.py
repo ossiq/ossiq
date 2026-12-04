@@ -92,6 +92,8 @@ class InstalledCopy:
     version: str
     edges: tuple[IncomingEdge, ...]
     constraint_info: ConstraintSource
+    integrity: str | None = None
+    """The lockfile's hash of this copy's tarball, in the `sha512-<base64>` form npm writes; None if it has none."""
 
 
 @dataclass(order=True)
@@ -117,6 +119,8 @@ class Dependency:
     version_constraint_declared: str | None = None
     source: str | None = None
     required_engine: str | None = None
+    # The lockfile's hash of the tarball (npm and pnpm record it); what proves a copy is a public release.
+    integrity: str | None = field(default=None, compare=False)
     categories: list[str] = field(default_factory=list, compare=False)
 
     # PyPI extras requested for this dependency, e.g. ["security", "tests"] for requests[security,tests]

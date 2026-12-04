@@ -11,15 +11,19 @@ from unittest.mock import ANY, patch
 import pytest
 import requests
 import requests_cache
+from requests_cache.policy.expiration import get_url_expiration
 
 import ossiq.clients
+from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.clients import (
     CACHE_FORMAT_VERSION,
     CACHE_RETENTION_SECONDS,
     CACHE_SERIALIZER,
     GITHUB_USER_URL,
+    REGISTRY_CACHE_TTL_SECONDS,
     decompress_payload,
     install_requests_cache,
+    login_scoped_key,
     maintain_cache,
     prepare_for_cache,
     remove_legacy_cache,
@@ -27,17 +31,19 @@ from ossiq.clients import (
 )
 from ossiq.clients.client_github import GITHUB_API
 from ossiq.clients.client_github_oauth import GithubOAuthClient, OAuthFailure
+from ossiq.domain.common import RegistryCredential
 from ossiq.domain.github_auth import DeviceChallenge, GithubCredentials
+from ossiq.settings import Settings
 
 
 def test_install_requests_cache_sets_stability_url_ttls(tmp_path):
     cache_file = tmp_path / "cache.sqlite3"
     with patch("ossiq.clients.requests_cache.install_cache") as install_cache:
-        installed = install_requests_cache(str(cache_file), 24, 168)
+        installed = install_requests_cache(str(cache_file), 24, 168, GITHUB_API)
 
     install_cache.assert_called_once_with(
         backend=ANY,
-        expire_after=24 * 3600,
+        expire_after=REGISTRY_CACHE_TTL_SECONDS,
         urls_expire_after={
             # A replayed quota reading is worse than none, so the pre-flight check never caches.
             "*/rate_limit*": requests_cache.DO_NOT_CACHE,
@@ -48,19 +54,46 @@ def test_install_requests_cache_sets_stability_url_ttls(tmp_path):
             # A changelog can carry a "temporarily unavailable" notice the API itself marks no-store.
             "*changelogiq.dev*": requests_cache.DO_NOT_CACHE,
             GITHUB_USER_URL: requests_cache.DO_NOT_CACHE,
-            "*/commits*": 168 * 3600,
-            "*/graphql*": 168 * 3600,
-            "*/readme*": 168 * 3600,
-            "*/branches/*": 168 * 3600,
+            "*/repos/*/commits*": 168 * 3600,
+            f"{GITHUB_API}/graphql": 168 * 3600,
+            "*/repos/*/readme*": 168 * 3600,
+            "*/repos/*/branches/*": 168 * 3600,
+            "*api.github.com*": 24 * 3600,
+            "*api.first.org*": 24 * 3600,
+            "*api.npmjs.org*": 24 * 3600,
+            "*pypistats.org*": 24 * 3600,
         },
         allowable_methods=("GET", "POST"),
         allowable_codes=(200,),
         filter_fn=prepare_for_cache,
+        key_fn=login_scoped_key,
     )
     backend = install_cache.call_args.kwargs["backend"]
     assert Path(backend.db_path) == cache_file == installed
     # requests-cache stores a copy of the pipeline, so compare by name.
     assert backend.responses.serializer.name == CACHE_SERIALIZER.name
+
+
+@pytest.mark.parametrize(
+    ("url", "ttl_hours"),
+    [
+        (f"{GITHUB_API}/graphql", 168),
+        (f"{GITHUB_API}/repos/o/r/readme", 168),
+        (f"{GITHUB_API}/repos/o/r/commits?per_page=100", 168),
+        (f"{GITHUB_API}/repos/o/r/rules/branches/main", 168),
+        (f"{GITHUB_API}/repos/o/r", 24),
+        # Registry paths that only look like GitHub's keep the registry TTL (None: no URL rule matches).
+        ("https://registry.npmjs.org/graphql", None),
+        ("https://pypi.org/simple/graphql-core/", None),
+        ("https://pypi.org/pypi/readme-renderer/json", None),
+    ],
+)
+def test_stability_ttl_reaches_only_github(tmp_path, url, ttl_hours):
+    with patch("ossiq.clients.requests_cache.install_cache") as install_cache:
+        install_requests_cache(str(tmp_path / "cache.sqlite3"), 24, 168, GITHUB_API)
+
+    rules = install_cache.call_args.kwargs["urls_expire_after"]
+    assert get_url_expiration(url, rules) == (ttl_hours * 3600 if ttl_hours else None)
 
 
 def make_response(vary: str | None) -> requests.Response:
@@ -106,7 +139,7 @@ def install_cache(tmp_path):
     cache_file = tmp_path / "cache.sqlite3"
 
     def install():
-        install_requests_cache(str(cache_file), 24, 168)
+        install_requests_cache(str(cache_file), 24, 168, GITHUB_API)
         return cache_file
 
     yield install
@@ -188,6 +221,66 @@ def test_redirect_hops_are_stored_without_the_authorization_header(install_cache
     # Control: the hop itself is stored, so the scan looks where the token used to be.
     assert b"/repos/a/old" in stored
     assert b"ghp_REDIRECTSECRET" not in stored
+
+
+def test_a_registry_token_never_reaches_the_cache_file_even_on_a_redirect_hop(install_cache, httpserver):
+    cache_file = install_cache()
+    # A same-host redirect keeps the Authorization header, so the hop is sent with the token.
+    httpserver.expect_request("/repo/ok").respond_with_data(
+        "", status=301, headers={"Location": httpserver.url_for("/repo/moved")}
+    )
+    httpserver.expect_request("/repo/moved").respond_with_json({"name": "ok", "dist-tags": {"latest": "1.0.0"}})
+    credential = RegistryCredential("the line", "Bearer npm_REGISTRYSECRET")
+    api = PackageRegistryApiNpm(
+        Settings(npm_registry_url=httpserver.url_for("/repo")),
+        {f"//{httpserver.host}:{httpserver.port}/": credential},
+    )
+
+    assert list(api.packages_info_batch(["ok"]).data) == ["ok"]
+    stored = cached_payloads(cache_file)
+
+    # Control: the hop itself is stored.
+    assert b"/repo/ok" in stored
+    assert b"npm_REGISTRYSECRET" not in stored
+
+
+def test_a_response_is_replayed_only_to_the_login_it_was_fetched_with(install_cache, httpserver):
+    install_cache()
+    httpserver.expect_ordered_request("/repo/pkg").respond_with_json({"name": "alice-sees-this"})
+    httpserver.expect_ordered_request("/repo/pkg").respond_with_json({"name": "bob-sees-this"})
+    httpserver.expect_ordered_request("/repo/pkg").respond_with_json({"name": "anonymous-sees-this"})
+    url = httpserver.url_for("/repo/pkg")
+
+    alice = requests.get(url, headers={"Authorization": "Bearer alice"}, timeout=5)
+    alice_again = requests.get(url, headers={"Authorization": "Bearer alice"}, timeout=5)
+    bob = requests.get(url, headers={"Authorization": "Bearer bob"}, timeout=5)
+    anonymous = requests.get(url, timeout=5)
+
+    assert getattr(alice_again, "from_cache", False) and alice_again.json() == alice.json()
+    assert bob.json() == {"name": "bob-sees-this"}
+    assert anonymous.json() == {"name": "anonymous-sees-this"}
+
+
+def test_the_key_tells_logins_apart_everywhere_but_on_githubs_api():
+    def key(url: str, token: str | None) -> str:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        return login_scoped_key(requests.Request("GET", url, headers=headers).prepare())
+
+    registry = "https://npm.corp.example/pkg"
+    assert key(registry, "a") != key(registry, "b") != key(registry, None)
+    assert key(registry, "a") == key(registry, "a")
+    github = f"{GITHUB_API}/repos/a/b"
+    assert key(github, "a") == key(github, "b") == key(github, None)
+
+
+def test_a_registry_response_stays_fresh_for_30_minutes_not_a_day(install_cache, httpserver):
+    install_cache()
+    httpserver.expect_request("/repo/pkg").respond_with_json({"name": "pkg"})
+
+    response = requests.get(httpserver.url_for("/repo/pkg"), timeout=5)
+
+    assert isinstance(response, requests_cache.OriginalResponse) and response.expires is not None
+    assert (response.expires - response.created_at).total_seconds() == pytest.approx(REGISTRY_CACHE_TTL_SECONDS, abs=1)
 
 
 def test_stored_responses_are_compressed(install_cache, httpserver):

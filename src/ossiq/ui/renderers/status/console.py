@@ -22,6 +22,7 @@ from ossiq.messages import (
     HELP_STATUS_COVERAGE_NO_REPOSITORY,
     HELP_STATUS_COVERAGE_REPOSITORY_UNAVAILABLE,
     HELP_STATUS_COVERAGE_UNSUPPORTED_HOST,
+    HELP_STATUS_COVERAGE_WITHHELD,
     HELP_STATUS_PACKAGE_MANAGER_HOLD,
     HELP_STATUS_PEER_MISSING,
     HELP_STATUS_PEER_OUT_OF_REACH,
@@ -72,6 +73,7 @@ COVERAGE_LABELS: dict[SignalCoverage, str] = {
     SignalCoverage.ACTIVITY_UNAVAILABLE: HELP_STATUS_COVERAGE_ACTIVITY_UNAVAILABLE,
     SignalCoverage.UNSUPPORTED_HOST: HELP_STATUS_COVERAGE_UNSUPPORTED_HOST,
     SignalCoverage.NO_REPOSITORY: HELP_STATUS_COVERAGE_NO_REPOSITORY,
+    SignalCoverage.WITHHELD: HELP_STATUS_COVERAGE_WITHHELD,
 }
 """The coverage panel's rows, failed fetches first: those are the states that also raised the
 scan's degraded warning, so they are what a reader arrives looking for. FULL is absent by design —

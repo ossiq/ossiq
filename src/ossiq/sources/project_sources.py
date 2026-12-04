@@ -19,7 +19,12 @@ from ossiq.domain.policy import Policy
 from ossiq.messages import HINT_NO_PACKAGE_MANAGER, WARNING_MULTIPLE_REGISTRY_TYPES
 from ossiq.settings import Settings
 from ossiq.sources.core import AbstractProjectSources
-from ossiq.sources.project_config import find_project_config, load_http_pool_size, load_project_policy
+from ossiq.sources.project_config import (
+    find_project_config,
+    load_http_pool_size,
+    load_private_names,
+    load_project_policy,
+)
 from ossiq.strategy.overrides import StrategyPlan
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY, PRERELEASE_TIERS
 
@@ -125,8 +130,13 @@ class ProjectSources(AbstractProjectSources):
         self.packages_manager = packages_manager
         # The manager's settings also carry the registry its project config names.
         self.settings = packages_manager.settings
+        self.private_names = load_private_names(
+            config_path, self.settings.npm_scoped_registries, self.settings.npm_registry_url
+        )
         self.packages_registry = create_package_registry_api(
-            packages_manager.package_manager_type.package_registry, self.settings
+            packages_manager.package_manager_type.package_registry,
+            self.settings,
+            packages_manager.registry_credentials(),
         )
         self.release_cutoff = packages_manager.release_cutoff()
 

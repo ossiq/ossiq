@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 import requests
 
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
-from ossiq.domain.common import ConstraintType
+from ossiq.domain.common import ConstraintType, SourceFetch
 from ossiq.domain.packages_manager import NPM
 from ossiq.domain.project import ConstraintSource, Dependency, Project
 from ossiq.domain.version import PackageVersion
@@ -68,7 +68,7 @@ def make_project(deps: dict[str, Dependency], has_lockfile: bool = False) -> Pro
 
 def make_registry(versions_by_name: dict[str, list[PackageVersion]]) -> MagicMock:
     registry = MagicMock()
-    registry.packages_info_batch.return_value = {name: MagicMock() for name in versions_by_name}
+    registry.packages_info_batch.return_value = SourceFetch({name: MagicMock() for name in versions_by_name})
     registry.package_versions.side_effect = lambda name: versions_by_name.get(name, [])
     return registry
 
@@ -300,7 +300,7 @@ class TestResolveLibraryConstraints:
         project = make_project({"express": express, "lodash": lodash}, has_lockfile=False)
 
         registry = MagicMock()
-        registry.packages_info_batch.return_value = {"express": MagicMock(), "lodash": MagicMock()}
+        registry.packages_info_batch.return_value = SourceFetch({"express": MagicMock(), "lodash": MagicMock()})
 
         def versions_side_effect(name):
             if name == "express":
@@ -329,7 +329,9 @@ def make_pkg_mock(latest_version: str | None) -> MagicMock:
 def make_upgrade_registry(packages: dict[str, str | None]) -> MagicMock:
     """Registry mock where packages maps name → latest_version string (or None)."""
     registry = MagicMock()
-    registry.packages_info_batch.return_value = {name: make_pkg_mock(ver) for name, ver in packages.items()}
+    registry.packages_info_batch.return_value = SourceFetch(
+        {name: make_pkg_mock(ver) for name, ver in packages.items()}
+    )
     registry.rewrite_specifier.side_effect = lambda spec, ver, **kw: PackageRegistryApiNpm.rewrite_specifier(spec, ver)
     return registry
 
@@ -426,7 +428,7 @@ class TestComputeUpgradePaths:
 
         registry = MagicMock()
         # express missing from result, react has a new major
-        registry.packages_info_batch.return_value = {"react": make_pkg_mock("18.3.1")}
+        registry.packages_info_batch.return_value = SourceFetch({"react": make_pkg_mock("18.3.1")})
         registry.rewrite_specifier.side_effect = lambda spec, ver, **kw: PackageRegistryApiNpm.rewrite_specifier(
             spec, ver
         )

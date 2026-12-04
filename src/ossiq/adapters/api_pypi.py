@@ -2,7 +2,6 @@
 Implementation of Package Registry API client for PyPI
 """
 
-import copy
 import logging
 from collections.abc import Iterable, Mapping
 
@@ -16,8 +15,7 @@ from ossiq.adapters.package_managers.api_pypi import batch_fetch_requires_dist
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_pypi import PypiBatchStrategy, PypiSimpleIndexBatchStrategy
 from ossiq.clients.common import make_session
-from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RegistryStatus
-from ossiq.domain.exceptions import UnableLoadPackage
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RegistryStatus, SourceFetch
 from ossiq.domain.package import Package
 from ossiq.domain.provenance import TrustTier
 from ossiq.domain.requirement_scope import RequirementScope
@@ -318,11 +316,13 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         self.session = make_session(settings.http_pool_size)
         self.packages = {}
         self.releases = {}
+        self.unavailable = {}
+        self.registry_url = settings.pypi_json_url
         # Raw requires_dist per release, as published; what applies is decided per read, under the
         # scope in force, so a scope set after a warm-up still takes effect.
         self._version_requires_raw: dict[tuple[str, str], list[str]] = {}
         self._version_requires_cache: dict[tuple[str, str], dict[str, str]] = {}
-        self._strategy = PypiBatchStrategy(self.session, settings.pypi_json_url)
+        self._strategy = PypiBatchStrategy(self.session, self.registry_url)
         self._batch_client = BatchClient(self._strategy)
         # PEP 792 status per package, from the Simple API. A name missing here means the request
         # failed, which is not the same as the index saying nothing (that is an empty dict).
@@ -416,12 +416,12 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
             pass
         return None
 
-    def packages_info_batch(self, names: list[str]) -> dict[str, Package]:
+    def packages_info_batch(self, names: list[str]) -> SourceFetch[dict[str, Package]]:
         """
-        Fetch PyPI info for a list of packages in parallel, returning name -> Package.
-        Packages already stored are served without a network request.
+        Fetch PyPI info for a list of packages in parallel.
+        Packages already stored, or already known to be unavailable, cost no network request.
         """
-        names_to_fetch = [n for n in names if n not in self.packages]
+        names_to_fetch = [n for n in names if n not in self.packages and n not in self.unavailable]
 
         # The Simple page goes first: a release's trust tier needs its provenance when the JSON
         # document is turned into versions, and that lets each document be dropped as it arrives.
@@ -429,13 +429,7 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         for chunk_data in self._batch_client.run_batch(names_to_fetch):
             for name, data in chunk_data.items():
                 self.store_project(name, data)
-
-        for name in names:
-            if name not in self.packages:
-                raise UnableLoadPackage(name)
-
-        # A copy, because the scan adjusts `latest_version` on what it is handed.
-        return {name: copy.copy(self.packages[name]) for name in names}
+        return self.fetch_result(names, self._batch_client.last_summary)
 
     def store_project(self, name: str, data: dict) -> None:
         """Turn one registry document into its Package and releases, then let the document go."""
@@ -464,9 +458,9 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         Fetch PyPI versions for a given package, served from what `packages_info_batch` stored
         and fetching if not stored yet.
         """
-        if package_name not in self.releases:
+        if package_name not in self.releases and package_name not in self.unavailable:
             self.packages_info_batch([package_name])
-        return list(self.releases[package_name])
+        return list(self.releases.get(package_name, []))
 
     def build_package_versions(self, package_name: str, data: dict) -> Iterable[PackageVersion]:
         """

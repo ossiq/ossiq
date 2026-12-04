@@ -2027,6 +2027,8 @@ class TestExportProfiles:
             "installed_version",
             # A fix the cutoff refuses is the one thing the user can act on for a stuck CVE.
             "cutoff_held_fix",
+            # For a private package no CVEs means "not checked", which an agent has to be able to tell.
+            "is_private",
             "latest_version",
             "time_lag_days",
             "releases_lag",
@@ -2664,3 +2666,47 @@ class TestSchemaVersion18:
         assert "cutoff_held_fix" not in direct
         assert direct["next_action"] != "Check for the Fix"
         validate(instance=data, schema=json_schema_registry.load_schema(ExportJsonSchemaVersion.V1_7, profile))
+
+
+class TestJsonExportPrivatePackages:
+    """Schema 1.8 says which packages the project keeps off public services, so a clean CVE list can be read right."""
+
+    @staticmethod
+    def export(output_file, settings, record, version: str, profile: ExportProfile) -> dict:
+        result = ScanResult(
+            project_name="test-project",
+            project_path="/path/to/test-project",
+            packages_registry=ProjectPackagesRegistry.NPM.value,
+            production_packages=[record],
+            optional_packages=[],
+        )
+        JsonExportRenderer(settings).render(
+            result, destination=str(output_file), schema_version=version, profile=profile
+        )
+        return json.loads(output_file.read_text(encoding="utf-8"))["production_packages"][0]
+
+    @pytest.mark.parametrize("profile", [ExportProfile.FULL, ExportProfile.STANDARD], ids=["full", "standard"])
+    def test_a_private_package_says_so(self, output_file, settings, sample_project_metrics_record, profile):
+        record = dataclasses.replace(sample_project_metrics_record, is_private=True)
+
+        assert self.export(output_file, settings, record, "1.8", profile)["is_private"] is True
+
+    def test_a_public_package_says_it_is_not(self, output_file, settings, sample_project_metrics_record):
+        pkg = self.export(output_file, settings, sample_project_metrics_record, "1.8", ExportProfile.FULL)
+
+        assert pkg["is_private"] is False
+
+    def test_a_document_that_declares_an_earlier_version_leaves_the_field_out(
+        self, output_file, settings, sample_project_metrics_record
+    ):
+        record = dataclasses.replace(sample_project_metrics_record, is_private=True)
+
+        assert "is_private" not in self.export(output_file, settings, record, "1.7", ExportProfile.FULL)
+
+
+def test_a_refused_login_is_exported_as_rejected_so_every_released_schema_accepts_it():
+    failures = ((DegradeReason.NOT_FOUND, 1), (DegradeReason.REJECTED, 2), (DegradeReason.UNAUTHORIZED, 3))
+
+    exported = export_models.failures_for_export(failures)
+
+    assert [(item.reason, item.count) for item in exported] == [("not_found", 1), ("rejected", 5)]

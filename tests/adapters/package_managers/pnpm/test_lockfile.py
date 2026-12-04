@@ -129,6 +129,20 @@ class TestKeys:
 # The graph
 # ============================================================================
 class TestBuildGraph:
+    def test_a_registry_package_carries_the_integrity_of_its_tarball(self):
+        lock = pnpm_lock(
+            direct(a="1.0.0", b="1.0.0"),
+            packages={
+                "a@1.0.0": {"resolution": {"integrity": "sha512-aaa"}},
+                "b@1.0.0": {"resolution": {"tarball": "u"}},
+            },
+            snapshots={"a@1.0.0": {}, "b@1.0.0": {}},
+        )
+
+        root = build(lock)
+
+        assert (root.dependencies["a"].integrity, root.dependencies["b"].integrity) == ("sha512-aaa", None)
+
     def test_importer_sections_become_categories(self):
         lock = pnpm_lock(
             {

@@ -407,14 +407,28 @@ def test_a_case_names_a_scenario_that_exists() -> None:
         make_case({"run": ["ossiq", "status", "."]}, scenario="nope")
 
 
-def test_cases_of_different_scenarios_cannot_share_a_run() -> None:
+def test_cases_of_different_scenarios_share_a_run_through_one_merged_scenario() -> None:
     first = make_case({"run": ["ossiq", "status", "."]}, scenario="cvefix")
-    other = dataclasses.replace(first, scenario="another")
+    other = dataclasses.replace(first, scenario="scoped")
 
+    merged = smoke.selected_scenario([first, other])
+
+    assert merged.name == "cvefix+scoped"
+    assert {package.name for package in merged.packages} >= {"ossiq-fx-cvefix", "@acme/lib"}
     assert smoke.selected_scenario([first]).name == "cvefix"
     assert smoke.selected_scenario([make_case({"run": ["ossiq", "status", "."]})]) is None
-    with pytest.raises(smoke.FixtureError, match="one"):
-        smoke.selected_scenario([first, other])
+
+
+def test_two_scenarios_defining_one_package_cannot_share_a_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("one", "two"):
+        (tmp_path / f"{name}.toml").write_text(
+            '[[packages]]\nname = "ossiq-fx-dup"\nreleases = [{ version = "1.0.0", age = "-1d" }]\n', encoding="utf-8"
+        )
+    monkeypatch.setattr(smoke, "SCENARIOS_DIR", tmp_path)
+    first = dataclasses.replace(make_case({"run": ["ossiq", "status", "."]}), scenario="one")
+
+    with pytest.raises(smoke.FixtureError, match="ossiq-fx-dup twice"):
+        smoke.selected_scenario([first, dataclasses.replace(first, scenario="two")])
 
 
 def test_stdin_opens_the_container_input() -> None:

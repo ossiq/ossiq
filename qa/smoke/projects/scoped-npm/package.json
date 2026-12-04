@@ -1,0 +1,10 @@
+{
+  "name": "scoped-npm",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@acme/lib": "^1.0.0",
+    "@acme/secret": "^1.0.0",
+    "ossiq-fx-public": "^1.0.0"
+  }
+}

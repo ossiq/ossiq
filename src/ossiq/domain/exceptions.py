@@ -109,15 +109,52 @@ class CredentialStoreUnavailable(ApplicationError):
 
 class UnableLoadPackage(ApplicationError):
     """
-    In case NPM is not available or network is not stable
+    The registry returned nothing for any package the scan asked about, or the one package asked about
     """
 
     title = "Package Load Failed"
-    hint = "Check network connectivity and npm/pip availability."
+    hint = "Check the package name, your network connection and the registry URL, then run the command again."
 
     def __init__(self, package: str):
         self.package = package
         super().__init__(f"Unable to load package: {package}")
+
+
+class RegistryAuthError(ApplicationError):
+    """A registry refused every package request, so the credential (or the lack of one) is the cause."""
+
+    title = "Registry Refused Access"
+    # The default is PyPI's: npm always passes a hint that names its `.npmrc` line. PyPI credentials come later.
+    hint = (
+        "OSS IQ sends no login to a PyPI index yet. Set OSSIQ_PYPI_JSON_URL and OSSIQ_PYPI_SIMPLE_URL "
+        "to an index that answers without one."
+    )
+
+    def __init__(self, host: str, hint: str | None = None):
+        self.host = host
+        super().__init__(f"{host} refused every package request.", hint=hint)
+
+
+class UnusableRegistryUrl(ApplicationError):
+    """An npm config line routes packages to a URL OSS IQ cannot ask, which npm itself fails on too.
+
+    Falling back to the default registry instead would ask it, and the public services, for names
+    that may be private, and read whatever another publisher put under them there.
+    """
+
+    title = "Unusable Registry URL"
+    hint = "Correct the line so it names an http:// or https:// URL, then run the command again."
+
+    def __init__(self, line: str, variable: str | None = None):
+        self.line = line
+        self.variable = variable
+        if variable is None:
+            super().__init__(f"`{line}` in your npm config is not an http(s) URL.")
+        else:
+            super().__init__(
+                f"`{line}` in your npm config reads `{variable}`, which is not set.",
+                hint=f"Set {variable} to the registry URL, then run the command again.",
+            )
 
 
 class DestinationDoesntExist(ApplicationError):

@@ -1,3 +1,5 @@
+from ossiq.domain.common import DegradeReason
+
 HELP_TEXT = """
 Dependency health and update tool for NPM and PyPI projects.
 
@@ -24,7 +26,9 @@ ARGS_HELP_CONFIG = (
     """Path to a config file with OSSIQ_* values (default: ~/.config/ossiq/config; ~/.ossiq/config is also read)"""
 )
 ARGS_HELP_CACHE_DESTINATION = """Directory where cache will be stored (default: ~/.config/ossiq/cache.sqlite3)"""
-ARGS_HELP_CACHE_TTL = """For how long cache is stored"""
+ARGS_HELP_CACHE_TTL = (
+    "For how many hours cached responses are kept. Registry and OSV responses are kept for at most 30 minutes."
+)
 ARGS_HELP_OUTPUT = """Destination where to generate output"""
 
 HELP_PRODUCTION_ONLY = """
@@ -81,6 +85,46 @@ HELP_ALLOW_PARTIAL = (
 
 IGNORE_REASON_NON_REGISTRY = "not on npm registry (git/URL source)"
 IGNORE_REASON_IGNORE_FLAG = "excluded via --ignore"
+IGNORE_REASON_REGISTRY = "the registry did not return it: {cause}"
+
+# Why a registry refused every request, named from where its credential comes from. `{prefix}` is the
+# `//host/path` an `.npmrc` keys a token by, and `{source}` the line a token was read from.
+HINT_REGISTRY_NO_TOKEN = (
+    "No `.npmrc` line sets a token for this registry. Add `{prefix}/:_authToken=<token>` to your user `.npmrc`."
+)
+HINT_REGISTRY_TOKEN_UNSET = "{source} reads the token from `{variable}`, which is not set. Set it and run again."
+HINT_REGISTRY_TOKEN_REFUSED = (
+    "The registry refused the token from {source}. Check that it is current and can read these packages."
+)
+
+WARNING_REGISTRY_LEFT_OUT = (
+    "Not returned by the registry, so left out of this report with no update recommendation: {names}."
+)
+WARNING_PRIVATE_NOT_CHECKED = (
+    "Private packages are not checked against public advisories, so a clean result for them means nothing: "
+    "{names}. To check them, add `osv` to `registries.share-private-names-with` in `.ossiq.yaml`."
+)
+WARNING_REGISTRY_MOVED = (
+    "Installed from another registry than your config asks now: {names}. "
+    "The versions in your lockfile might not exist there."
+)
+WARNING_INSTALLED_NOT_IN_REGISTRY = (
+    "The registry does not list the installed version of {names}: it may be blocked or removed there."
+)
+
+# What each failure cause means in a sentence a user can act on. `partial` alone never said
+# whether three repositories had been renamed or the quota had run out - the two call for very
+# different responses, and one of them is not the user's problem at all.
+DEGRADE_REASON_LABELS: dict[DegradeReason, str] = {
+    DegradeReason.NOT_FOUND: "not found (renamed, deleted or private)",
+    DegradeReason.RATE_LIMITED: "rate limited",
+    DegradeReason.UNAVAILABLE: "unreachable after retries",
+    DegradeReason.UNAUTHORIZED: "refused the login (check the token)",
+    DegradeReason.REJECTED: "refused (no read access, or blocked by policy)",
+    DegradeReason.EMPTY_RESPONSE: "answered with no data",
+    DegradeReason.ABORTED: "skipped after the run was cut short",
+    DegradeReason.UNKNOWN: "failed",
+}
 
 HELP_PIN_ALL = "Write exact ==version specifiers for every updated direct dependency."
 
@@ -346,6 +390,7 @@ HELP_STATUS_COVERAGE_UNSUPPORTED_HOST = "Not on GitHub"
 HELP_STATUS_COVERAGE_NO_REPOSITORY = "No repository declared"
 HELP_STATUS_COVERAGE_REPOSITORY_UNAVAILABLE = "Repository unreachable"
 HELP_STATUS_COVERAGE_ACTIVITY_UNAVAILABLE = "Commit history unreachable"
+HELP_STATUS_COVERAGE_WITHHELD = "Private, not sent to GitHub"
 
 HELP_PLAN_CVE_BYPASS_NOTE = "↳ cooldown bypassed — installed version has a known CVE or is end-of-life"
 

@@ -38,6 +38,7 @@ class PypiBatchStrategy(BatchStrategy):
             max_retries=3,
             max_workers=5,
             request_timeout=15.0,
+            unauthorized_quorum=5,
         )
 
     def prepare_item(self, item: str) -> str:
@@ -146,6 +147,7 @@ class PypiSimpleIndexBatchStrategy(BatchStrategy):
             max_retries=3,
             max_workers=5,
             request_timeout=15.0,
+            unauthorized_quorum=5,
         )
 
     def prepare_item(self, item: str) -> str:

@@ -36,7 +36,7 @@ OSS IQ keeps its files in `~/.config/ossiq/`, or in `$XDG_CONFIG_HOME/ossiq/` wh
 | File | Contents |
 |---|---|
 | `config` | Optional settings, one `OSSIQ_*=value` per line |
-| `cache.sqlite3` | HTTP cache for registry and GitHub responses. Move it with `--cache-destination`; skip it for one run with `--no-cache` |
+| `cache.sqlite3` | HTTP cache for registry and GitHub responses. A response fetched with a login is replayed only to that login. Move it with `--cache-destination`; skip it for one run with `--no-cache` |
 
 The GitHub login is not in this directory; it lives in the [system secret store](#storage).
 
@@ -76,6 +76,8 @@ The JSON Schema ships with OSS IQ as `ossiq/data/project_config_v1.schema.json`.
 | `policy.build.no-downgrade` | `true`, `false` | Refuse a version with less build evidence than an earlier version of its major line |
 | `policy.source.minimum` | `version-controlled`, `protected-history`, `reviewed` | The weakest protection a direct dependency's GitHub repository may have on its default branch |
 | `policy.exceptions` | A list | Waivers: packages and releases that a rule skips |
+| `registries.private-packages` | A list of package names or globs, such as `@myorg/*` | Packages whose names OSS IQ keeps off public services. An npm scope routed to its own registry with `@scope:registry` is private without being listed, unless the registry [only mirrors public packages](npm-and-pnpm.md#scopes-that-mirror-the-public-registry). A listed name is always private. Write PyPI names as PyPI canonicalizes them: lowercase, with hyphens |
+| `registries.share-private-names-with` | A list of `osv`, `changelog-iq`, `github`, `downloads` | Public services that may still receive the names of private packages. Empty by default |
 | `upgrade.limit` | A whole number, `1` or more | Queue only this many steps in `ossiq upgrade start`. The `--limit` flag beats it |
 | `upgrade.test-command` | A non-empty string | Shell command `ossiq upgrade` runs before the first step and after every install. It runs in your shell from the project directory. The `--test-command` flag beats it |
 | `http.pool-size` | A whole number, `1` or more | Connections OSS IQ keeps open to each server. Used only when no flag, environment variable or config file sets the pool size |
@@ -105,7 +107,7 @@ the variable.
 | `OSSIQ_GITHUB_AUTH` | — | `auto` | `off` stops scans from offering a GitHub login |
 | `OSSIQ_GITHUB_CLIENT_ID` | — | OSS IQ's app | Client ID of the GitHub OAuth app used for login. Set it only to log in through your own OAuth app, with device flow enabled |
 | `OSSIQ_CACHE_DESTINATION` | `--cache-destination` | `~/.config/ossiq/cache.sqlite3` | HTTP cache file |
-| `OSSIQ_CACHE_TTL` | `--cache-ttl` | `24` | Hours to keep cached responses |
+| `OSSIQ_CACHE_TTL` | `--cache-ttl` | `24` | Hours to keep cached responses of GitHub, EPSS and download counts. Every other response, such as a registry's or OSV's, is kept for at most 30 minutes, so a yank, an unpublish or a new advisory shows up within that time. After that OSS IQ asks the registry whether a package changed, and a registry that sends an `ETag` answers without the body |
 | `OSSIQ_STABILITY_CACHE_TTL` | `--stability-cache-ttl` | `168` | Hours to keep GitHub stability data (commits, activity, README). Applies only when maintenance is measured on your machine |
 | `OSSIQ_HTTP_POOL_SIZE` | `--http-pool-size` | `16` | Connections OSS IQ keeps open to each server it reads. The default covers the parallel requests of every source. With fewer, OSS IQ opens extra connections and closes them after each request. Beats the project's `http.pool-size` |
 | `OSSIQ_CUTOFF_DATE` | `--cutoff-date`, `-C` | today | Hide versions published after this date (23:59:59 UTC), to reproduce a past state |
@@ -115,6 +117,7 @@ the variable.
 | `OSSIQ_STABILITY_RESPONSIVENESS` | `--stability-responsiveness` / `--no-stability-responsiveness` | on with a token | The GraphQL engagement-flow channel. Applies only when maintenance is measured on your machine |
 | `OSSIQ_PROBE_RUNTIME` | `--probe-runtime` / `--no-probe-runtime` | on | Detect the installed Python, Node.js and npm or pnpm versions |
 | `OSSIQ_NPM_REGISTRY_URL` | — | `https://registry.npmjs.org` | npm registry. See [Private registries and mirrors](#private-registries-and-mirrors) |
+| `OSSIQ_NPM_SCOPED_REGISTRIES` | — | none | npm registry for each scope, as JSON: `{"@acme": "https://npm.pkg.github.com"}`. See [Scoped registries](npm-and-pnpm.md#scoped-registries) |
 | `OSSIQ_PYPI_JSON_URL` | — | `https://pypi.org/pypi` | PyPI JSON API |
 | `OSSIQ_PYPI_SIMPLE_URL` | — | `https://pypi.org/simple` | PyPI Simple API |
 | `OSSIQ_OSV_API_URL` | — | `https://api.osv.dev/v1` | OSV API |
@@ -207,6 +210,22 @@ at a mirror with the variable in the last column:
 When a source is unreachable, the scan still finishes and reports what is missing. See
 [Partial data](../recommendations/partial-data.md).
 
+### What leaves your machine
+
+A scan sends package names to these sources. A private package's name goes only to the registry that
+serves it, unless `registries.share-private-names-with` names the service:
+
+| Source | What it receives | A private package's name |
+|---|---|---|
+| Your package registry | Each package name, to read its metadata | Sent: the registry is how OSS IQ reads the package. A private package routed to the default public registry reaches that registry too |
+| [OSV](https://osv.dev/) | Package name and version | Withheld unless `osv` is shared. The package then shows no CVEs, and the report warns that they weren't checked |
+| [EPSS](https://www.first.org/epss/) | CVE IDs only | Never sent: EPSS receives no package names |
+| [GitHub](https://github.com/) | The repository each package's registry entry names | Withheld unless `github` is shared. The package reads "Private, not sent to GitHub" in the signal coverage panel |
+| [changelog IQ](https://changelogiq.dev/) | Package name and version range | Withheld unless `changelog-iq` is shared. `ossiq upgrade` shows no changelog or link for the package |
+| Download counts (`api.npmjs.org`, `pypistats.org`) | Package name, for `info` and `add` | Withheld unless `downloads` is shared |
+
+A private package also gets no registry page link in the report, because the public registry has no page for it.
+
 ## Private registries and mirrors
 
 A scan follows the registry your package manager installs from, so a project that uses a mirror gets
@@ -214,7 +233,7 @@ its data from that mirror. OSS IQ reads the registry from the project's own conf
 
 | Package manager | OSS IQ reads |
 |---|---|
-| npm, pnpm | `registry` from the `npm_config_registry` variable, then the project `.npmrc`, your user `.npmrc` and the global `npmrc`. See [Which registry OSS IQ asks](npm-and-pnpm.md#which-registry-oss-iq-asks) |
+| npm, pnpm | `registry` and `@scope:registry` from the `npm_config_registry` variable, then the project `.npmrc`, your user `.npmrc` and the global `npmrc`. See [Which registry OSS IQ asks](npm-and-pnpm.md#which-registry-oss-iq-asks) and [Scoped registries](npm-and-pnpm.md#scoped-registries) |
 | uv | `UV_DEFAULT_INDEX`, then `UV_INDEX_URL`, then the `[[tool.uv.index]]` entry with `default = true`, then `index-url`, in the project's, your user's and the system's uv settings |
 | pip | `index-url` from `pip config list`: `PIP_INDEX_URL`, then the `[install]` section of your config, then `[global]` |
 
@@ -227,20 +246,25 @@ When that URL ends in `/simple`, it also derives the JSON API: `https://mirror.e
 `https://mirror.example/pypi`. For any other URL, such as `https://mirror.example/root/pypi/+simple/`,
 OSS IQ changes neither PyPI setting. Set `OSSIQ_PYPI_SIMPLE_URL` and `OSSIQ_PYPI_JSON_URL` yourself.
 
-OSS IQ asks a registry without logging in, so it doesn't follow a registry that needs a login. The
-scan keeps its own setting, which is the public registry unless you set one, when:
+npm and pnpm log in to the registry the way npm does, from the same `.npmrc` lines. See
+[Logging in to the registry](npm-and-pnpm.md#logging-in-to-the-registry). OSS IQ asks PyPI indexes
+without logging in. The scan keeps its own setting, which is the public registry unless you set one,
+when:
 
-- the registry URL holds credentials (`https://user:pass@host/`);
-- the npm config sets `_authToken`, `_auth` or `_password` for the registry's host;
-- the URL isn't `http` or `https`, for example an unexpanded `${VAR}`;
+- the URL isn't `http` or `https`, for example a `${VAR}` that isn't set;
+- the URL is a PyPI index that holds credentials (`https://user:pass@host/`);
 - the URL is a PyPI index that doesn't end in `/simple`.
 
 `--debug` logs each registry OSS IQ skips and why.
 
+A registry can still refuse a package it serves to others. OSS IQ leaves that package out of the
+report and lists it under *Ignored Dependencies* with the cause: not found, or refused. When the
+registry does not list the installed version of a package, the report warns that your registry
+may have blocked or removed it. When the registry refuses every package, the scan stops with
+"Registry Refused Access" and names the host. See [Partial data](../recommendations/partial-data.md).
+
 These aren't supported:
 
-- scoped registries (`@scope:registry` in an `.npmrc`): a scoped package is still looked up in the
-  default registry;
 - `--index-url` lines inside a `requirements.txt`;
 - an index that serves only the Simple API, because OSS IQ reads package metadata from the PyPI JSON
   API.

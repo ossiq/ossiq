@@ -408,16 +408,23 @@ def select_cases(cases: Sequence[Case], wanted: str | None) -> list[Case]:
 def selected_scenario(cases: Sequence[Case]) -> Scenario | None:
     """The scenario the selected cases run against, or None when none of them names one.
 
-    shortcut: the services of a run seed one scenario, so cases naming different ones cannot share a
-    run; merge the scenarios' packages and advisories if a second scenario ever appears.
+    The services of a run seed one set of registries, so the scenarios the cases name are merged into
+    one: every package and advisory of each, under the names joined with `+`.
 
     Raises:
-        FixtureError: When the cases name more than one scenario, or its file is invalid.
+        FixtureError: When a scenario file is invalid, or two scenarios define the same package or advisory.
     """
     names = sorted({case.scenario for case in cases if case.scenario})
-    if len(names) > 1:
-        raise FixtureError(f"the selected cases use {len(names)} scenarios ({', '.join(names)}); select cases of one")
-    return load_scenario(SCENARIOS_DIR / f"{names[0]}.toml") if names else None
+    if not names:
+        return None
+    scenarios = [load_scenario(SCENARIOS_DIR / f"{name}.toml") for name in names]
+    packages = [package for scenario in scenarios for package in scenario.packages]
+    advisories = [advisory for scenario in scenarios for advisory in scenario.advisories]
+    for what, found in (("package", [package.name for package in packages]), ("advisory", [a.id for a in advisories])):
+        duplicates = sorted({name for name in found if found.count(name) > 1})
+        if duplicates:
+            raise FixtureError(f"scenarios {', '.join(names)} define the {what} {', '.join(duplicates)} twice")
+    return Scenario("+".join(names), tuple(packages), tuple(advisories))
 
 
 def is_pinned(ecosystem: Ecosystem, spec: str) -> bool:

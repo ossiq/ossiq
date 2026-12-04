@@ -23,6 +23,7 @@ from ossiq.domain.exceptions import (
     PackageManagerUpdateIncomplete,
     UpgradeSessionError,
 )
+from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.update_plan import UpdatePlan
 from ossiq.messages import HELP_PLAN_NO_RECOMMENDATIONS, HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER
 from ossiq.sequence.steps import group_steps
@@ -35,7 +36,7 @@ from ossiq.service.upgrade.queue import build_queue, step_links, step_packages
 from ossiq.service.upgrade.runner import run_command
 from ossiq.service.upgrade.view import Outcome, UpgradeView
 from ossiq.settings import Settings
-from ossiq.sources.project_config import load_upgrade_config
+from ossiq.sources.project_config import find_project_config, load_private_names, load_upgrade_config
 from ossiq.sources.project_sources import ProjectSources
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY
 
@@ -71,6 +72,12 @@ def find_manager(settings: Settings, root: Path, name: str) -> AbstractPackageMa
         f"The project no longer looks like a {name} project.",
         hint="Run `ossiq upgrade abort` from the project the session started in.",
     )
+
+
+def private_names_of(settings: Settings, root: Path, manager: str) -> PrivateNames:
+    """The packages the project keeps off public services, read the way a scan reads them, without scanning."""
+    scoped = find_manager(settings, root, manager).settings
+    return load_private_names(find_project_config(root), scoped.npm_scoped_registries, scoped.npm_registry_url)
 
 
 def require_step(session: UpgradeSession, *statuses: StepStatus) -> UpgradeStep:
@@ -388,14 +395,22 @@ def changelog(env: UpgradeEnv, path: str) -> UpgradeView:
     step = require_step(session, StepStatus.PENDING, *APPLIED)
     found: tuple[tuple[StepPackage, RangeChangelog], ...] = ()
     if env.fetch_changelog is not None:
-        found = tuple((p, env.fetch_changelog(session.registry, p)) for p in step.packages if p.is_direct)
+        private = private_names_of(env.settings, Path(path), session.package_manager)
+        found = tuple(
+            (p, env.fetch_changelog(session.registry, p))
+            for p in step.packages
+            if p.is_direct and not private.holds_back(EgressService.CHANGELOG_IQ, p.registry_name)
+        )
     return UpgradeView(Outcome.IN_PROGRESS, session, step, commands=next_commands(session, step), changelogs=found)
 
 
-def web_links(path: str, *, use_api: bool = True) -> tuple[tuple[StepPackage, str], ...]:
+def web_links(settings: Settings, path: str, *, use_api: bool = True) -> tuple[tuple[StepPackage, str], ...]:
     """Where to read the current step's changelogs on the web; nothing is fetched to get there.
 
+    A private package gets no link: neither changelog IQ nor the public registry knows it.
+
     Args:
+        settings: Run settings, which find the project's private packages.
         path: The project root.
         use_api: False sends the reader to the registry's release history instead of changelog IQ.
 
@@ -404,13 +419,18 @@ def web_links(path: str, *, use_api: bool = True) -> tuple[tuple[StepPackage, st
     """
     session = store.load(Path(path))
     step = require_step(session, StepStatus.PENDING, *APPLIED)
+    private = private_names_of(settings, Path(path), session.package_manager)
 
     def link(package: StepPackage) -> str:
         if use_api:
             return web_url(session.registry, package.registry_name, package.current, package.target)
         return release_history_url(session.registry, package.registry_name)
 
-    return tuple((p, link(p)) for p in step.packages if p.is_direct)
+    return tuple(
+        (p, link(p))
+        for p in step.packages
+        if p.is_direct and not private.holds_back(EgressService.CHANGELOG_IQ, p.registry_name)
+    )
 
 
 def apply(env: UpgradeEnv, path: str) -> UpgradeView:

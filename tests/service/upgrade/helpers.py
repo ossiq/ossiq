@@ -14,6 +14,7 @@ from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import engine
 from ossiq.service.upgrade.engine import UpgradeEnv
 from ossiq.service.upgrade.view import StepPreview, UpgradeView
+from ossiq.settings import Settings
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY
 
 # Green on the starting tree, red once vite moves: what a real suite does when an upgrade breaks it.
@@ -29,6 +30,7 @@ class FakeManager:
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self.settings = Settings()
         self.synced = 0
         self.refuse = False
 

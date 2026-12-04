@@ -268,17 +268,22 @@ class TestPackageInfosBatch:
             }
         }
         with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
-            result = pypi_api.packages_info_batch(["requests"])
+            result = pypi_api.packages_info_batch(["requests"]).data
 
         assert "requests" in result
         assert result["requests"].name == "requests"
         assert result["requests"].latest_version == "2.31.0"
 
-    def test_raises_for_missing_package(self, pypi_api):
-        """UnableLoadPackage is raised when a requested name is absent from the response."""
+    def test_a_package_the_registry_did_not_return_is_reported_not_raised(self, pypi_api):
+        with patch.object(BatchClient, "run_batch", return_value=iter([])):
+            fetch = pypi_api.packages_info_batch(["missing-pkg"])
+        assert fetch.data == {}
+        assert list(fetch.failed) == ["missing-pkg"]
+
+    def test_package_info_still_raises_for_a_package_the_registry_did_not_return(self, pypi_api):
         with patch.object(BatchClient, "run_batch", return_value=iter([])):
             with pytest.raises(UnableLoadPackage):
-                pypi_api.packages_info_batch(["missing-pkg"])
+                pypi_api.package_info("missing-pkg")
 
     def test_a_stored_package_is_not_refetched(self, pypi_api):
         """Names already stored are not passed to run_batch."""
@@ -299,7 +304,7 @@ class TestPackageInfosBatch:
             },
         )
         with patch.object(BatchClient, "run_batch", return_value=iter([])) as mock_run:
-            result = pypi_api.packages_info_batch(["cached-pkg"])
+            result = pypi_api.packages_info_batch(["cached-pkg"]).data
 
         mock_run.assert_called_once_with([])
         assert result["cached-pkg"].latest_version == "1.0.0"
@@ -330,7 +335,7 @@ class TestPackageInfosBatch:
             }
         }
         with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
-            result = pypi_api.packages_info_batch(["pydantic"])
+            result = pypi_api.packages_info_batch(["pydantic"]).data
 
         assert result["pydantic"].latest_version == "2.13.5"
 
@@ -351,7 +356,7 @@ class TestPackageInfosBatch:
             }
         }
         with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
-            result = pypi_api.packages_info_batch(["requests"])
+            result = pypi_api.packages_info_batch(["requests"]).data
 
         assert result["requests"].latest_version == "2.31.0"
 
@@ -377,7 +382,7 @@ class TestRegistryStatus:
             patch.object(pypi_api._batch_client, "run_batch", return_value=iter([{name: raw_project(name)}])),
             patch.object(pypi_api._index_batch_client, "run_batch", return_value=iter(index_chunks)) as status_batch,
         ):
-            package = pypi_api.packages_info_batch([name])[name]
+            package = pypi_api.packages_info_batch([name]).data[name]
         return package, status_batch
 
     def test_an_archived_project_is_archived_and_counts_as_deprecated(self, pypi_api):
@@ -428,17 +433,18 @@ class TestRegistryStatus:
             patch.object(pypi_api._batch_client, "run_batch", return_value=iter([])),
             patch.object(pypi_api._index_batch_client, "run_batch") as again,
         ):
-            package = pypi_api.packages_info_batch(["demo"])["demo"]
+            package = pypi_api.packages_info_batch(["demo"]).data["demo"]
 
         again.assert_not_called()
         # The first answer is remembered, not asked for again.
         assert package.registry_status == RegistryStatus.ACTIVE
 
-    def test_a_package_that_failed_to_load_raises_and_is_not_stored(self, pypi_api):
+    def test_a_package_that_failed_to_load_is_reported_and_is_not_stored(self, pypi_api):
         # The Simple page is asked for first, so a name whose JSON fails still costs that one request.
         with patch.object(pypi_api._batch_client, "run_batch", return_value=iter([])):
-            with pytest.raises(UnableLoadPackage):
-                pypi_api.packages_info_batch(["missing"])
+            fetch = pypi_api.packages_info_batch(["missing"])
+
+        assert list(fetch.failed) == ["missing"]
 
         assert "missing" not in pypi_api.packages
 

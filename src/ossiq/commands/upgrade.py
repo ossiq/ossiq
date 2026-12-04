@@ -176,7 +176,7 @@ def choose(env: UpgradeEnv, command: str, project_path: str, view: UpgradeView) 
 
 
 def open_web(project_path: str, settings: Settings) -> None:
-    for package, url in engine.web_links(project_path, use_api=not settings.disable_ossiq_api):
+    for package, url in engine.web_links(settings, project_path, use_api=not settings.disable_ossiq_api):
         typer.echo(f"{package.name}: {url}")
         webbrowser.open(url)
 

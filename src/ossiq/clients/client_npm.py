@@ -2,6 +2,7 @@
 Pre-configured HTTP session and batch strategy for the NPM registry API.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 import requests
@@ -24,9 +25,16 @@ class NpmBatchStrategy(BatchStrategy):
     process_response: returns {name: raw_registry_json}
     """
 
-    def __init__(self, session: requests.Session, base_url: str = NPM_REGISTRY):
+    def __init__(
+        self, session: requests.Session, base_url: str = NPM_REGISTRY, scopes: Mapping[str, str] | None = None
+    ):
         self.session = session
         self.base_url = base_url
+        self.scopes = scopes or {}
+
+    def registry_for(self, name: str) -> str:
+        """Return the registry that serves *name*: its scope's, else the default."""
+        return self.scopes.get(name.partition("/")[0], self.base_url)
 
     @property
     def config(self) -> BatchStrategySettings:
@@ -35,6 +43,7 @@ class NpmBatchStrategy(BatchStrategy):
             max_retries=3,
             max_workers=5,
             request_timeout=15.0,
+            unauthorized_quorum=5,
         )
 
     def prepare_item(self, item: str) -> str:
@@ -42,7 +51,10 @@ class NpmBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list) -> requests.Response:
         name = chunk[0]
-        return self.session.get(f"{self.base_url}/{name}", timeout=self.config.request_timeout)
+        # npm escapes the slash of a scoped name (`@acme%2Flib`), which every registry accepts.
+        return self.session.get(
+            f"{self.registry_for(name)}/{name.replace('/', '%2F')}", timeout=self.config.request_timeout
+        )
 
     def decode_response(self, resp: requests.Response) -> Any:
         return decode_registry_json(resp)

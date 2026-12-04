@@ -14,11 +14,14 @@ from ossiq.domain.common import (
 from ossiq.domain.cve import CVE
 from ossiq.domain.package import Package
 from ossiq.domain.policy import Policy, PolicyRule
+from ossiq.domain.privacy import EgressService
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.update_plan import RecommendationReason
 from ossiq.domain.version import PackageVersion
+from ossiq.messages import WARNING_PRIVATE_NOT_CHECKED
 from ossiq.service.project.models import DependencyDescriptor, ScanRecord, ScanResult
+from ossiq.service.project.prefetch import prefetch_packages_info
 from ossiq.service.project.provenance import compute_version_blocks, fetch_source_level, registry_policy
 from ossiq.service.project.recommendations import apply_recommendations, clamp_recommendations
 from ossiq.service.project.records import calculate_version_age_days
@@ -34,6 +37,7 @@ RULE_PACKAGE_DEPRECATED = "PACKAGE_DEPRECATED"
 RULE_PACKAGE_QUARANTINED = "PACKAGE_QUARANTINED"
 RULE_VERSION_DEPRECATED = "VERSION_DEPRECATED"
 RULE_POLICY_VIOLATION = "POLICY_VIOLATION"
+RULE_PRIVATE_NOT_CHECKED = "PRIVATE_NOT_CHECKED"
 
 REGISTRY_LABELS: dict[ProjectPackagesRegistry, str] = {
     ProjectPackagesRegistry.NPM: "npm",
@@ -269,24 +273,32 @@ def fetch_prospective_detail(
         requested_version: A release the user named explicitly; judged by the rules alongside the
             package itself.
     """
-    package = sources.packages_registry.package_info(package_name)
+    # Through prefetch, so a 401 names the `.npmrc` line to fix, as a scan does.
+    package = prefetch_packages_info(sources.packages_registry, [package_name]).data[package_name]
     versions = list(sources.packages_registry.package_versions(package_name))
 
-    # Separate HTTP call — only done for targeted info/add, not the full scan
-    package.downloads_recent = sources.packages_registry.fetch_downloads_recent(package_name)
-
     pkg_canonical = package.canonical_name or package.name
+    private = sources.private_names
+    if not private.holds_back(EgressService.DOWNLOADS, pkg_canonical):
+        # Separate HTTP call — only done for targeted info/add, not the full scan
+        package.downloads_recent = sources.packages_registry.fetch_downloads_recent(package_name)
+    if private.covers(pkg_canonical):
+        package.package_url = None
 
     # The user's supply-chain policy, applied to a package that is not installed yet: its releases are
     # judged like an installed package's would be, so the solver skips the ones the policy rules out.
     policy = registry_policy(sources.policy, sources.packages_registry.package_registry)
     source_levels: dict[str, SourceLevel] = {}
-    if policy.min_source is not None and (level := fetch_source_level(sources, package.repo_url)) is not None:
+    if (
+        policy.min_source is not None
+        and not private.holds_back(EgressService.GITHUB, pkg_canonical)
+        and (level := fetch_source_level(sources, package.repo_url)) is not None
+    ):
         source_levels[pkg_canonical] = level
     version_blocks = compute_version_blocks([pkg_canonical], sources.packages_registry, policy, source_levels)
 
     cves: list[CVE] = []
-    if package.latest_version:
+    if package.latest_version and not private.holds_back(EgressService.OSV, pkg_canonical):
         cve_map = sources.cve_database.get_cves_batch([(package, package.latest_version)]).data
         cves = list(cve_map.get((package.name, package.latest_version), set()))
 
@@ -348,6 +360,10 @@ def fetch_prospective_detail(
         policy=policy,
     )
     warnings = evaluate_package_rules(insight, settings)
+    if private.holds_back(EgressService.OSV, pkg_canonical):
+        # No CVEs here means OSV was never asked, which an agent would otherwise read as clean.
+        message = WARNING_PRIVATE_NOT_CHECKED.format(names=pkg_canonical)
+        warnings.append(PackageWarning(rule_id=RULE_PRIVATE_NOT_CHECKED, message=message, severity="warning"))
 
     return PackageDetailResult(
         records=[],
@@ -472,7 +488,10 @@ def build_installed_detail(
     # These fetches hit the already-warm in-process cache — no extra HTTP round-trips.
     package = sources.packages_registry.package_info(canonical_name)
     versions = list(sources.packages_registry.package_versions(canonical_name))
-    package.downloads_recent = sources.packages_registry.fetch_downloads_recent(canonical_name)
+    if not sources.private_names.holds_back(EgressService.DOWNLOADS, canonical_name):
+        package.downloads_recent = sources.packages_registry.fetch_downloads_recent(canonical_name)
+    if sources.private_names.covers(canonical_name):
+        package.package_url = None
 
     rec_version = record.recommended_version
     rec_age = record.recommended_version_reason.age_days if record.recommended_version_reason else None

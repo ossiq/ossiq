@@ -1,5 +1,6 @@
 """npm's `min-release-age`, `before` and `min-release-age-exclude`, read the way npm flattens its config."""
 
+import base64
 import subprocess
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
@@ -12,8 +13,11 @@ from ossiq.adapters.package_managers.npm.settings import (
     MIN_RELEASE_AGE_EXCEPTION_SETTING,
     MIN_RELEASE_AGE_SOURCE,
     effective_exclude,
+    expand_npm_env,
     npm_config_layers,
+    npm_credentials,
     npm_date,
+    npm_scoped_registries,
     npm_supports_release_age_exclude,
     read_npmrc,
     registry_from_npm_layers,
@@ -59,15 +63,10 @@ class TestRegistryFromNpmLayers:
         assert registry_from_npm_layers([{"min-release-age": "7"}, {}]) is None
 
     @pytest.mark.parametrize("key", ["_authToken", "_auth", "_password"])
-    def test_credentials_for_its_host_leave_it_alone(self, key):
+    def test_a_registry_with_credentials_is_followed(self, key):
         layers = [{"registry": "http://mirror.test:4873/"}, {f"//mirror.test:4873/:{key}": "secret"}]
 
-        assert registry_from_npm_layers(layers) is None
-
-    def test_credentials_for_another_host_do_not(self):
-        layers = [{"registry": "http://mirror.test/"}, {"//other.test/:_authToken": "secret"}]
-
-        assert registry_from_npm_layers(layers) == "http://mirror.test/"
+        assert registry_from_npm_layers(layers) == "http://mirror.test:4873/"
 
     def test_a_project_npmrc_is_read_by_the_package_manager(self, tmp_path, monkeypatch):
         monkeypatch.setenv("npm_config_userconfig", str(tmp_path / "absent"))
@@ -75,6 +74,32 @@ class TestRegistryFromNpmLayers:
         (tmp_path / ".npmrc").write_text("registry=http://mirror.test/\n")
 
         assert PackageManagerJsNpm.registry_url(str(tmp_path)) == "http://mirror.test/"
+
+
+class TestNpmScopedRegistries:
+    def test_each_scope_line_routes_its_scope(self):
+        layers = [
+            {"@acme:registry": "https://npm.pkg.github.com/", "@other:registry": "http://o.test/", "registry": "x"}
+        ]
+
+        assert npm_scoped_registries(layers) == {"@acme": "https://npm.pkg.github.com/", "@other": "http://o.test/"}
+
+    def test_the_highest_layer_wins_for_a_scope_and_the_lower_ones_still_add_their_own(self):
+        layers = [
+            {"@acme:registry": "http://high.test/"},
+            {"@acme:registry": "http://low.test/", "@b:registry": "http://b/"},
+        ]
+
+        assert npm_scoped_registries(layers) == {"@acme": "http://high.test/", "@b": "http://b/"}
+
+    def test_no_scope_line_is_empty(self):
+        assert npm_scoped_registries([{"registry": "http://mirror.test/"}, {}]) == {}
+
+    def test_userinfo_in_a_scope_url_is_a_basic_credential_for_that_url(self):
+        credentials = npm_credentials([{"@acme:registry": "https://bob:pw@npm.acme/repo/"}])
+
+        assert credentials["//npm.acme/repo/"].authorization == "Basic " + base64.b64encode(b"bob:pw").decode()
+        assert credentials["//npm.acme/repo/"].source == "the userinfo of `@acme:registry`"
 
 
 class TestNpmConfigLayers:
@@ -135,6 +160,125 @@ class TestNpmConfigLayers:
             layers = npm_config_layers(tmp_path, {"npm_config_userconfig": str(tmp_path / "absent")})
 
         assert layers[-1] == {}
+
+
+class TestExpandNpmEnv:
+    def test_a_set_variable_is_replaced(self):
+        assert expand_npm_env("Bearer ${TOKEN}!", {"TOKEN": "abc"}) == "Bearer abc!"
+
+    def test_an_unset_variable_stays_as_written_so_the_caller_can_tell(self):
+        assert expand_npm_env("${TOKEN}", {}) == "${TOKEN}"
+
+    def test_an_optional_variable_is_empty_when_unset(self):
+        assert expand_npm_env("a${TOKEN?}b", {}) == "ab"
+
+    def test_an_escaped_dollar_is_literal(self):
+        assert expand_npm_env(r"\${TOKEN}", {"TOKEN": "abc"}) == "${TOKEN}"
+
+
+class TestNpmConfigLayersExpandVariables:
+    @pytest.fixture
+    def environ(self, tmp_path):
+        return {"npm_config_userconfig": str(tmp_path / "absent"), "npm_config_globalconfig": str(tmp_path / "absent")}
+
+    def test_keys_and_values_of_each_file_are_expanded(self, tmp_path, environ):
+        (tmp_path / ".npmrc").write_text("registry=${MIRROR}\n//${HOST}/:_authToken=${TOKEN}\n")
+
+        project = npm_config_layers(tmp_path, {**environ, "MIRROR": "https://m.test/", "HOST": "m.test", "TOKEN": "t"})[
+            1
+        ]
+
+        assert project == {"registry": "https://m.test/", "//m.test/:_authToken": "t"}
+
+    def test_an_unset_variable_stays_in_the_value(self, tmp_path, environ):
+        (tmp_path / ".npmrc").write_text("registry=${MIRROR}\n")
+
+        assert npm_config_layers(tmp_path, environ)[1] == {"registry": "${MIRROR}"}
+
+    def test_the_user_npmrc_that_setup_node_writes_is_read_through_npm_config_userconfig(self, tmp_path, environ):
+        # actions/setup-node writes this file, points npm_config_userconfig at it and exports the token separately.
+        user = tmp_path / "setup-node.npmrc"
+        user.write_text("//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\nregistry=https://npm.pkg.github.com/\n")
+        environ = {**environ, "npm_config_userconfig": str(user), "NODE_AUTH_TOKEN": "ghp_x"}
+
+        layers = npm_config_layers(tmp_path, environ)
+
+        assert registry_from_npm_layers(layers) == "https://npm.pkg.github.com/"
+        assert npm_credentials(layers)["//npm.pkg.github.com/"].authorization == "Bearer ghp_x"
+
+
+class TestNpmCredentials:
+    def basic(self, text: str) -> str:
+        return "Basic " + base64.b64encode(text.encode()).decode()
+
+    def test_an_auth_token_is_a_bearer_credential_for_its_prefix(self):
+        credentials = npm_credentials([{"//npm.corp:8443/repo/:_authToken": "tok"}])
+
+        assert credentials["//npm.corp:8443/repo/"].authorization == "Bearer tok"
+
+    def test_auth_is_sent_as_basic_as_it_is_written(self):
+        credentials = npm_credentials([{"//npm.corp/:_auth": "dXNlcjpwdw=="}])
+
+        assert credentials["//npm.corp/"].authorization == "Basic dXNlcjpwdw=="
+
+    def test_a_username_and_base64_password_are_a_basic_credential(self):
+        password = base64.b64encode(b"s3cret").decode()
+
+        credentials = npm_credentials([{"//npm.corp/:username": "bob", "//npm.corp/:_password": password}])
+
+        assert credentials["//npm.corp/"].authorization == self.basic("bob:s3cret")
+
+    def test_a_token_beats_basic_for_the_same_prefix(self):
+        credentials = npm_credentials([{"//npm.corp/:_authToken": "tok", "//npm.corp/:_auth": "QUJD"}])
+
+        assert credentials["//npm.corp/"].authorization == "Bearer tok"
+
+    def test_the_highest_layer_wins_setting_by_setting(self):
+        layers = [
+            {"//npm.corp/:_authToken": "high"},
+            {"//npm.corp/:_authToken": "low", "//other.test/:_authToken": "o"},
+        ]
+
+        credentials = npm_credentials(layers)
+
+        assert credentials["//npm.corp/"].authorization == "Bearer high"
+        assert credentials["//other.test/"].authorization == "Bearer o"
+
+    def test_the_source_names_the_line_and_its_layer(self):
+        credentials = npm_credentials([{}, {"//npm.corp/:_authToken": "tok"}])
+
+        assert credentials["//npm.corp/"].source == "`//npm.corp/:_authToken` in the project .npmrc"
+
+    def test_an_unset_variable_gives_no_header_and_names_the_variable(self):
+        credentials = npm_credentials([{"//npm.corp/:_authToken": "${NPM_TOKEN}"}])
+
+        credential = credentials["//npm.corp/"]
+        assert credential.authorization is None
+        assert credential.missing_variable == "NPM_TOKEN"
+
+    def test_a_password_that_is_not_base64_is_dropped(self):
+        assert npm_credentials([{"//npm.corp/:username": "bob", "//npm.corp/:_password": "not base64!"}]) == {}
+
+    def test_a_username_without_a_password_is_no_credential(self):
+        assert npm_credentials([{"//npm.corp/:username": "bob"}]) == {}
+
+    def test_userinfo_in_the_registry_url_is_a_basic_credential_for_that_url(self):
+        credentials = npm_credentials([{"registry": "https://bob:p%40ss@npm.corp/repo/"}])
+
+        assert credentials["//npm.corp/repo/"].authorization == self.basic("bob:p@ss")
+
+    def test_a_line_that_scopes_the_registry_beats_its_userinfo(self):
+        layers = [{"registry": "https://bob:pw@npm.corp/", "//npm.corp/:_authToken": "tok"}]
+
+        assert npm_credentials(layers)["//npm.corp/"].authorization == "Bearer tok"
+
+    def test_no_credentials_is_empty(self):
+        assert npm_credentials([{"registry": "https://npm.corp/"}, {}]) == {}
+
+    def test_the_header_is_not_in_the_repr(self):
+        credentials = npm_credentials([{"//npm.corp/:_authToken": "very-secret"}])
+
+        assert "very-secret" not in repr(credentials)
 
 
 class TestReleaseCutoffFromNpmLayers:

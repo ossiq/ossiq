@@ -26,6 +26,7 @@ def classify_signal_coverage(
     *,
     commits_expected: bool = False,
     has_commits: bool = False,
+    withheld: bool = False,
 ) -> SignalCoverage:
     """Say whether this package's upstream signals were readable, and if not, what stopped it.
 
@@ -43,10 +44,13 @@ def classify_signal_coverage(
         commits_expected: Whether the commit channel ran for this package at all - true only for
             a direct dependency on a scan where stability sampling was enabled.
         has_commits: Whether that channel returned anything for this package.
+        withheld: Whether the project keeps this package's name off GitHub, so nothing was asked.
 
     Returns:
         The coverage state, FULL when nothing was missing.
     """
+    if withheld:
+        return SignalCoverage.WITHHELD
     if not repo_url:
         return SignalCoverage.NO_REPOSITORY
     if not is_github_url(repo_url):

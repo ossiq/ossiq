@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from ossiq.domain.common import (
     CutoffHeldFix,
     DataCompleteness,
+    DegradeReason,
     EngineContext,
     RecommendationRung,
     RegistryStatus,
@@ -19,6 +20,7 @@ from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.cve import CVE
 from ossiq.domain.package import Package
 from ossiq.domain.packages_manager import PackageManagerCli
+from ossiq.domain.privacy import PrivateNames
 from ossiq.domain.project import ConstraintSource, InstalledCopy, PeerRequirement, UnresolvedPeer
 from ossiq.domain.provenance import ProvenanceFacts, SourceLevel
 from ossiq.domain.repository import Repository
@@ -145,7 +147,12 @@ class ScanRecord:
     """Project homepage URL reported by the package registry."""
 
     package_url: str | None = None
-    """Canonical package page URL on the registry (e.g. PyPI/npm package page)."""
+    """Canonical package page URL on the registry (e.g. PyPI/npm package page). None for a private package:
+    the public registry has no page for it."""
+
+    is_private: bool = False
+    """True if the project keeps this package's name off public services; see domain/privacy.py. Written
+    only by service.project.records.scan_record."""
 
     purl: str | None = None
     """Package URL (purl spec) identifying this exact package + version."""
@@ -305,6 +312,11 @@ class PrefetchedData:
     """B4: per-step status (ok/partial/unreachable/rate_limited) for the data sources fetched
     above - see prefetch_scan_data. Carried onto ScanResult so the CLI, export, and exit-code
     logic can all tell a genuinely clean result apart from one built on missing data."""
+    unavailable: dict[str, DegradeReason] = field(default_factory=dict)
+    """Canonical name -> why the registry did not return the package. Such a package is in no other
+    field here; `leave_out_unavailable` takes it out of the scan."""
+    private_names: PrivateNames = field(default_factory=PrivateNames)
+    """Which packages stayed off which public service in this prefetch, so `build_records` can say so."""
 
 
 @dataclass

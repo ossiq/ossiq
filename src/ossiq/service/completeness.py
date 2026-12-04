@@ -17,7 +17,9 @@ from ossiq.strategy.pyramid import MINIMAL_DIFF_TIERS, UpdateStrategy
 # The steps a security-tier verdict actually rests on. REPOSITORIES feeds `end_of_life`, which
 # `deprecation` admits, but a missing maintenance signal degrades that tier's coverage rather than
 # emptying its result the way a missing CVE feed does — so it is not grounds for refusing to
-# answer. PACKAGES/VERSIONS report no status at all (see ScanStep).
+# answer. PACKAGES reports a status but stays out too: a package the registry did not return is
+# named under the ignored dependencies and in the warnings, so it never reads as a clean one.
+# VERSIONS reports none (see ScanStep).
 SECURITY_STEPS: frozenset[ScanStep] = frozenset({ScanStep.VULNERABILITIES, ScanStep.EPSS})
 
 

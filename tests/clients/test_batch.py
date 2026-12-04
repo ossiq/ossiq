@@ -56,14 +56,17 @@ class FakeBatchStrategy(BatchStrategy):
         chunk_size: int = 3,
         max_retries: int = 3,
         abort_on_unauthorized: bool = False,
+        unauthorized_quorum: int = 0,
+        max_workers: int = 3,
     ):
         self.session = session or MagicMock()
         self._config = BatchStrategySettings(
             chunk_size=chunk_size,
             max_retries=max_retries,
-            max_workers=3,
+            max_workers=max_workers,
             request_timeout=10,
             abort_on_unauthorized=abort_on_unauthorized,
+            unauthorized_quorum=unauthorized_quorum,
         )
 
     @property
@@ -99,12 +102,16 @@ def make_strategy(
     chunk_size: int = 3,
     max_retries: int = 3,
     abort_on_unauthorized: bool = False,
+    unauthorized_quorum: int = 0,
+    max_workers: int = 3,
 ) -> FakeBatchStrategy:
     return FakeBatchStrategy(
         session=session,
         chunk_size=chunk_size,
         max_retries=max_retries,
         abort_on_unauthorized=abort_on_unauthorized,
+        unauthorized_quorum=unauthorized_quorum,
+        max_workers=max_workers,
     )
 
 
@@ -338,7 +345,7 @@ class TestBatchClientRetry:
 
         assert results == []
         assert session.post.call_count <= 3
-        assert client.last_summary.failures[0][0] == DegradeReason.REJECTED
+        assert client.last_summary.failures[0][0] == DegradeReason.UNAUTHORIZED
 
     def test_401_does_not_stop_the_run_by_default(self):
         """A registry can refuse one private package and serve the rest."""
@@ -1075,6 +1082,12 @@ class TestBatchRunSummaryStatus:
     def test_rate_limited_wins_over_everything_else(self):
         assert BatchRunSummary(chunks_ok=5, chunks_failed=0, rate_limited=True).status == DataSourceStatus.RATE_LIMITED
 
+    def test_combine_keeps_the_failed_items_of_both_runs(self):
+        first = BatchRunSummary(chunks_failed=1, failed_items=((1, DegradeReason.NOT_FOUND),))
+        second = BatchRunSummary(chunks_failed=1, failed_items=((2, DegradeReason.REJECTED),))
+
+        assert first.combine(second).failed_items == ((1, DegradeReason.NOT_FOUND), (2, DegradeReason.REJECTED))
+
     def test_combine_is_worst_of_both(self):
         ok = BatchRunSummary(chunks_ok=3)
         limited = BatchRunSummary(chunks_ok=1, rate_limited=True)
@@ -1182,9 +1195,18 @@ class TestBatchRunDiagnostics:
 
         assert client.last_summary.failures == ((DegradeReason.NOT_FOUND, 2),)
 
-    def test_other_4xx_is_reported_as_rejected(self):
+    def test_401_is_reported_as_unauthorized(self):
         session = MagicMock()
         session.post.return_value = make_response(401, {})
+        client = make_client(make_strategy(session, chunk_size=1))
+
+        collect(client.run_batch([1]))
+
+        assert client.last_summary.failures == ((DegradeReason.UNAUTHORIZED, 1),)
+
+    def test_other_4xx_is_reported_as_rejected(self):
+        session = MagicMock()
+        session.post.return_value = make_response(403, {})
         client = make_client(make_strategy(session, chunk_size=1))
 
         collect(client.run_batch([1]))
@@ -1257,6 +1279,72 @@ class TestBatchRunDiagnostics:
 
         assert client.last_summary.failures == ()
         assert client.last_summary.budgets == (RateLimitBudget(resource="core", remaining=9),)
+
+
+# ---------------------------------------------------------------------------
+# H2. Which items failed, and the 401 quorum
+# ---------------------------------------------------------------------------
+
+
+def respond_by_item(statuses: dict[int, int]):
+    """A `session.post` that answers each one-item chunk with the status its item is mapped to."""
+
+    def post(url, json, timeout):  # noqa: ARG001
+        status = statuses[json["items"][0]]
+        return make_response(status, {"item": json["items"][0]} if status < 400 else {})
+
+    return post
+
+
+class TestBatchRunFailedItems:
+    def test_each_failed_item_is_named_with_its_cause(self):
+        session = MagicMock()
+        session.post.side_effect = respond_by_item({1: 200, 2: 404, 3: 403})
+        client = make_client(make_strategy(session, chunk_size=1))
+
+        collect(client.run_batch([1, 2, 3]))
+
+        assert set(client.last_summary.failed_items) == {(2, DegradeReason.NOT_FOUND), (3, DegradeReason.REJECTED)}
+
+    def test_a_clean_run_names_nothing(self):
+        session = MagicMock()
+        session.post.side_effect = respond_by_item({1: 200, 2: 200})
+        client = make_client(make_strategy(session, chunk_size=1))
+
+        collect(client.run_batch([1, 2]))
+
+        assert client.last_summary.failed_items == ()
+
+
+class TestBatchClientUnauthorizedQuorum:
+    def test_a_host_that_refuses_the_first_wave_stops_the_run(self):
+        session = MagicMock()
+        session.post.return_value = make_response(401, {})
+        client = make_client(make_strategy(session, chunk_size=1, unauthorized_quorum=2))
+
+        collect(client.run_batch(list(range(20))))
+
+        # Only what was already in flight (max_workers) is paid for.
+        assert session.post.call_count <= 3
+        assert client.last_summary.failures[0][0] == DegradeReason.UNAUTHORIZED
+
+    def test_a_401_after_a_success_is_one_private_package_not_a_dead_credential(self):
+        session = MagicMock()
+        session.post.side_effect = respond_by_item({1: 200, 2: 401, 3: 401, 4: 401, 5: 401, 6: 401})
+        client = make_client(make_strategy(session, chunk_size=1, unauthorized_quorum=2, max_workers=1))
+
+        collect(client.run_batch([1, 2, 3, 4, 5, 6]))
+
+        assert session.post.call_count == 6
+
+    def test_no_quorum_means_the_run_never_stops_on_401(self):
+        session = MagicMock()
+        session.post.return_value = make_response(401, {})
+        client = make_client(make_strategy(session, chunk_size=1, max_workers=1))
+
+        collect(client.run_batch(list(range(8))))
+
+        assert session.post.call_count == 8
 
 
 # ---------------------------------------------------------------------------

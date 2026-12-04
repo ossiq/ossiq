@@ -154,7 +154,7 @@ also construct `Settings(...)` directly, which reads only the environment.
 | `github_auth` | `auto` | `auto` offers a GitHub login when no token is found; `off` never does |
 | `github_client_id` | OSS IQ's OAuth app | Client ID of the GitHub OAuth app used for login (public, not a secret) |
 | `cache_destination` | `~/.config/ossiq/cache.sqlite3` | Path to the SQLite HTTP cache |
-| `cache_ttl` | `24` | Cache time-to-live in hours |
+| `cache_ttl` | `24` | Hours to keep cached GitHub, EPSS and download-count responses. Every other response, such as a registry's or OSV's, is kept for at most 30 minutes |
 | `stability_cache_ttl` | `168` | Hours to keep GitHub stability data (commits, activity, README) |
 | `verbose` | `False` | Emit detailed progress output |
 | `debug` | `False` | Enable debug logging |

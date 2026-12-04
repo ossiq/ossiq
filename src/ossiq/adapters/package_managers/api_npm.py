@@ -9,7 +9,7 @@ import dataclasses
 import json
 import os
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -22,6 +22,8 @@ from ossiq.adapters.package_managers.npm.lockfile import NPMTreeBuilderV3
 from ossiq.adapters.package_managers.npm.settings import (
     MIN_RELEASE_AGE_EXCEPTION_SETTING,
     npm_config_layers,
+    npm_credentials,
+    npm_scoped_registries,
     npm_supports_release_age_exclude,
     registry_from_npm_layers,
     release_age_exclude_args,
@@ -33,6 +35,7 @@ from ossiq.adapters.package_managers.npm.writer import (
     write_transitive_overrides,
 )
 from ossiq.adapters.package_managers.utils import find_lockfile_parser
+from ossiq.domain.common import RegistryCredential
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import NPM, PackageManagerType
 from ossiq.domain.project import Dependency, Project
@@ -87,6 +90,13 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
     @staticmethod
     def registry_url(project_path: str) -> str | None:
         return registry_from_npm_layers(npm_config_layers(Path(project_path), os.environ))
+
+    @staticmethod
+    def registry_scopes(project_path: str) -> Mapping[str, str]:
+        return npm_scoped_registries(npm_config_layers(Path(project_path), os.environ))
+
+    def registry_credentials(self) -> Mapping[str, RegistryCredential]:
+        return npm_credentials(npm_config_layers(Path(self.project_path), os.environ))
 
     @staticmethod
     def parse_npm_alias(version: str) -> tuple[str | None, str]:

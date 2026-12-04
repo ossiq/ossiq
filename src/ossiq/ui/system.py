@@ -10,13 +10,13 @@ from dataclasses import replace
 from ossiq.domain.common import (
     DataCompleteness,
     DataSourceStatus,
-    DegradeReason,
     FetchDiagnostics,
     RateLimitBudget,
     ScanStep,
 )
 from ossiq.domain.github_auth import RAISE_LIMIT_ADVICE, TokenSource
 from ossiq.messages import (
+    DEGRADE_REASON_LABELS,
     HELP_WARNING_COUNTS_ARE_REQUESTS,
     HELP_WARNING_MAINTENANCE_API,
     HELP_WARNING_PARTIAL_DATA_BRIEF,
@@ -180,19 +180,6 @@ def show_scan_progress(settings: Settings):
 UNAUTHENTICATED_LIMIT = 60
 """GitHub's unauthenticated REST ceiling. A limit at or below it means no token is in play, which
 is the one case where the fix is a setting rather than waiting for the window to roll over."""
-
-# What each failure cause means in a sentence a user can act on. `partial` alone never said
-# whether three repositories had been renamed or the quota had run out - the two call for very
-# different responses, and one of them is not the user's problem at all.
-DEGRADE_REASON_LABELS: dict[DegradeReason, str] = {
-    DegradeReason.NOT_FOUND: "not found (renamed, deleted or private)",
-    DegradeReason.RATE_LIMITED: "rate limited",
-    DegradeReason.UNAVAILABLE: "unreachable after retries",
-    DegradeReason.REJECTED: "refused (check the token's access)",
-    DegradeReason.EMPTY_RESPONSE: "answered with no data",
-    DegradeReason.ABORTED: "skipped after the run was cut short",
-    DegradeReason.UNKNOWN: "failed",
-}
 
 
 def format_duration(seconds: float) -> str:

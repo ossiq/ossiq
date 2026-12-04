@@ -143,7 +143,7 @@ def compute_upgrade_paths(
         return []
 
     try:
-        packages = registry.packages_info_batch(list(deps_with_constraint.keys()))
+        packages = registry.packages_info_batch(list(deps_with_constraint.keys())).data
     except (ApplicationError, requests.RequestException):
         return []
 

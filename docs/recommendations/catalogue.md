@@ -78,7 +78,8 @@ warning is one of:
   is otherwise live.
 - `SINGLE_VERSION`: only one version is published, a typosquatting signal.
 
-`install with caution` covers the other warnings (`SINGLE_MAINTAINER`, `COOLDOWN_PERIOD`), a CVE
+`install with caution` covers the other warnings (`SINGLE_MAINTAINER`, `COOLDOWN_PERIOD`,
+`PRIVATE_NOT_CHECKED` for a private package OSS IQ didn't check against OSV), a CVE
 on the latest version, and a recommended version older than the latest.
 
 When it picks a version, `ossiq add` drops the deprecated releases of a live package. When the

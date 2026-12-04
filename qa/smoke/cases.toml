@@ -1351,3 +1351,69 @@ steps = [
   { run = ["sh", "-c", "sed -i 's/\"ossiq-fx-cvefix\": \"\\^1.0.0\"/\"ossiq-fx-cvefix\": \"1.0.0\"/' package.json && npm install --package-lock-only && sed -i 's/\"ossiq-fx-cvefix\": \"1.0.0\"/\"ossiq-fx-cvefix\": \"^1.0.0\"/' package.json && npm install --package-lock-only"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
   { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { ossiq-fx-cvefix = { installed_version = { equals = "1.0.0" }, recommended_version = { equals = "1.3.0" }, cutoff_held_fix = { missing = true } } }, files = { "workspace/export.json" = { lacks = ["unreachable", "partial"] } } },
 ]
+
+# GH-124: npm scoped registries. @acme is routed to the host `acme`, which needs a login, while everything
+# else goes to `verdaccio`, which does not. alice reads all of @acme, bob everything but @acme/secret.
+# The users register themselves through the registry's own API, so no token is committed.
+
+[[cases]]
+id = "scoped-npm"
+project = "scoped-npm"
+scenario = "scoped"
+why = "a scope is asked at its own registry with its own token: a refused package is left out, a refused registry stops the scan, and a lockfile from another host is named"
+covers = ["GH-124"]
+steps = [
+  { run = ["sh", "-c", '''
+# One registry serves every case of a run: the first registers the user, the next ones log in.
+reg() {
+  for auth in '' "-u $1:$1-pass-123"; do
+    curl -sS -X PUT $auth -H 'content-type: application/json' -d "{\"name\":\"$1\",\"password\":\"$1-pass-123\"}" "http://acme:4873/-/user/org.couchdb.user:$1" | tr -d '\n ' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' > "$HOME/$1.token"
+    [ -s "$HOME/$1.token" ] && return
+  done
+  return 1
+}
+reg alice && reg bob
+echo '//acme:4873/:_authToken=${ACME_TOKEN}' >> .npmrc
+ACME_TOKEN=$(cat "$HOME/alice.token") npm install --package-lock-only
+# Verdaccio writes its own host into every tarball URL; a lock made against `acme` would name that host.
+sed -i '/@acme\//s#http://verdaccio:4873#http://acme:4873#' package-lock.json
+'''], locked = { ossiq-fx-public = { equals = "1.0.0" }, "@acme/lib" = { equals = "1.0.0" }, "@acme/secret" = { equals = "1.0.0" } } },
+  { run = ["sh", "-c", 'ACME_TOKEN=$(cat "$HOME/alice.token") ossiq status .'], output = { has = ["Production: 3", "Private packages are not checked against public advisories", "@acme/lib, @acme/secret"], lacks = ["Registry Refused", "Not returned by the registry", "another registry", "unreachable", "partial"] } },
+  { run = ["sh", "-c", 'ACME_TOKEN=$(cat "$HOME/bob.token") ossiq status .'], output = { has = ["Production: 2", "Not returned by the registry", "@acme/secret"], lacks = ["Registry Refused"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "acme", "ACME_TOKEN"] } },
+  { run = ["sh", "-c", "sed -i 's#http://acme:4873#http://verdaccio:4873#' package-lock.json && ACME_TOKEN=$(cat \"$HOME/alice.token\") ossiq status ."], output = { has = ["Installed from another registry than your config asks now", "@acme/lib (verdaccio → acme)"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", env = { ACME_TOKEN = "not-a-token" }, output = { has = ["Registry Refused Access", "refused the token from"] } },
+  { run = ["sh", "-c", 'T=$(cat "$HOME/alice.token"); ACME_TOKEN=$T ossiq --debug status . > "$HOME/debug.log" 2>&1; grep -qF "[DEBUG]" "$HOME/debug.log" && ! grep -qF "$T" "$HOME/debug.log"'] },
+  { run = ["sh", "-c", "sed -i '/\"node_modules\\/ossiq-fx-public\"/,/}/s/1\\.0\\.0/1.0.1/' package-lock.json && ACME_TOKEN=$(cat \"$HOME/alice.token\") ossiq status ."], output = { has = ["The registry does not list the installed version of", "ossiq-fx-public"] } },
+  { run = ["sh", "-c", "sed -i 's#^@acme:registry=.*#@acme:registry=${ACME_REGISTRY}#' .npmrc && ossiq status ."], rc = "nonzero", output = { has = ["Unusable Registry URL", "ACME_REGISTRY"], lacks = ["Traceback"] } },
+  { run = ["sh", "-c", "ACME_TOKEN=$(cat \"$HOME/alice.token\") ossiq status ."], env = { OSSIQ_NPM_SCOPED_REGISTRIES = "{\"@acme\": \"http://acme:4873\"}" }, output = { has = ["@acme/lib"], lacks = ["Unusable Registry URL", "Registry Refused"] } },
+]
+
+[[cases]]
+id = "scoped-pnpm"
+project = "scoped-pnpm"
+ecosystem = "pnpm"
+scenario = "scoped"
+why = "pnpm reads the same .npmrc as npm: a scope is asked at its own registry with its own token, a refused package is left out, and a refused registry stops the scan"
+covers = ["GH-124"]
+steps = [
+  { run = ["sh", "-c", '''
+# One registry serves every case of a run: the first registers the user, the next ones log in.
+reg() {
+  for auth in '' "-u $1:$1-pass-123"; do
+    curl -sS -X PUT $auth -H 'content-type: application/json' -d "{\"name\":\"$1\",\"password\":\"$1-pass-123\"}" "http://acme:4873/-/user/org.couchdb.user:$1" | tr -d '\n ' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' > "$HOME/$1.token"
+    [ -s "$HOME/$1.token" ] && return
+  done
+  return 1
+}
+reg alice && reg bob
+# pnpm ignores a ${VAR} credential in a project .npmrc, so the token line goes in the user's.
+echo '//acme:4873/:_authToken=${ACME_TOKEN}' >> "$HOME/.npmrc"
+ACME_TOKEN=$(cat "$HOME/alice.token") pnpm install --lockfile-only
+'''], locked = { ossiq-fx-public = { equals = "1.0.0" }, "@acme/lib" = { equals = "1.0.0" }, "@acme/secret" = { equals = "1.0.0" } } },
+  { run = ["sh", "-c", 'ACME_TOKEN=$(cat "$HOME/alice.token") ossiq status .'], output = { has = ["Production: 3", "Private packages are not checked against public advisories", "@acme/lib, @acme/secret"], lacks = ["Registry Refused", "Not returned by the registry", "another registry", "unreachable", "partial"] } },
+  { run = ["sh", "-c", 'ACME_TOKEN=$(cat "$HOME/bob.token") ossiq status .'], output = { has = ["Production: 2", "Not returned by the registry", "@acme/secret"], lacks = ["Registry Refused"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "acme", "ACME_TOKEN", "user .npmrc"] } },
+  # A committed .npmrc could point a ${VAR} login at its own host, so pnpm's own rule applies: the line sends nothing.
+  { run = ["sh", "-c", "sed -i '/_authToken/d' \"$HOME/.npmrc\" && echo '//acme:4873/:_authToken=${ACME_TOKEN}' >> .npmrc && ACME_TOKEN=$(cat \"$HOME/alice.token\") ossiq status ."], rc = "nonzero", output = { has = ["Registry Refused Access", "sets a token for this registry"] } },
+]

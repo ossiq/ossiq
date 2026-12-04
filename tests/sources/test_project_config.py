@@ -6,11 +6,13 @@ import pytest
 
 from ossiq.domain.exceptions import InvalidPolicyFile
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
+from ossiq.domain.privacy import EgressService
 from ossiq.domain.provenance import SourceLevel, TrustTier
 from ossiq.sources.project_config import (
     CONFIG_FILE_NAME,
     UpgradeConfig,
     find_project_config,
+    load_private_names,
     load_project_policy,
     load_upgrade_config,
 )
@@ -234,3 +236,52 @@ class TestLoadUpgradeConfig:
         policy, _ = load_project_policy(path, date(2026, 11, 7))
 
         assert policy.cooldown_days == 5
+
+
+class TestLoadPrivateNames:
+    DEFAULT = "https://registry.npmjs.org"
+
+    def test_no_file_and_no_scoped_registry_makes_nothing_private(self):
+        names = load_private_names(None, {}, self.DEFAULT)
+
+        assert names.patterns == ()
+        assert names.shared_with == frozenset()
+
+    def test_the_listed_globs_and_the_services_shared_with_are_read(self, tmp_path):
+        path = write(
+            tmp_path,
+            "version: 1\nregistries:\n  private-packages: ['acme-*', '@acme/*']\n"
+            "  share-private-names-with: [osv, changelog-iq]\n",
+        )
+
+        names = load_private_names(path, {}, self.DEFAULT)
+
+        assert names.patterns == ("acme-*", "@acme/*")
+        assert names.shared_with == {EgressService.OSV, EgressService.CHANGELOG_IQ}
+
+    def test_a_scope_routed_to_another_registry_is_private_without_being_listed(self):
+        names = load_private_names(None, {"@acme": "https://npm.acme.example"}, self.DEFAULT)
+
+        assert names.covers("@acme/lib")
+        assert names.inferred("@acme/lib")
+        assert names.patterns == ()
+        assert not names.covers("lodash")
+
+    def test_a_scope_routed_to_the_default_registry_is_not_private(self):
+        assert not load_private_names(None, {"@types": self.DEFAULT}, self.DEFAULT).covers("@types/node")
+
+    def test_a_file_without_a_registries_block_lists_nothing(self, tmp_path):
+        path = write(tmp_path, "version: 1\npolicy:\n  cooldown:\n    days: 3\n")
+
+        assert load_private_names(path, {}, self.DEFAULT).patterns == ()
+
+    @pytest.mark.parametrize(
+        "block",
+        ["share-private-names-with: [pypistats]", "private-packages: ''", "private-packages: [a, a]", "unknown: 1"],
+        ids=["unknown service", "not a list", "duplicate glob", "unknown key"],
+    )
+    def test_a_registries_block_that_breaks_the_schema_is_refused(self, tmp_path, block):
+        path = write(tmp_path, f"version: 1\nregistries:\n  {block}\n")
+
+        with pytest.raises(InvalidPolicyFile):
+            load_private_names(path, {}, self.DEFAULT)

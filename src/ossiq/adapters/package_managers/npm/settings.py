@@ -1,16 +1,22 @@
 """
 npm's own limit on how recent a release it will install: `min-release-age` or `before`, less the
-packages `min-release-age-exclude` names.
+packages `min-release-age-exclude` names; and the registry it installs from, with the credential it
+sends there.
 """
 
+import base64
+import binascii
+import functools
 import logging
+import re
 import subprocess
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlsplit
 
-from ossiq.domain.common import normalize_dist_name
+from ossiq.clients.common import nerf_dart
+from ossiq.domain.common import RegistryCredential, normalize_dist_name
 from ossiq.domain.release_cutoff import ReleaseCutoff
 
 logger = logging.getLogger(__name__)
@@ -22,8 +28,14 @@ BEFORE_KEY = "before"
 EXCLUDE_KEY = "min-release-age-exclude"
 GLOBALCONFIG_KEY = "globalconfig"
 REGISTRY_KEY = "registry"
-AUTH_KEY_SUFFIXES = (":_authToken", ":_auth", ":_password")
+SCOPE_KEY = re.compile(r"^(@[^:/]+):registry$")  # @scope:registry
 ENV_PREFIX = "npm_config_"
+# The layers `npm_config_layers` returns, in its order, for naming where a credential was set.
+LAYER_NAMES = ("environment", "project .npmrc", "user .npmrc", "global npmrc")
+PROJECT_LAYER = LAYER_NAMES.index("project .npmrc")
+CREDENTIAL_KEY = re.compile(r"^(//.+?):(_authToken|_auth|_password|username)$")  # //host[:port]/path/:setting
+# npm's own pattern for `${VAR}`, with `\` escapes and `${VAR?}` for "empty when unset".
+ENV_REFERENCE = re.compile(r"(?<!\\)(\\*)\$\{([^}]+?)(\?)?\}")
 # Only ever passed to the install OSS IQ runs: npm keeps a locked version its cutoff would refuse,
 # so nothing needs writing to an `.npmrc`, and nothing is left to clean up.
 MIN_RELEASE_AGE_EXCEPTION_SETTING = "--min-release-age-exclude on npm install"
@@ -37,8 +49,8 @@ def read_npmrc(path: Path) -> dict[str, NpmrcValue]:
 
     `key[]=value` lines collect into a list, as npm's ini parser does.
 
-    shortcut: `${VAR}` references and `[section]` headers are taken literally; npm config files
-    rarely use them for these settings.
+    shortcut: `[section]` headers are taken literally; npm config files rarely use them for these
+    settings. `${VAR}` stays literal here too: `npm_config_layers` expands it, with the environment.
     """
     if not path.is_file():
         return {}
@@ -78,9 +90,44 @@ def npm_config_layers(project_path: Path, environ: Mapping[str, str]) -> list[di
     }
     user_config = lowered.get("npm_config_userconfig")
     user = Path(user_config) if user_config else Path.home() / ".npmrc"
-    layers = [env, read_npmrc(project_path / ".npmrc"), read_npmrc(user)]
+    layers = [env, *(expand_layer(read_npmrc(path), environ) for path in (project_path / ".npmrc", user))]
     global_path = global_npmrc(layers, project_path)
-    return [*layers, read_npmrc(global_path) if global_path else {}]
+    return [*layers, expand_layer(read_npmrc(global_path), environ) if global_path else {}]
+
+
+def expand_npm_env(text: str, environ: Mapping[str, str]) -> str:
+    """Replace `${VAR}` the way npm does in a config file.
+
+    An unset variable stays as written, so a caller can tell it was never replaced; `${VAR?}` is empty
+    when unset. A `$` behind an odd number of backslashes is literal.
+
+    Args:
+        text: A config key or value.
+        environ: The environment npm will run with.
+    """
+
+    def replace(match: re.Match[str]) -> str:
+        escapes, name, optional = match.groups()
+        if len(escapes) % 2:
+            return match.group(0)[(len(escapes) + 1) // 2 :]
+        value = environ.get(name)
+        if value is None:
+            return "" if optional else match.group(0)
+        return escapes[len(escapes) // 2 :] + value
+
+    return ENV_REFERENCE.sub(replace, text)
+
+
+def expand_layer(layer: dict[str, NpmrcValue], environ: Mapping[str, str]) -> dict[str, NpmrcValue]:
+    """Expand `${VAR}` in a config file's keys and values, as npm does when it reads the file."""
+    return {
+        expand_npm_env(key, environ): (
+            [expand_npm_env(item, environ) for item in value]
+            if isinstance(value, list)
+            else expand_npm_env(value, environ)
+        )
+        for key, value in layer.items()
+    }
 
 
 def global_npmrc(layers: Sequence[Mapping[str, NpmrcValue]], project_path: Path) -> Path | None:
@@ -177,30 +224,124 @@ def release_cutoff_from_npm_layers(
 
 
 def registry_from_npm_layers(layers: Sequence[Mapping[str, NpmrcValue]]) -> str | None:
-    """Return the `registry` npm installs from, or None when no layer sets one or it needs credentials.
+    """Return the `registry` npm installs from, or None when no layer sets one.
 
-    OSS IQ asks a registry anonymously, so one with an `_authToken`, `_auth` or `_password` set for
-    its host is left alone rather than followed into 401s.
-
-    shortcut: `@scope:registry` lines are not read; a scoped package still goes to the default registry.
+    The URL may carry userinfo (`https://user:pass@host/`); `npm_credentials` turns that into a
+    credential and the caller drops it from the URL.
 
     Args:
         layers: Config layers, highest precedence first (see `npm_config_layers`).
     """
-    url = next((value for layer in layers if isinstance(value := layer.get(REGISTRY_KEY), str) and value), None)
-    if url is None:
-        return None
-    host_prefix = f"//{urlparse(url).netloc}/"
-    if any(key.startswith(host_prefix) and key.endswith(AUTH_KEY_SUFFIXES) for layer in layers for key in layer):
-        logger.debug("npm registry %s needs credentials; not following it", urlparse(url).hostname)
-        return None
-    return url
+    return next((value for layer in layers if isinstance(value := layer.get(REGISTRY_KEY), str) and value), None)
 
 
+def npm_scoped_registries(layers: Sequence[Mapping[str, NpmrcValue]]) -> dict[str, str]:
+    """Return the registry each `@scope:registry` line routes a scope to, the highest layer winning.
+
+    Like `registry_from_npm_layers`, the URLs may carry userinfo.
+
+    Args:
+        layers: Config layers, highest precedence first (see `npm_config_layers`).
+
+    Returns:
+        scope (`@acme`) -> registry URL.
+    """
+    scopes: dict[str, str] = {}
+    for layer in reversed(layers):
+        for key, value in layer.items():
+            if (match := SCOPE_KEY.match(key)) and isinstance(value, str) and value:
+                scopes[match.group(1)] = value
+    return scopes
+
+
+def unset_variable(value: str) -> str | None:
+    """The first `${VAR}` still in *value* after expansion, which is one that was not set."""
+    match = ENV_REFERENCE.search(value)
+    return match.group(2) if match else None
+
+
+def credential_for_prefix(prefix: str, found: Mapping[str, tuple[str, str]]) -> RegistryCredential | None:
+    """The credential npm-registry-fetch builds from the settings one `//host/path/` prefix has.
+
+    Order of preference: `_authToken` (Bearer), `_auth` (Basic, already encoded), then `username` with
+    a base64 `_password` (Basic). A setting that still names an unset variable gives a credential with
+    no header, which says which variable to set.
+
+    Args:
+        prefix: The `//host[:port]/path/` the settings are keyed by.
+        found: Setting name -> (layer name, value), the highest layer's value for each.
+    """
+
+    def source(setting: str) -> str:
+        return f"`{prefix}:{setting}` in the {found[setting][0]}"
+
+    for setting in ("_authToken", "_auth"):
+        if setting in found:
+            value = found[setting][1]
+            if (variable := unset_variable(value)) is not None:
+                return RegistryCredential(source(setting), missing_variable=variable)
+            return RegistryCredential(source(setting), f"{'Bearer' if setting == '_authToken' else 'Basic'} {value}")
+    if "username" in found and "_password" in found:
+        name, password = found["username"][1], found["_password"][1]
+        if (variable := unset_variable(name) or unset_variable(password)) is not None:
+            return RegistryCredential(source("_password"), missing_variable=variable)
+        try:
+            decoded = base64.b64decode(password, validate=True).decode()
+        except (binascii.Error, UnicodeDecodeError):
+            logger.debug("Ignoring npm _password for %s: not base64 text", prefix)
+            return None
+        return RegistryCredential(
+            source("_password"), "Basic " + base64.b64encode(f"{name}:{decoded}".encode()).decode()
+        )
+    return None
+
+
+def npm_credentials(layers: Sequence[Mapping[str, NpmrcValue]]) -> dict[str, RegistryCredential]:
+    """Return the credentials npm would send, by the `//host[:port]/path/` prefix each is scoped to.
+
+    The highest layer that sets a setting wins, setting by setting. Userinfo in the effective
+    `registry` URL, or in a `@scope:registry` one, is a Basic credential for that URL's prefix, unless a
+    line already scopes one there.
+
+    shortcut: unscoped `_authToken` and `_auth` lines are not read (npm 9 and later refuse them too),
+    and `certfile`, `keyfile` and `always-auth` are ignored.
+
+    Args:
+        layers: Config layers, highest precedence first (see `npm_config_layers`).
+    """
+    settings: dict[str, dict[str, tuple[str, str]]] = {}
+    for index, layer in reversed(list(enumerate(layers))):
+        name = LAYER_NAMES[index] if index < len(LAYER_NAMES) else "npm config"
+        for key, value in layer.items():
+            if isinstance(value, str) and (match := CREDENTIAL_KEY.match(key)):
+                settings.setdefault(match.group(1), {})[match.group(2)] = (name, value)
+    credentials = {
+        prefix: credential for prefix, found in settings.items() if (credential := credential_for_prefix(prefix, found))
+    }
+    urls = {
+        REGISTRY_KEY: registry_from_npm_layers(layers),
+        **{f"{scope}:registry": url for scope, url in npm_scoped_registries(layers).items()},
+    }
+    for setting, url in urls.items():
+        if url and (parts := urlsplit(url)).username is not None:
+            credentials.setdefault(
+                f"{nerf_dart(url)}/",
+                RegistryCredential(
+                    f"the userinfo of `{setting}`",
+                    "Basic "
+                    + base64.b64encode(f"{unquote(parts.username)}:{unquote(parts.password or '')}".encode()).decode(),
+                ),
+            )
+    return credentials
+
+
+@functools.cache
 def npm_config_get(project_path: Path, key: str) -> str | None:
     """Return `key` as the npm on PATH resolves it, or None when npm is missing or does not know the key.
 
-    `npm config get` prints `undefined` for a key that npm does not know.
+    `npm config get` prints `undefined` for a key that npm does not know. Cached until the next scan
+    starts (`create_package_managers` clears it): each probe starts npm (70-150 ms), and a scan reads
+    the config layers several times.
     """
     try:
         result = subprocess.run(

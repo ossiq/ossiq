@@ -1,0 +1,17 @@
+# A project whose @acme scope lives on a registry that needs a login, beside a default registry that does not.
+#
+# Both hosts are one Verdaccio (qa/smoke_services.py): `verdaccio` is the default registry and `acme` is
+# where the `@acme` scope is routed. @acme/lib needs any logged-in user, and @acme/secret needs alice.
+# `ossiq-fx-public` answers anyone, so it succeeds whichever host it goes to.
+
+[[packages]]
+name = "ossiq-fx-public"
+releases = [{ version = "1.0.0", age = "-30d" }]
+
+[[packages]]
+name = "@acme/lib"
+releases = [{ version = "1.0.0", age = "-30d" }]
+
+[[packages]]
+name = "@acme/secret"
+releases = [{ version = "1.0.0", age = "-30d" }]

@@ -15,14 +15,19 @@ from packaging.version import Version
 
 from ossiq.domain.common import (
     ConstraintType,
+    DegradeReason,
     EngineContext,
     ProjectPackagesRegistry,
     RecommendationRung,
+    RegistryCredential,
     RegistryStatus,
+    SourceFetch,
 )
 from ossiq.domain.compatibility import CompatibilityFacts
+from ossiq.domain.exceptions import RegistryAuthError
 from ossiq.domain.package import Package
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
+from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import SourceLevel, TrustTier
 from ossiq.domain.version import PackageVersion, VersionsDifference
@@ -31,6 +36,7 @@ from ossiq.service.package import (
     RULE_PACKAGE_DEPRECATED,
     RULE_PACKAGE_QUARANTINED,
     RULE_POLICY_VIOLATION,
+    RULE_PRIVATE_NOT_CHECKED,
     RULE_VERSION_DEPRECATED,
     PackageDetailResult,
     PackageWarning,
@@ -93,8 +99,14 @@ def make_record(
     )
 
 
+def serve(registry: MagicMock, package: Package) -> None:
+    """Have the mocked registry return *package* for any name it is asked about."""
+    registry.packages_info_batch.side_effect = lambda names: SourceFetch({name: package for name in names})
+
+
 def make_sources(releases: list[PackageVersion]) -> MagicMock:
     sources = MagicMock()
+    sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.release_cutoff = None
     sources.policy = Policy()
@@ -113,12 +125,15 @@ def make_sources(releases: list[PackageVersion]) -> MagicMock:
     registry.newest_version.side_effect = lambda candidates: (
         max(list(candidates), key=lambda p: Version(p.version)) if list(candidates) else None
     )
-    registry.package_info.return_value = Package(
-        registry=ProjectPackagesRegistry.NPM,
-        name="pkg",
-        latest_version="2.0.0",
-        next_version=None,
-        repo_url=None,
+    serve(
+        registry,
+        Package(
+            registry=ProjectPackagesRegistry.NPM,
+            name="pkg",
+            latest_version="2.0.0",
+            next_version=None,
+            repo_url=None,
+        ),
     )
     registry.fetch_downloads_recent.return_value = None
     return sources
@@ -345,7 +360,7 @@ class TestRegistryStatusNote:
 
 def prospective_sources(package: Package, releases: list[PackageVersion]) -> MagicMock:
     sources = make_sources(releases)
-    sources.packages_registry.package_info.return_value = package
+    serve(sources.packages_registry, package)
     sources.cve_database.get_cves_batch.return_value.data = {}
     return sources
 
@@ -432,6 +447,67 @@ class TestProspectiveAddUnderACap:
         sources.packages_manager.installer_caps.return_value = {"pkg": "<2"}
 
         assert recommended_of(fetch_prospective_detail("pkg", sources, Settings())) is None
+
+
+class TestProspectiveAddOfAPrivatePackage:
+    """`ossiq add pkg` for a name the project keeps off public services sends it to none of them."""
+
+    @staticmethod
+    def fetch(private: PrivateNames) -> tuple[MagicMock, PackageDetailResult]:
+        package = make_package(None, latest="2.0.0")
+        package.package_url = "https://www.npmjs.com/package/pkg/"
+        sources = prospective_sources(package, [pv("1.0.0"), pv("2.0.0")])
+        sources.private_names = private
+        return sources, fetch_prospective_detail("pkg", sources, Settings())
+
+    def test_it_is_not_looked_up_for_downloads_or_advisories_and_has_no_registry_page(self) -> None:
+        sources, detail = self.fetch(PrivateNames(patterns=("pkg",)))
+
+        sources.packages_registry.fetch_downloads_recent.assert_not_called()
+        sources.cve_database.get_cves_batch.assert_not_called()
+        assert detail.prospective_package is not None
+        assert detail.prospective_package.package_url is None
+
+    def test_it_warns_that_its_advisories_were_not_checked(self) -> None:
+        # Otherwise zero CVEs reads as clean, to `add --format agent` most of all.
+        _, detail = self.fetch(PrivateNames(patterns=("pkg",)))
+
+        warning = next(w for w in detail.warnings if w.rule_id == RULE_PRIVATE_NOT_CHECKED)
+        assert "pkg" in warning.message
+
+    def test_a_service_the_project_shares_with_is_asked_again(self) -> None:
+        shared = frozenset({EgressService.DOWNLOADS, EgressService.OSV})
+
+        sources, detail = self.fetch(PrivateNames(patterns=("pkg",), shared_with=shared))
+
+        sources.packages_registry.fetch_downloads_recent.assert_called_once_with("pkg")
+        sources.cve_database.get_cves_batch.assert_called_once()
+        assert RULE_PRIVATE_NOT_CHECKED not in [w.rule_id for w in detail.warnings]
+
+    def test_a_public_package_is_asked_everywhere(self) -> None:
+        sources, detail = self.fetch(PrivateNames(patterns=("other",)))
+
+        sources.packages_registry.fetch_downloads_recent.assert_called_once_with("pkg")
+        sources.cve_database.get_cves_batch.assert_called_once()
+        assert detail.prospective_package is not None
+        assert detail.prospective_package.package_url == "https://www.npmjs.com/package/pkg/"
+
+
+def test_a_prospective_package_the_registry_refuses_names_the_unset_token() -> None:
+    """`ossiq add @acme/new` with ACME_TOKEN unset says so, as a scan does, instead of blaming the network."""
+    sources = make_sources([])
+    registry = sources.packages_registry
+    registry.packages_info_batch.side_effect = None
+    registry.packages_info_batch.return_value = SourceFetch({}, failed={"@acme/new": DegradeReason.UNAUTHORIZED})
+    registry.registry_url_for.return_value = "https://npm.acme.test"
+    registry.registry_credential_for.return_value = RegistryCredential(
+        "`//npm.acme.test/:_authToken` in the project .npmrc", missing_variable="ACME_TOKEN"
+    )
+
+    with pytest.raises(RegistryAuthError) as raised:
+        fetch_prospective_detail("@acme/new", sources, Settings())
+
+    assert "ACME_TOKEN" in (raised.value.hint or "")
 
 
 class TestProspectiveAddUnderAPolicy:

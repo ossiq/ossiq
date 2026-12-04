@@ -9,6 +9,7 @@ from ossiq.domain.common import EngineContext, build_purl, parse_spdx_expression
 from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.cve import CVE
 from ossiq.domain.package import Package
+from ossiq.domain.privacy import EgressService
 from ossiq.domain.project import ConstraintSource, InstalledCopy, PeerRequirement, UnresolvedPeer
 from ossiq.domain.repository import Repository
 from ossiq.risk.maintenance import DeprecationEvidence, deprecation_evidence
@@ -146,6 +147,8 @@ def scan_record(
     installed_copies: list[InstalledCopy] | None = None,
     unresolved_peers: list[UnresolvedPeer] | None = None,
     remote_deprecation: DeprecationEvidence | None = None,
+    is_private: bool = False,
+    repository_withheld: bool = False,
 ) -> ScanRecord:
     """
     Factory to generate ScanRecord instances
@@ -235,7 +238,9 @@ def scan_record(
         latest_release_age_days=latest_release_age_days,
         releases_lag=releases_lag,
         versions_diff_index=version_diff_index,
-        cve=list(prefetched_cves) if installed_release else [],
+        # Kept even when the registry no longer lists the installed release: a vetting registry often
+        # blocks a release because of its advisories, and the lockfile still installs it.
+        cve=list(prefetched_cves),
         is_optional_dependency=is_optional_dependency,
         dependency_path=dependency_path,
         version_constraint=version_constraint,
@@ -260,10 +265,12 @@ def scan_record(
             prefetched_repository,
             commits_expected=commits_expected,
             has_commits=has_commits,
+            withheld=repository_withheld,
         ),
         deprecation=deprecation,
         homepage_url=package_info.homepage_url,
-        package_url=package_info.package_url,
+        package_url=None if is_private else package_info.package_url,
+        is_private=is_private,
         license=parse_spdx_expression(
             package_info.license or (prefetched_repository.license if prefetched_repository else None)
         ),
@@ -354,6 +361,8 @@ def build_records(
             installed_copies=dep.installed_copies,
             unresolved_peers=dep.unresolved_peers,
             remote_deprecation=verdict_deprecation(remote, dep.canonical_name),
+            is_private=prefetched.private_names.covers(dep.canonical_name),
+            repository_withheld=prefetched.private_names.holds_back(EgressService.GITHUB, dep.canonical_name),
         )
         for dep in descriptors
     ]

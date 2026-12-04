@@ -114,6 +114,10 @@ class Settings(BaseSettings):
     # Endpoints, so a scan can run against a mirror or a mock. Defaults are the public services; the
     # clients' own defaults match (tests/test_settings.py checks it), so a bare strategy still works.
     npm_registry_url: str = Field(default="https://registry.npmjs.org", description="npm registry base URL")
+    # Never holds a credential: the package manager adapter strips userinfo and hands it over apart.
+    npm_scoped_registries: dict[str, str] = Field(
+        default_factory=dict, description='npm registry base URL for each scope, as JSON: {"@acme": "https://..."}'
+    )
     pypi_json_url: str = Field(default="https://pypi.org/pypi", description="PyPI JSON API base URL")
     pypi_simple_url: str = Field(default="https://pypi.org/simple", description="PyPI Simple API base URL")
     osv_api_url: str = Field(default="https://api.osv.dev/v1", description="OSV API base URL")

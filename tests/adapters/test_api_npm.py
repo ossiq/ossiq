@@ -3,9 +3,14 @@
 Tests for PackageRegistryApiNpm in ossiq.adapters.api_npm module.
 """
 
+import base64
+import logging
+import re
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
+from werkzeug import Request, Response
 
 from ossiq.adapters.api_npm import (
     NPM_EXPORTS_MAX_NODES,
@@ -14,10 +19,18 @@ from ossiq.adapters.api_npm import (
     exports_conditions,
     is_npm_prerelease,
     npm_peer_dependencies,
+    npm_signed,
     npm_trust_tier,
 )
 from ossiq.clients.batch import BatchClient
-from ossiq.domain.common import ModuleSystem, ProjectPackagesRegistry, RegistryStatus
+from ossiq.domain.common import (
+    DataSourceStatus,
+    DegradeReason,
+    ModuleSystem,
+    ProjectPackagesRegistry,
+    RegistryCredential,
+    RegistryStatus,
+)
 from ossiq.domain.exceptions import UnableLoadPackage
 from ossiq.domain.provenance import TrustTier
 from ossiq.domain.version import (
@@ -80,27 +93,34 @@ class TestPackageInfosBatch:
     def test_returns_mapping_of_name_to_package(self, npm_api):
         raw = {"pkg": {"name": "pkg", "dist-tags": {"latest": "1.0.0"}}}
         with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
-            result = npm_api.packages_info_batch(["pkg"])
+            result = npm_api.packages_info_batch(["pkg"]).data
         assert result["pkg"].latest_version == "1.0.0"
         assert result["pkg"].registry == ProjectPackagesRegistry.NPM
 
-    def test_raises_for_missing_package(self, npm_api):
+    def test_a_package_the_registry_did_not_return_is_reported_not_raised(self, npm_api):
+        with patch.object(BatchClient, "run_batch", return_value=iter([])):
+            fetch = npm_api.packages_info_batch(["missing"])
+        assert fetch.data == {}
+        assert list(fetch.failed) == ["missing"]
+        assert fetch.status != DataSourceStatus.OK
+
+    def test_package_info_still_raises_for_a_package_the_registry_did_not_return(self, npm_api):
         with patch.object(BatchClient, "run_batch", return_value=iter([])):
             with pytest.raises(UnableLoadPackage):
-                npm_api.packages_info_batch(["missing"])
+                npm_api.package_info("missing")
 
     def test_a_stored_package_is_not_refetched(self, npm_api):
         npm_api.store_packument("cached", {"name": "cached", "dist-tags": {"latest": "2.0.0"}})
         with patch.object(BatchClient, "run_batch", return_value=iter([])) as mock_run:
-            result = npm_api.packages_info_batch(["cached"])
+            result = npm_api.packages_info_batch(["cached"]).data
         mock_run.assert_called_once_with([])
         assert result["cached"].latest_version == "2.0.0"
 
     def test_a_package_the_caller_adjusts_does_not_change_the_next_answer(self, npm_api):
         npm_api.store_packument("pkg", {"name": "pkg", "dist-tags": {"latest": "2.0.0"}})
-        npm_api.packages_info_batch(["pkg"])["pkg"].latest_version = "9.9.9"
+        npm_api.packages_info_batch(["pkg"]).data["pkg"].latest_version = "9.9.9"
 
-        assert npm_api.packages_info_batch(["pkg"])["pkg"].latest_version == "2.0.0"
+        assert npm_api.packages_info_batch(["pkg"]).data["pkg"].latest_version == "2.0.0"
 
     def test_the_registry_document_is_not_kept(self, npm_api):
         raw = {"pkg": {"name": "pkg", "dist-tags": {"latest": "1.0.0"}, "versions": {"1.0.0": {}}}}
@@ -109,6 +129,164 @@ class TestPackageInfosBatch:
 
         assert [pv.version for pv in npm_api.package_versions("pkg")] == ["1.0.0"]
         assert not hasattr(npm_api, "_raw_cache")
+
+
+class TestPackagesTheRegistryRefuses:
+    """A real HTTP registry that answers 200, 404 and 403 for three packages."""
+
+    @pytest.fixture
+    def served(self, httpserver):
+        httpserver.expect_request("/ok").respond_with_json({"name": "ok", "dist-tags": {"latest": "1.0.0"}})
+        httpserver.expect_request("/gone").respond_with_data("missing", status=404)
+        httpserver.expect_request("/blocked").respond_with_data("forbidden", status=403)
+        return PackageRegistryApiNpm(Settings(npm_registry_url=httpserver.url_for("/").rstrip("/")))
+
+    def test_the_delivered_package_comes_back_and_each_failure_has_its_cause(self, served):
+        fetch = served.packages_info_batch(["ok", "gone", "blocked"])
+
+        assert list(fetch.data) == ["ok"]
+        assert fetch.failed == {"gone": DegradeReason.NOT_FOUND, "blocked": DegradeReason.REJECTED}
+        assert fetch.status == DataSourceStatus.PARTIAL
+        assert dict(fetch.diagnostics.failures) == {DegradeReason.NOT_FOUND: 1, DegradeReason.REJECTED: 1}
+
+    def test_a_failed_package_has_no_releases_and_is_not_asked_for_twice(self, served, httpserver):
+        served.packages_info_batch(["gone"])
+        requests_before = len(httpserver.log)
+
+        assert served.package_versions("gone") == []
+        assert served.packages_info_batch(["gone"]).failed == {"gone": DegradeReason.NOT_FOUND}
+        assert len(httpserver.log) == requests_before
+
+    def test_a_second_call_still_reports_what_the_first_lost(self, served):
+        served.packages_info_batch(["ok", "gone"])
+
+        again = served.packages_info_batch(["ok", "gone"])
+
+        assert again.failed == {"gone": DegradeReason.NOT_FOUND}
+        assert again.status == DataSourceStatus.PARTIAL
+
+
+class TestRegistryLogin:
+    """A real HTTP registry that answers 200 only to the header its layout expects, and records what it saw."""
+
+    TOKEN = "s3cr3t-token"
+    BEARER = f"Bearer {TOKEN}"
+
+    @pytest.fixture
+    def serve(self, httpserver):
+        """Serve every path, 401 unless `Authorization` is what the test expects; log (host, path, header)."""
+
+        def serve(expected: str) -> list[tuple[str, str, str | None]]:
+            log: list[tuple[str, str, str | None]] = []
+
+            def handler(request: Request) -> Response:
+                header = request.headers.get("Authorization")
+                log.append((request.headers["Host"].split(":")[0], request.path, header))
+                if request.path.startswith("/redirect/"):
+                    target = f"http://localhost:{httpserver.port}/landed/{request.path.rsplit('/', 1)[1]}"
+                    return Response(status=302, headers={"Location": target})
+                if request.path.startswith("/downloads") or header == expected:
+                    return Response('{"name": "ok", "dist-tags": {"latest": "1.0.0"}, "downloads": 7}', 200)
+                return Response("{}", status=401)
+
+            httpserver.expect_request(re.compile(".*")).respond_with_handler(handler)
+            return log
+
+        return serve
+
+    def adapter(self, httpserver, path: str, header: str | None, prefix_path: str = "/") -> PackageRegistryApiNpm:
+        settings = Settings(
+            npm_registry_url=httpserver.url_for(path),
+            npm_downloads_api_url=httpserver.url_for("/downloads"),
+        )
+        prefix = f"//{httpserver.host}:{httpserver.port}{prefix_path}"
+        return PackageRegistryApiNpm(settings, {prefix: RegistryCredential("the line", header)} if header else None)
+
+    def test_an_artifactory_layout_takes_a_bearer_token(self, httpserver, serve):
+        log = serve(self.BEARER)
+        api = self.adapter(
+            httpserver, "/artifactory/api/npm/npm-virtual", self.BEARER, "/artifactory/api/npm/npm-virtual/"
+        )
+
+        fetch = api.packages_info_batch(["ok"])
+
+        assert list(fetch.data) == ["ok"]
+        assert log == [(httpserver.host, "/artifactory/api/npm/npm-virtual/ok", self.BEARER)]
+
+    def test_a_nexus_layout_takes_basic_credentials(self, httpserver, serve):
+        basic = "Basic " + base64.b64encode(b"bob:pw").decode()
+        serve(basic)
+        api = self.adapter(httpserver, "/repository/npm-group", basic, "/repository/npm-group/")
+
+        assert list(api.packages_info_batch(["ok"]).data) == ["ok"]
+
+    def test_a_registry_that_needs_a_login_refuses_a_scan_with_no_credential(self, httpserver, serve):
+        log = serve(self.BEARER)
+        api = self.adapter(httpserver, "/repo", None)
+
+        fetch = api.packages_info_batch(["ok"])
+
+        assert fetch.failed == {"ok": DegradeReason.UNAUTHORIZED}
+        assert api.registry_credential_for(api.registry_url) is None
+        assert [header for _, _, header in log] == [None]
+
+    def test_the_credential_the_registry_url_sits_under_is_kept_for_the_error_hint(self, httpserver):
+        api = self.adapter(httpserver, "/repo", self.BEARER)
+
+        assert api.registry_credential_for(api.registry_url) == RegistryCredential("the line", self.BEARER)
+
+    def test_a_scope_is_asked_at_its_own_registry_with_its_own_token_and_the_rest_at_the_default(self, httpserver):
+        log: list[tuple[str, str | None]] = []
+
+        def handler(request: Request) -> Response:
+            # The raw target, because the server decodes `%2f` in `request.path`.
+            log.append((request.environ["RAW_URI"], request.headers.get("Authorization")))
+            return Response('{"name": "x", "dist-tags": {"latest": "1.0.0"}}', 200)
+
+        httpserver.expect_request(re.compile(".*")).respond_with_handler(handler)
+        settings = Settings(
+            npm_registry_url=httpserver.url_for("/npmjs"),
+            npm_scoped_registries={"@acme": httpserver.url_for("/acme")},
+        )
+        prefix = f"//{httpserver.host}:{httpserver.port}/acme/"
+        credential = RegistryCredential("the acme line", "Bearer acme-token")
+        api = PackageRegistryApiNpm(settings, {prefix: credential})
+
+        fetch = api.packages_info_batch(["@acme/lib", "lodash"])
+
+        assert sorted(fetch.data) == ["@acme/lib", "lodash"]
+        assert sorted(log) == [("/acme/@acme%2Flib", "Bearer acme-token"), ("/npmjs/lodash", None)]
+        assert api.registry_url_for("@acme/lib") == httpserver.url_for("/acme")
+        assert api.registry_url_for("lodash") == api.registry_url
+        assert api.registry_credential_for(api.registry_url_for("@acme/lib")) == credential
+        assert api.registry_credential_for(api.registry_url_for("lodash")) is None
+
+    def test_download_counts_never_carry_the_registry_token(self, httpserver, serve):
+        log = serve(self.BEARER)
+        api = self.adapter(httpserver, "/repo", self.BEARER, "/repo/")
+
+        assert api.fetch_downloads_recent("ok") == 7
+        assert log == [(httpserver.host, "/downloads/point/last-month/ok", None)]
+
+    def test_a_redirect_to_another_host_does_not_carry_the_token(self, httpserver, serve):
+        log = serve(self.BEARER)
+        api = self.adapter(httpserver, "/redirect", self.BEARER)
+
+        api.packages_info_batch(["ok"])
+
+        hops = {host: header for host, _, header in log}
+        assert hops[httpserver.host] == self.BEARER
+        assert hops["localhost"] is None
+
+    def test_the_token_is_never_logged(self, httpserver, serve, caplog):
+        serve(self.BEARER)
+        api = self.adapter(httpserver, "/repo", self.BEARER, "/repo/")
+
+        with caplog.at_level(logging.DEBUG):
+            api.packages_info_batch(["ok"])
+
+        assert self.TOKEN not in caplog.text
+        assert self.TOKEN not in repr(api.registry_credential_for(api.registry_url))
 
 
 class TestPackageInfo:
@@ -295,6 +473,80 @@ class TestNpmTrustTier:
         tiers = {pv.version: pv.trust_tier for pv in npm_api.package_versions("pkg")}
 
         assert tiers == {"1.0.0": TrustTier.TRUSTED_PUBLISHER, "1.0.1": TrustTier.NONE}
+
+
+class TestNpmRegistrySignatures:
+    """npm's registry signature over name@version:integrity tells a public mirror's tarball from a private one.
+
+    The signatures are real ones from registry.npmjs.org: is-number 7.0.0 carries the key that expired on
+    2025-01-29, @sindresorhus/is 8.1.0 the key that replaced it.
+    """
+
+    OLD_KEY = "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+    IS_NUMBER = (
+        "is-number@7.0.0:"
+        "sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng=="
+    )
+    IS_NUMBER_SIG = (
+        OLD_KEY,
+        "MEUCIGex85Xx5rKhEgNSkg7z5bBu7vbcFbJnWJZbV3f9Td8GAiEA5wzgLXU41sE6ezCKGrmzsyMtm6M+2OhefJJhkzPEAoc=",
+    )
+    INTEGRITY = "sha512-2SX/1jW6CIMAiebvVv5ZInoCEuWQmMyBoJXXGC6Vjakjp/fpxP5eHs7/V6WKuPEIbuK06+VpjH+vjLQhr98rDQ=="
+    SIGNATURE = {
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+        "sig": "MEYCIQCVm+0+mi7gVllsiwQdObBCDBS3mr5nS5ngLuZsev9u5QIhAIcMCgZlkXTIsI5RuUS3XBextimMl5gq7zZQgyOdbuLL",
+    }
+    PACKUMENT = {
+        "name": "@sindresorhus/is",
+        "versions": {"8.1.0": {"dist": {"integrity": INTEGRITY, "signatures": [SIGNATURE]}}},
+        "time": {"8.1.0": "2026-05-11T11:22:36.268Z"},
+    }
+
+    @staticmethod
+    def at(iso: str) -> datetime:
+        return datetime.fromisoformat(iso).replace(tzinfo=UTC)
+
+    def test_an_expired_key_counts_for_a_release_published_before_it_expired(self):
+        assert npm_signed(self.IS_NUMBER, [self.IS_NUMBER_SIG], self.at("2018-07-04T15:08:58"))
+
+    def test_an_expired_key_does_not_count_for_a_release_published_after_it_expired(self):
+        assert not npm_signed(self.IS_NUMBER, [self.IS_NUMBER_SIG], self.at("2025-02-01T00:00:00"))
+
+    def test_an_expired_key_does_not_count_when_the_publish_date_is_unknown(self):
+        assert not npm_signed(self.IS_NUMBER, [self.IS_NUMBER_SIG], None)
+
+    def test_another_tarball_under_the_same_name_and_version_is_not_signed(self):
+        tampered = self.IS_NUMBER.replace("sha512-41C", "sha512-41D")
+
+        assert not npm_signed(tampered, [self.IS_NUMBER_SIG], self.at("2018-07-04T15:08:58"))
+
+    def test_a_key_npm_does_not_publish_is_not_trusted(self):
+        assert not npm_signed(self.IS_NUMBER, [("SHA256:proxy-own-key", self.IS_NUMBER_SIG[1])], None)
+
+    def test_a_malformed_signature_is_not_signed(self):
+        assert not npm_signed(self.IS_NUMBER, [(self.OLD_KEY, "not base64!")], self.at("2018-07-04T15:08:58"))
+
+    def test_a_routed_scope_release_signed_by_npm_is_public(self):
+        api = PackageRegistryApiNpm(Settings(npm_scoped_registries={"@sindresorhus": "https://mirror.example/npm"}))
+        api.store_packument("@sindresorhus/is", self.PACKUMENT)
+
+        assert api.is_public_release("@sindresorhus/is", "8.1.0", self.INTEGRITY)
+        assert not api.is_public_release("@sindresorhus/is", "8.0.0", self.INTEGRITY)
+        assert not api.is_public_release("@sindresorhus/is", "8.1.0", "sha1-x")
+
+    def test_a_routed_scope_release_without_signatures_is_not_public(self):
+        api = PackageRegistryApiNpm(Settings(npm_scoped_registries={"@sindresorhus": "https://mirror.example/npm"}))
+        api.store_packument(
+            "@sindresorhus/is", {"name": "@sindresorhus/is", "versions": {"8.1.0": {"dist": {"signatures": "junk"}}}}
+        )
+
+        assert not api.is_public_release("@sindresorhus/is", "8.1.0", self.INTEGRITY)
+
+    def test_packages_on_the_default_registry_keep_no_signatures(self, npm_api):
+        npm_api.store_packument("@sindresorhus/is", self.PACKUMENT)
+
+        assert npm_api.signatures == {}
+        assert not npm_api.is_public_release("@sindresorhus/is", "8.1.0", self.INTEGRITY)
 
 
 class TestInstallExecutionDetection:
@@ -546,7 +798,7 @@ class TestPackageLicenseAndFlags:
             }
         }
         with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
-            result = npm_api.packages_info_batch(["pkg"])
+            result = npm_api.packages_info_batch(["pkg"]).data
         assert result["pkg"].license == "MIT"
 
     def test_license_none_when_absent(self, npm_api):
@@ -558,7 +810,7 @@ class TestPackageLicenseAndFlags:
             }
         }
         with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
-            result = npm_api.packages_info_batch(["pkg"])
+            result = npm_api.packages_info_batch(["pkg"]).data
         assert result["pkg"].license is None
 
     def test_deprecated_version_flagged(self, npm_api, mock_npm_response):
@@ -612,7 +864,7 @@ class TestPackageRegistryStatus:
     def package(npm_api, versions: dict, latest: str | None = "2.0.0"):
         raw = {"pkg": {"name": "pkg", "dist-tags": {"latest": latest} if latest else {}, "versions": versions}}
         with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
-            return npm_api.packages_info_batch(["pkg"])["pkg"]
+            return npm_api.packages_info_batch(["pkg"]).data["pkg"]
 
     def test_a_deprecated_latest_release_makes_the_package_deprecated(self, npm_api):
         package = self.package(npm_api, {"1.0.0": {}, "2.0.0": {"deprecated": "use String.prototype.padStart()"}})
@@ -650,7 +902,7 @@ class TestPackageRegistryStatus:
             }
         }
         with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
-            result = npm_api.packages_info_batch(["pkg"])
+            result = npm_api.packages_info_batch(["pkg"]).data
         assert result["pkg"].is_unpublished is True
 
 

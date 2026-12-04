@@ -42,7 +42,7 @@ say what each one means. A field marked *(`--full`)* appears in the full profile
 
 | Version | Adds |
 |---|---|
-| `1.8` | `cutoff_held_fix` on package entries. A package that carries it reads `Check for the Fix` |
+| `1.8` | `cutoff_held_fix` on package entries. A package that carries it reads `Check for the Fix`. `is_private` on package entries |
 | `1.7` | `package_manager` and `package_manager_version` in `runtime_context`; `npm_cli_version` stays, deprecated, and still reports npm only. `policy_violations` on package entries (also `build_provenance` and `source_level` in the full export), and the `next_action` label `Review provenance` |
 | `1.6` | `registry_status`, `deprecation_message`, `constraint_ossiq_authored` and `unresolved_peers` on package entries; `strategy.widening_authorized`; `peer_repairs` at the root |
 | `1.5` | The baseline. Schemas: [standard](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.5_standard.json), [full](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.5.json) |
@@ -61,7 +61,7 @@ versions, see [Stability guarantees](stability.md#export-schema-stability).
 | `production_packages` | Array of `PackageMetrics` |
 | `development_packages` | Array of `PackageMetrics` |
 | `transitive_packages` | Array of `TransitivePackageMetrics`, one for each package and installed version. The standard profile keeps only the entries that need attention |
-| `ignored_packages` | Declared dependencies the scan left out, each with `name`, `spec` and `reason` |
+| `ignored_packages` | Declared dependencies the scan left out, each with `name`, `spec` and `reason`: a git or URL source, `--ignore`, or a package the registry did not return |
 | `upgrade_paths` | Constraint-widening opportunities for a project without a lockfile |
 | `manifest_lock_divergent` | Names of packages whose manifest entry and lockfile entry disagree. Regenerate the lockfile before you act on their recommendation |
 | `peer_repairs` | Peers installed out of reach, and how `ossiq apply` puts them back (npm and pnpm). See [Peer fields](#peer-fields) |
@@ -141,6 +141,7 @@ contains `<` counts as `NARROWED`.
 | `is_yanked` | The installed version was yanked or unpublished |
 | `is_deprecated` | The installed version, or the whole package, is deprecated or archived |
 | `is_package_unpublished` | The whole package was removed from the registry (npm only) |
+| `is_private` | The project keeps the package's name off public services such as OSV, GitHub and changelog IQ (see [What leaves your machine](configuration.md#what-leaves-your-machine)). Its `cve` list is empty because OSS IQ didn't look, not because it found nothing, unless the project shares private names with `osv`. Schema `1.8` |
 | `registry_status` | The registry's verdict on the whole package: `active`, `deprecated`, `archived` or `quarantined`. `null` when the registry gave none, which is not the same as `active`. npm reports `deprecated` when the `latest` release is deprecated; PyPI reports its [PEP 792](https://peps.python.org/pep-0792/) status |
 | `deprecation_message` | The maintainer's note (npm) or the index's stated reason (PyPI), verbatim. It often names the replacement |
 
