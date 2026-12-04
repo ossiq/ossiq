@@ -128,6 +128,19 @@ class TestSeededFiles:
         for path in (p for p in seeded.rglob("*") if p.is_file()):
             assert path.read_bytes() == (again / path.relative_to(seeded)).read_bytes(), path.name
 
+    def test_a_scoped_package_is_seeded_for_npm_only_under_a_tarball_name_without_its_scope(
+        self, services: ModuleType, tmp_path: Path
+    ):
+        services.seed(services.load_scenario(services.SCENARIOS_DIR / "scoped.toml"), tmp_path, NOW)
+
+        directory = tmp_path / "verdaccio" / "storage" / "data" / "@acme" / "lib"
+        assert (directory / "lib-1.0.0.tgz").is_file()
+        manifest = packument(tmp_path, "@acme/lib")["versions"]["1.0.0"]
+        assert manifest["dist"]["tarball"].endswith("/@acme/lib/-/lib-1.0.0.tgz")
+        data = json.loads((tmp_path / "data.json").read_text())
+        assert set(data["pypi"]) == {"ossiq-fx-public"}
+        assert list((tmp_path / "packages").glob("*acme*")) == []
+
     def test_ages_resolve_against_the_run_start(self, services: ModuleType):
         assert services.resolve_age("-3d", NOW) == NOW - timedelta(days=3)
         for bad in ("3d", "-3h", "yesterday"):

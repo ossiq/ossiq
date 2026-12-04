@@ -242,9 +242,14 @@ web:
 auth:
   htpasswd:
     file: /verdaccio/storage/htpasswd
-    max_users: -1
+    max_users: 100
 uplinks: {}
 packages:
+  # Only alice reads @acme/secret. bob can read the rest of @acme, and nobody who is not logged in can.
+  '@acme/secret':
+    access: alice
+  '@acme/*':
+    access: $authenticated
   '**':
     access: $all
 log: { type: stdout, format: pretty, level: http }
@@ -258,7 +263,8 @@ def write_verdaccio(package: FixturePackage, root: Path, now: datetime) -> None:
     versions, attachments, times = {}, {}, {}
     for release in package.releases:
         tarball = npm_tarball(package.name, release.version)
-        filename = f"{package.name}-{release.version}.tgz"
+        # A scoped package's tarball is named without its scope: @acme/lib-1.0.0.tgz would be a path.
+        filename = f"{package.name.rpartition('/')[2]}-{release.version}.tgz"
         (directory / filename).write_bytes(tarball)
         shasum = hashlib.sha1(tarball).hexdigest()  # noqa: S324 - npm's `shasum` field is SHA-1
         integrity = "sha512-" + base64.b64encode(hashlib.sha512(tarball).digest()).decode()
@@ -328,7 +334,9 @@ def seed(scenario: Scenario, root: Path, now: datetime) -> None:
     pypi: dict[str, Any] = {}
     for package in scenario.packages:
         write_verdaccio(package, root / "verdaccio", now)
-        pypi[canonicalize_name(package.name)] = write_pypi(package, root / "packages", now)
+        # A scope is an npm idea: PyPI has no name for it.
+        if not package.name.startswith("@"):
+            pypi[canonicalize_name(package.name)] = write_pypi(package, root / "packages", now)
     open_up(root / "verdaccio")
 
     affected: dict[str, dict[str, dict[str, list[str]]]] = {"npm": {}, "PyPI": {}}
@@ -396,7 +404,9 @@ def scenario_services(scenario: Scenario, run_dir: Path, run_id: str, image: str
             root / "verdaccio" / "conf": "/verdaccio/conf",
             root / "verdaccio" / "storage": "/verdaccio/storage",
         }
-        start(network, containers["verdaccio"], ("verdaccio",), verdaccio_mounts, VERDACCIO_IMAGE)
+        # `acme` is the same server under a second host, so a scope routed there gets its own token and
+        # a package that only answers a logged-in request proves which host the request went to.
+        start(network, containers["verdaccio"], ("verdaccio", "acme"), verdaccio_mounts, VERDACCIO_IMAGE)
         service_mounts = {root / "packages": "/scenario/packages:ro", root / "data.json": "/scenario/data.json:ro"}
         start(
             network, containers["services"], ("pypi", "mocks"), service_mounts,

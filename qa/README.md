@@ -243,6 +243,7 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `pnpm-transitive` | `debug ^2.6.9`, which brings `ms 2.0.0` | a transitive package to `--override` into `pnpm-workspace.yaml` |
 | `pnpm-overridden` | `pnpm-semver` plus `overrides: semver: 5.7.1` in `pnpm-workspace.yaml` (recorded in the lockfile) | a user override the plan must hold back |
 | `cvefix-uv`, `cvefix-npm`, `cvefix-pnpm`, `cvefix-pip` | `ossiq-fx-cvefix`, with the package manager's own cutoff and the registry in its own config (`pyproject.toml`, `.npmrc`, pip's environment). No lockfile: the case's first step locks | the [`cvefix` scenario](#scenarios-private-registries-and-mock-services) |
+| `scoped-npm`, `scoped-pnpm` | `@acme/lib`, `@acme/secret` and `ossiq-fx-public`; `.npmrc` routes the `@acme` scope to the host `acme` and everything else to `verdaccio`, and names no token (the case adds it). No lockfile | the [`scoped` scenario](#scenarios-private-registries-and-mock-services) |
 | `pip-classic` | `requirements.txt` with `idna==3.4` | pip detection |
 | `pip-pinned` | `requirements.txt` with `idna==3.4`, `urllib3==1.26.5` | pip scan, `add`, and `apply` into a venv |
 | `pip-constrained` | `requirements.txt` with `-c constraints.txt` and `idna>=3.4`; `constraints.txt` caps `idna<3.8` | pip intersects a `-c` range with every requirement: the scan takes 3.7 as installed and recommends nothing past the cap |
@@ -302,11 +303,11 @@ whose only fix is 3 days old, behind the package manager's 7-day cutoff. The sce
 
 | Key | Holds |
 |---|---|
-| `[[packages]]` | `name`, `releases` (a `version` and an `age` such as `-3d`) and `downloads`. Each package exists on the npm registry and the PyPI index, under the same name |
+| `[[packages]]` | `name`, `releases` (a `version` and an `age` such as `-3d`) and `downloads`. Each package exists on the npm registry and the PyPI index, under the same name; a scoped name (`@acme/lib`) exists on npm only |
 | `[[advisories]]` | `id`, `aliases` (the CVE ids), `packages`, `fixed` (every earlier release is affected) and `epss` |
 
 Name every package `ossiq-fx-*`. No real registry has one, so a request that escaped the network
-can't be answered by accident. An age counts back from the start of the run. `run.json` records
+can't be answered by accident. The `@acme/*` packages of the `scoped` scenario are the exception: the run's network is what keeps them off the real registry. An age counts back from the start of the run. `run.json` records
 that instant as `scenario_seeded_at`, because a cutoff is relative to the day the installer runs.
 
 The matrix creates one Docker network per run with `--internal`, which has no route to the internet,
@@ -314,7 +315,7 @@ and starts two containers on it:
 
 | Name on the network | What it is |
 |---|---|
-| `verdaccio` | The npm registry: Verdaccio 7.1.2 with no uplinks, over storage the host wrote, with each release published at its age |
+| `verdaccio` and `acme` | The npm registry: Verdaccio 7.1.2 with no uplinks, over storage the host wrote, with each release published at its age. `acme` is the same server under a second host, so a scope routed there gets its own token. `@acme/*` needs a login, and `@acme/secret` needs alice (the cases register alice and bob through the registry's own API, so no token is committed) |
 | `pypi` and `mocks` | One container running `qa/services/serve.py`. For `pypi`: PEP 691 index pages with upload times and PyPI's JSON API, over wheels that pypiserver serves. For `mocks`: OSV, EPSS, pypistats and npm download counts, and a 404 for GitHub and changelog IQ, since the scenarios name no repository |
 
 Each step of a scenario case joins that network. The case gets no GitHub token and
@@ -334,7 +335,7 @@ The y/N prompt of `ossiq upgrade start` needs a terminal, which `docker run` wit
 give. The cases run the `--override` command it prints, which is what a yes becomes.
 `tests/commands/test_upgrade.py` covers the prompt itself.
 
-The services of a run seed one scenario, so select cases of one scenario per run. When the run ends,
+The services of a run seed the scenarios of every selected case, merged, so two scenarios can't define one package or advisory. When the run ends,
 the matrix saves each container's log as `service-verdaccio.log` and `service-services.log` next to
 `summary.log`, with one line per request, and the seeded files are in `scenario/`. Both containers
 and the network are then removed.
@@ -345,6 +346,7 @@ and the network are then removed.
 | `cvefix-pip` | pip has no exception, so no fix is held out; `apply --override` warns that the package manager will refuse, real pip does, and the venv stays at `1.0.0` |
 | `cvefix-lowepss-uv` | A CVE with an EPSS of 0.001 holds out no fix |
 | `cvefix-nocutoff-uv`, `-pnpm`, `-npm` | With the cutoff off nothing is held, and `1.3.0` is recommended |
+| `scoped-npm`, `scoped-pnpm` | A scope is asked at its own registry with its own token (npm reads it from the project `.npmrc`, pnpm from the user's, since it ignores a `${VAR}` credential in a project file). alice reads all three packages and the private ones are named as not checked against public advisories; bob is refused `@acme/secret` (a 403), which is left out of the report; an unset token or a wrong one stops the scan with "Registry Refused Access" and a hint naming the cause. All steps share one HTTP cache, so a response is never replayed to another login. npm also checks that a lockfile made against another host is named, that `--debug` never prints the token, and that an installed version the registry doesn't list is reported |
 
 ### Adding a case
 
