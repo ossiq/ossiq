@@ -11,7 +11,7 @@ import pytest
 
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
 from ossiq.adapters.package_managers.api_npm import PackageManagerJsNpm
-from ossiq.domain.common import ConstraintType, CveDatabase, ProjectPackagesRegistry, RegistryStatus
+from ossiq.domain.common import ConstraintType, CveDatabase, DegradeReason, ProjectPackagesRegistry, RegistryStatus
 from ossiq.domain.cve import CVE, Severity
 from ossiq.domain.package import Package
 from ossiq.domain.packages_manager import UV
@@ -19,7 +19,12 @@ from ossiq.domain.project import ConstraintSource, Dependency, IncomingEdge, Ins
 from ossiq.domain.repository import Repository
 from ossiq.domain.update_plan import ImpactKind, TransitiveImpact
 from ossiq.domain.version import PackageVersion, VersionsDifference
-from ossiq.messages import IGNORE_REASON_IGNORE_FLAG, IGNORE_REASON_NON_REGISTRY
+from ossiq.messages import (
+    DEGRADE_REASON_LABELS,
+    IGNORE_REASON_IGNORE_FLAG,
+    IGNORE_REASON_NON_REGISTRY,
+    IGNORE_REASON_REGISTRY,
+)
 from ossiq.risk.maintenance import DeprecationSignal
 from ossiq.service.project.models import DependencyDescriptor, ScanRecord
 from ossiq.service.project.prefetch import build_ignored_packages, get_package_versions_since, partition_git_hosted
@@ -30,6 +35,7 @@ from ossiq.service.project.scan import (
     direct_descriptor,
     held_transitive_versions,
     installed_package_names,
+    leave_out_unavailable,
     requirement_scope_for,
     scan,
     solve_transitive_phase,
@@ -473,6 +479,53 @@ class TestGitHostedDependencyFiltering:
         ignored = build_ignored_packages(git_hosted, descriptors, ignore_set=frozenset(["sphinx"]))
         assert len(ignored) == 1
         assert ignored[0].reason == IGNORE_REASON_NON_REGISTRY
+
+
+class TestLeaveOutUnavailable:
+    """A package the registry did not return takes the git-hosted route: out of the scan, listed with why."""
+
+    @staticmethod
+    def descriptors(ignored: list | None = None) -> ScanDescriptors:
+        return ScanDescriptors(
+            prod_deps=[_make_dep("kept"), _make_dep("gone")],
+            opt_deps=[_make_dep("blocked", is_optional=True)],
+            trans_deps=[_make_dep("gone-too"), _make_dep("fine")],
+            ignored_packages=ignored or [],
+            ignore_set=frozenset(),
+            walker=DependencyWalker(pypi_node("app")),
+        )
+
+    def test_removes_each_unavailable_package_from_every_list_and_names_its_cause(self):
+        unavailable = {
+            "gone": DegradeReason.NOT_FOUND,
+            "blocked": DegradeReason.REJECTED,
+            "gone-too": DegradeReason.NOT_FOUND,
+        }
+
+        result = leave_out_unavailable(self.descriptors(), unavailable)
+
+        assert [d.name for d in result.prod_deps] == ["kept"]
+        assert result.opt_deps == []
+        assert [d.name for d in result.trans_deps] == ["fine"]
+        not_found = DEGRADE_REASON_LABELS[DegradeReason.NOT_FOUND]
+        assert {i.name: i.reason for i in result.ignored_packages} == {
+            "gone": IGNORE_REASON_REGISTRY.format(cause=not_found),
+            "blocked": IGNORE_REASON_REGISTRY.format(cause=DEGRADE_REASON_LABELS[DegradeReason.REJECTED]),
+            "gone-too": IGNORE_REASON_REGISTRY.format(cause=not_found),
+        }
+
+    def test_nothing_unavailable_returns_the_descriptors_unchanged(self):
+        descriptors = self.descriptors()
+
+        assert leave_out_unavailable(descriptors, {}) is descriptors
+
+    def test_a_package_already_ignored_is_listed_once(self):
+        already = build_ignored_packages([], [_make_dep("gone")], ignore_set=frozenset(["gone"]))
+
+        result = leave_out_unavailable(self.descriptors(already), {"gone": DegradeReason.NOT_FOUND})
+
+        assert [i.name for i in result.ignored_packages] == ["gone"]
+        assert result.ignored_packages[0].reason == IGNORE_REASON_IGNORE_FLAG
 
 
 # ============================================================================

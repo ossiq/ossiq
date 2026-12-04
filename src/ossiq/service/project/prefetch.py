@@ -3,10 +3,11 @@ Bulk pre-fetch helpers: package info, repositories, versions-since-installed,
 and classification of dependencies that must be excluded from the scan.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from itertools import chain
+from urllib.parse import urlsplit
 
 from packaging.version import InvalidVersion
 
@@ -14,21 +15,37 @@ from ossiq.adapters.api_epss import EpssApiFirstOrg
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi, AbstractSourceCodeProviderApi
 from ossiq.adapters.detectors import is_git_hosted_source, is_github_url
 from ossiq.clients.client_changelogiq import fetch_maintenance_batch
-from ossiq.clients.common import make_session
-from ossiq.domain.common import DataSourceStatus, DegradeReason, FetchDiagnostics, RateLimitBudget, SourceFetch
+from ossiq.clients.common import make_session, nerf_dart
+from ossiq.domain.common import (
+    DataSourceStatus,
+    DegradeReason,
+    FetchDiagnostics,
+    ProjectPackagesRegistry,
+    RateLimitBudget,
+    SourceFetch,
+)
 from ossiq.domain.cve import CVE
-from ossiq.domain.exceptions import UnknownPackageVersion
+from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.package import Package
 from ossiq.domain.project import Dependency
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.repository import Repository
-from ossiq.messages import IGNORE_REASON_IGNORE_FLAG, IGNORE_REASON_NON_REGISTRY
+from ossiq.messages import (
+    HINT_REGISTRY_NO_TOKEN,
+    HINT_REGISTRY_TOKEN_REFUSED,
+    HINT_REGISTRY_TOKEN_UNSET,
+    IGNORE_REASON_IGNORE_FLAG,
+    IGNORE_REASON_NON_REGISTRY,
+)
 from ossiq.risk.stability import engagement_window_since
 from ossiq.service.common import package_versions
 from ossiq.service.project.models import DependencyDescriptor, IgnoredDependency
 from ossiq.service.project.stability import RemoteMaintenance, remote_maintenance
 from ossiq.sources.core import AbstractProjectSources
 from ossiq.timeutil import age_days_from_iso
+
+# The host npm treats as "the default registry" in a lockfile; see `registry_moves`.
+NPMJS_HOST = "registry.npmjs.org"
 
 
 def get_package_versions_since(
@@ -100,12 +117,109 @@ def prefetch_versions_since(
     return result
 
 
+def registry_refusal_hint(registry: AbstractPackageRegistryApi, url: str) -> str | None:
+    """Say what to fix when the registry at *url* refused everything, from where its credential comes from.
+
+    Args:
+        registry: The adapter that asked it.
+        url: The registry that refused.
+
+    Returns:
+        A hint for `RegistryAuthError`, or None to leave the error's own (PyPI, which sends no login yet).
+    """
+    credential = registry.registry_credential_for(url)
+    if credential is None:
+        if registry.package_registry != ProjectPackagesRegistry.NPM:
+            return None
+        return HINT_REGISTRY_NO_TOKEN.format(prefix=nerf_dart(url))
+    if credential.missing_variable:
+        return HINT_REGISTRY_TOKEN_UNSET.format(source=credential.source, variable=credential.missing_variable)
+    return HINT_REGISTRY_TOKEN_REFUSED.format(source=credential.source)
+
+
 def prefetch_packages_info(
     packages_registry: AbstractPackageRegistryApi, canonical_names: Iterable[str]
-) -> dict[str, Package]:
-    """Pre-fetch package info for all unique canonical names in parallel."""
+) -> SourceFetch[dict[str, Package]]:
+    """Pre-fetch package info for all unique canonical names in parallel.
+
+    A package the registry does not return is reported in `failed`, not raised, so one private or
+    blocked package cannot stop a scan of the rest.
+
+    Raises:
+        RegistryAuthError: A registry answered 401 to the packages it was asked about and served
+            none, even when another registry (the default one, beside a scoped one) served the rest.
+        UnableLoadPackage: The registries returned none for another reason (not found, unreachable).
+    """
     unique = list(dict.fromkeys(canonical_names))
-    return packages_registry.packages_info_batch(unique)
+    fetch = packages_registry.packages_info_batch(unique)
+    served = {packages_registry.registry_url_for(name) for name in fetch.data}
+    causes: dict[str, set[DegradeReason]] = {}
+    for name, reason in fetch.failed.items():
+        causes.setdefault(packages_registry.registry_url_for(name), set()).add(reason)
+    for url, reasons in causes.items():
+        # Only a 401 says the login is the cause: a 403 is a refusal of that package alone.
+        only_refused = DegradeReason.UNAUTHORIZED in reasons and reasons <= {
+            DegradeReason.UNAUTHORIZED,
+            DegradeReason.REJECTED,
+            DegradeReason.ABORTED,
+        }
+        if url not in served and only_refused:
+            raise RegistryAuthError(urlsplit(url).hostname or url, registry_refusal_hint(packages_registry, url))
+    if unique and not fetch.data:
+        # Nothing came back: one error beats a report with no packages in it.
+        raise UnableLoadPackage(next(iter(fetch.failed)))
+    return fetch
+
+
+def installed_versions_missing(
+    deps: Iterable[DependencyDescriptor],
+    packages_info: Mapping[str, Package],
+    versions_since: Mapping[tuple[str, str], list[package_versions.PackageVersion]],
+) -> list[str]:
+    """The installed releases the registry does not list, as `name@version`.
+
+    A registry that vets what it serves (Nexus, Artifactory) drops a blocked release from its
+    metadata while the lockfile still pins it. The test is the one `scan_record` uses to find the
+    installed release, so the warning and the record cannot disagree.
+    """
+    return sorted(
+        {
+            f"{dep.canonical_name}@{dep.version}"
+            for dep in deps
+            if all(
+                release.version != dep.version
+                for release in versions_since[(packages_info[dep.canonical_name].name, dep.version)]
+            )
+        }
+    )
+
+
+def registry_moves(nodes: Iterable[Dependency], route: Callable[[str], str]) -> list[str]:
+    """Installed packages whose lockfile URL is on another host than the registry the config now routes them to.
+
+    That is a scope moved to a new registry since the lockfile was written: the versions it holds may
+    not exist where the next install goes. `registry.npmjs.org` is skipped because npm rewrites that
+    host to the configured registry on install, so a lockfile written against it moves nowhere.
+
+    shortcut: compares hosts only, so two repositories on one Nexus host look the same; compare the
+    registry path as well when someone reports a missed move.
+
+    Args:
+        nodes: The dependencies of the scan, with their lockfile `source`.
+        route: Maps a package name to the registry URL it is asked from now.
+
+    Returns:
+        `name (installed from host, now routed to host)`, sorted and unique.
+    """
+    moves = set()
+    for node in nodes:
+        installed = urlsplit(node.source or "")
+        if installed.scheme not in ("http", "https") or is_git_hosted_source(node.version_defined, node.source):
+            continue
+        now = urlsplit(route(node.canonical_name)).hostname
+        if installed.hostname not in (now, NPMJS_HOST):
+            moves.add(f"{node.canonical_name} ({installed.hostname} → {now})")
+    return sorted(moves)
 
 
 def nearest_cve_fix_version(

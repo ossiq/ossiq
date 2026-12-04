@@ -2,21 +2,35 @@
 Implementation of Package Registry API client for NPM
 """
 
-import copy
 import functools
+import json
 import logging
 import re
+from base64 import b64decode
+from collections.abc import Iterable, Mapping
 from datetime import datetime
+from importlib.resources import files
 
 import requests
 import semver
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_npm import NpmBatchStrategy
-from ossiq.clients.common import make_session
-from ossiq.domain.common import ConstraintType, ModuleSystem, ProjectPackagesRegistry, RegistryStatus
-from ossiq.domain.exceptions import UnableLoadPackage, UnknownPackageVersion
+from ossiq.clients.common import PrefixAuth, credential_for, make_session
+from ossiq.domain.common import (
+    ConstraintType,
+    ModuleSystem,
+    ProjectPackagesRegistry,
+    RegistryCredential,
+    RegistryStatus,
+    SourceFetch,
+)
+from ossiq.domain.exceptions import UnknownPackageVersion
 from ossiq.domain.package import Package
 from ossiq.domain.provenance import TrustTier
 from ossiq.domain.version import (
@@ -40,6 +54,7 @@ logger = logging.getLogger(__name__)
 
 NPM_REGISTRY_FRONT = "https://www.npmjs.com"
 NPM_INSTALL_LIFECYCLE_SCRIPTS = ("preinstall", "install", "postinstall")
+NPM_REGISTRY_KEYS_FILE = "npm_registry_keys.json"
 
 NPM_BARE_SEMVER = re.compile(r"^v?\d+(\.\d+){0,2}([.-][a-zA-Z0-9_]+)*$")
 
@@ -133,6 +148,59 @@ def npm_trust_tier(details: dict) -> TrustTier:
         return TrustTier.NONE
     trusted_publisher = bool((details.get("_npmUser") or {}).get("trustedPublisher"))
     return TrustTier.TRUSTED_PUBLISHER if trusted_publisher else TrustTier.PROVENANCE
+
+
+@functools.cache
+def npm_registry_keys() -> dict[str, tuple[ec.EllipticCurvePublicKey, datetime | None]]:
+    """npm's registry signing keys by key id, each with the time it stopped signing (None while it still does)."""
+    # Bundled, never read from the scope's registry: a proxy serves its own signing key at the same path and
+    # signs its private packages with it. shortcut: when npm rotates keys, releases signed with the new one
+    # stay private until this file is refreshed from registry.npmjs.org/-/npm/v1/keys.
+    raw = json.loads(files("ossiq.data").joinpath(NPM_REGISTRY_KEYS_FILE).read_text(encoding="utf-8"))
+    keys: dict[str, tuple[ec.EllipticCurvePublicKey, datetime | None]] = {}
+    for entry in raw["keys"]:
+        key = load_der_public_key(b64decode(entry["key"]))
+        if isinstance(key, ec.EllipticCurvePublicKey):
+            keys[entry["keyid"]] = (key, parse_iso_datetime(entry["expires"]))
+    return keys
+
+
+def npm_signatures(details: dict) -> tuple[tuple[str, str], ...]:
+    """The (key id, signature) pairs of one release's `dist.signatures`, without entries that lack either."""
+    entries = (details.get("dist") or {}).get("signatures") or ()
+    return tuple(
+        (entry["keyid"], entry["sig"])
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("keyid"), str) and isinstance(entry.get("sig"), str)
+    )
+
+
+def npm_signed(message: str, signatures: Iterable[tuple[str, str]], published: datetime | None) -> bool:
+    """Say whether npm's public registry signed *message*, the `name@version:integrity` of one tarball.
+
+    The check `npm audit signatures` makes: an expired key counts only for releases published before it expired.
+
+    Args:
+        message: What npm signs for a release: its name, version and `dist.integrity`.
+        signatures: (key id, base64 signature) pairs from the release's `dist.signatures`.
+        published: When the release was published. None fails every key that has expired.
+
+    Returns:
+        True when one signature verifies with one of npm's keys.
+    """
+    keys = npm_registry_keys()
+    for keyid, sig in signatures:
+        if keyid not in keys:
+            continue
+        key, expires = keys[keyid]
+        if expires is not None and (published is None or published >= expires):
+            continue
+        try:
+            key.verify(b64decode(sig), message.encode(), ec.ECDSA(hashes.SHA256()))
+        except (InvalidSignature, ValueError):
+            continue
+        return True
+    return False
 
 
 def npm_peer_dependencies(details: dict) -> dict[str, PeerDependency]:
@@ -345,16 +413,37 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
 
         return VersionsDifference(str(v1), str(v2), diff_index, diff_name=VERSION_INVERSED_DIFF_TYPES_MAP[diff_index])
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, credentials: Mapping[str, RegistryCredential] | None = None):
+        """Build the registry client.
+
+        Args:
+            settings: Run settings, with the registry URL to ask.
+            credentials: What the package manager's config sends to a registry, by URL prefix. Attached
+                to a request only when its URL sits under a prefix, so `api.npmjs.org` never sees a
+                private registry's token.
+        """
         self.settings = settings
         self.session = make_session(settings.http_pool_size)
+        self.credentials = credentials or {}
+        # Only with something to send: a session's `auth` turns `.netrc` off for it.
+        if self.credentials:
+            self.session.auth = PrefixAuth(self.credentials)
         self.packages = {}
         self.releases = {}
-        self._strategy = NpmBatchStrategy(self.session, settings.npm_registry_url)
+        self.signatures: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {}
+        self.unavailable = {}
+        self.registry_url = settings.npm_registry_url
+        self._strategy = NpmBatchStrategy(self.session, self.registry_url, settings.npm_scoped_registries)
         self._batch_client = BatchClient(self._strategy)
 
     def __repr__(self):
         return "<PackageRegistryApiNpm instance>"
+
+    def registry_url_for(self, name: str) -> str:
+        return self._strategy.registry_for(name)
+
+    def registry_credential_for(self, url: str) -> RegistryCredential | None:
+        return credential_for(url, self.credentials)
 
     @staticmethod
     def extract_repo_url(data: dict) -> str | None:
@@ -408,26 +497,33 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
             pass
         return None
 
-    def packages_info_batch(self, names: list[str]) -> dict[str, Package]:
+    def packages_info_batch(self, names: list[str]) -> SourceFetch[dict[str, Package]]:
         """
-        Fetch NPM info for a list of packages in parallel, returning name -> Package.
-        Packages already stored are served without a network request.
+        Fetch NPM info for a list of packages in parallel.
+        Packages already stored, or already known to be unavailable, cost no network request.
         """
-        for chunk_data in self._batch_client.run_batch([n for n in names if n not in self.packages]):
+        to_fetch = [n for n in names if n not in self.packages and n not in self.unavailable]
+        for chunk_data in self._batch_client.run_batch(to_fetch):
             for name, data in chunk_data.items():
                 self.store_packument(name, data)
-
-        for name in names:
-            if name not in self.packages:
-                raise UnableLoadPackage(name)
-
-        # A copy, because the scan adjusts `latest_version` on what it is handed.
-        return {name: copy.copy(self.packages[name]) for name in names}
+        return self.fetch_result(names, self._batch_client.last_summary)
 
     def store_packument(self, name: str, data: dict) -> None:
         """Turn one registry document into its Package and releases, then let the document go."""
         self.packages[name] = self.map_raw_to_package(name, data)
         self.releases[name] = {pv.version: pv for pv in self.build_package_versions(name, data)}
+        # Only a routed scope's packages are ever checked against npm's signatures, so only theirs are kept.
+        if self.registry_url_for(name) != self.registry_url:
+            self.signatures[name] = {
+                version: npm_signatures(details) for version, details in (data.get("versions") or {}).items()
+            }
+
+    def is_public_release(self, name: str, version: str, integrity: str) -> bool:
+        # npm signs the release's `dist.integrity`, which is the hash the lockfile records for its tarball.
+        release = self.releases.get(name, {}).get(version)
+        published = parse_iso_datetime(release.published_date_iso) if release else None
+        signatures = self.signatures.get(name, {}).get(version, ())
+        return npm_signed(f"{name}@{version}:{integrity}", signatures, published)
 
     META_KEYS = frozenset({"created", "modified"})
 
@@ -514,9 +610,9 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
 
     def release_map(self, package_name: str) -> dict[str, PackageVersion]:
         """The releases of a package by version, fetching the package first if it is not stored."""
-        if package_name not in self.releases:
+        if package_name not in self.releases and package_name not in self.unavailable:
             self.packages_info_batch([package_name])
-        return self.releases[package_name]
+        return self.releases.get(package_name, {})
 
     @staticmethod
     def rewrite_specifier(

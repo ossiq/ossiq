@@ -212,6 +212,9 @@ class PnpmTreeBuilderV9(NpmRegistryTreeBuilder):
         engine = parse_node_engine(pkg_data["info"].get("engines"))
         return resolution.get("tarball") or resolution.get("repo"), f"node: {engine}" if engine else None, None
 
+    def extract_integrity(self, pkg_data: dict) -> str | None:
+        return (pkg_data["info"].get("resolution") or {}).get("integrity")
+
     def get_raw_dependencies(self, pkg_data: dict) -> Iterable[tuple[str | None, Iterable[dict]]]:
         info = pkg_data["info"]
         if pkg_data["importer"]:

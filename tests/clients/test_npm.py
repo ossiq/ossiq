@@ -48,15 +48,29 @@ class TestPerformRequest:
         url = session.get.call_args[0][0]
         assert url == f"{strategy.base_url}/lodash"
 
-    def test_scoped_package_url(self):
-        """Scoped packages (@scope/name) form a valid GET URL."""
+    def test_scoped_package_url_escapes_the_slash_as_npm_does(self):
         session = MagicMock()
         strategy = NpmBatchStrategy(session)
 
         strategy.perform_request(["@babel/core"])
 
         url = session.get.call_args[0][0]
-        assert url == f"{strategy.base_url}/@babel/core"
+        assert url == f"{strategy.base_url}/@babel%2Fcore"
+
+    def test_a_scope_with_its_own_registry_is_asked_there_and_the_rest_are_not(self):
+        session = MagicMock()
+        strategy = NpmBatchStrategy(session, "https://default.example", {"@acme": "https://acme.example/npm"})
+
+        strategy.perform_request(["@acme/lib"])
+        strategy.perform_request(["@babel/core"])
+        strategy.perform_request(["lodash"])
+
+        urls = [call.args[0] for call in session.get.call_args_list]
+        assert urls == [
+            "https://acme.example/npm/@acme%2Flib",
+            "https://default.example/@babel%2Fcore",
+            "https://default.example/lodash",
+        ]
 
     def test_uses_configured_timeout(self):
         """perform_request uses the configured request_timeout."""

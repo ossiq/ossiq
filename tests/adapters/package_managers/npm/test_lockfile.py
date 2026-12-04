@@ -27,6 +27,20 @@ def npm_lock(packages: dict) -> dict:
     return {"name": "p", "lockfileVersion": 3, "packages": packages}
 
 
+def test_a_package_carries_the_integrity_the_lockfile_records_for_its_tarball():
+    lock = npm_lock(
+        {
+            "": {"name": "p", "dependencies": {"a": "^1", "b": "^1"}},
+            "node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"},
+            "node_modules/b": {"version": "1.0.0"},
+        }
+    )
+
+    root = build_tree(lock)
+
+    assert (root.dependencies["a"].integrity, root.dependencies["b"].integrity) == ("sha512-aaa", None)
+
+
 class TestNpmEdgeResolution:
     """npm lays the tree out so that Node's lookup from a parent finds the copy it was given."""
 

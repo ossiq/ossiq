@@ -204,3 +204,76 @@ class TestProjectSourcesPolicyFile:
         sources = ProjectSources(settings=Settings(), project_path=str(project))
         with pytest.raises(InvalidPolicyFile), sources:
             pass
+
+
+class TestProjectSourcesNpmLogin:
+    """The `.npmrc` of an npm project decides which registry is asked and with which token, end to end."""
+
+    @pytest.fixture(autouse=True)
+    def no_user_npm_config(self, tmp_path_factory, monkeypatch):
+        absent = str(tmp_path_factory.mktemp("npm") / "absent")
+        monkeypatch.setenv("npm_config_userconfig", absent)
+        monkeypatch.setenv("npm_config_globalconfig", absent)
+
+    @pytest.fixture
+    def project(self, tmp_path, httpserver):
+        (tmp_path / "package.json").write_text('{"name": "p", "version": "1.0.0"}')
+        (tmp_path / ".npmrc").write_text(
+            f"registry={httpserver.url_for('/repo/')}\n"
+            f"//{httpserver.host}:{httpserver.port}/repo/:_authToken=${{NPM_TOKEN}}\n"
+        )
+        return str(tmp_path)
+
+    def test_the_registry_the_npmrc_names_is_asked_with_the_token_it_sets(self, project, httpserver, monkeypatch):
+        monkeypatch.setenv("NPM_TOKEN", "s3cr3t")
+        httpserver.expect_request("/repo/ok", headers={"Authorization": "Bearer s3cr3t"}).respond_with_json(
+            {"name": "ok", "dist-tags": {"latest": "1.0.0"}}
+        )
+
+        sources = ProjectSources(settings=Settings(), project_path=project)
+        with sources:
+            fetch = sources.packages_registry.packages_info_batch(["ok"])
+
+        assert sources.packages_registry.registry_url == httpserver.url_for("/repo").rstrip("/")
+        assert list(fetch.data) == ["ok"]
+        # Nothing about the token reaches the settings the other clients are built from.
+        assert "s3cr3t" not in sources.settings.model_dump_json()
+
+    def test_a_scope_line_routes_that_scope_to_its_registry_with_its_own_token(self, tmp_path, httpserver, monkeypatch):
+        monkeypatch.setenv("ACME_TOKEN", "acme-s3cr3t")
+        (tmp_path / "package.json").write_text('{"name": "p", "version": "1.0.0"}')
+        (tmp_path / ".npmrc").write_text(
+            f"@acme:registry={httpserver.url_for('/acme/')}\n"
+            f"//{httpserver.host}:{httpserver.port}/acme/:_authToken=${{ACME_TOKEN}}\n"
+        )
+        packument = {"name": "@acme/lib", "dist-tags": {"latest": "1.0.0"}}
+        httpserver.expect_request("/acme/@acme/lib", headers={"Authorization": "Bearer acme-s3cr3t"}).respond_with_json(
+            packument
+        )
+        httpserver.expect_request("/lodash").respond_with_json({"name": "lodash", "dist-tags": {"latest": "1.0.0"}})
+
+        sources = ProjectSources(
+            settings=Settings(npm_registry_url=httpserver.url_for("/")), project_path=str(tmp_path)
+        )
+        with sources:
+            fetch = sources.packages_registry.packages_info_batch(["@acme/lib", "lodash"])
+
+        assert sources.settings.npm_scoped_registries == {"@acme": httpserver.url_for("/acme").rstrip("/")}
+        assert sorted(fetch.data) == ["@acme/lib", "lodash"]
+        assert "acme-s3cr3t" not in sources.settings.model_dump_json()
+
+    def test_a_token_variable_that_is_not_set_leaves_the_registry_asked_without_one(
+        self, project, httpserver, monkeypatch
+    ):
+        monkeypatch.delenv("NPM_TOKEN", raising=False)
+        httpserver.expect_request("/repo/ok").respond_with_json({"name": "ok", "dist-tags": {"latest": "1.0.0"}})
+
+        sources = ProjectSources(settings=Settings(), project_path=project)
+        with sources:
+            fetch = sources.packages_registry.packages_info_batch(["ok"])
+
+        assert list(fetch.data) == ["ok"]
+        assert "Authorization" not in httpserver.log[0][0].headers
+        credential = sources.packages_registry.registry_credential_for(sources.packages_registry.registry_url)
+        assert credential is not None
+        assert credential.missing_variable == "NPM_TOKEN"

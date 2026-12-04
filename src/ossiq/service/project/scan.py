@@ -4,9 +4,10 @@ Project scan orchestration: fetch from external sources, run the solver, compute
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
+from itertools import chain
 from typing import Protocol
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
@@ -16,6 +17,7 @@ from ossiq.domain.common import (
     ConstraintType,
     DataCompleteness,
     DataSourceStatus,
+    DegradeReason,
     EngineContext,
     FetchDiagnostics,
     RateLimitBudget,
@@ -27,14 +29,24 @@ from ossiq.domain.common import (
 )
 from ossiq.domain.exceptions import ProjectPathNotFoundError
 from ossiq.domain.package import Package
+from ossiq.domain.privacy import EgressService
 from ossiq.domain.project import Dependency, Project
 from ossiq.domain.provenance import SourceLevel, VersionBlocks
 from ossiq.domain.requirement_scope import RequirementScope
 from ossiq.domain.update_plan import ImpactKind
+from ossiq.messages import (
+    DEGRADE_REASON_LABELS,
+    IGNORE_REASON_REGISTRY,
+    WARNING_INSTALLED_NOT_IN_REGISTRY,
+    WARNING_PRIVATE_NOT_CHECKED,
+    WARNING_REGISTRY_LEFT_OUT,
+    WARNING_REGISTRY_MOVED,
+)
 from ossiq.service.library_scan import compute_upgrade_paths, resolve_library_constraints
 from ossiq.service.project.copies import group_nodes_by_copy, installed_copies_by_name
 from ossiq.service.project.cutoff_fixes import annotate_cutoff_held_fixes
 from ossiq.service.project.epss import populate_epss
+from ossiq.service.project.mirrors import confirm_mirrored
 from ossiq.service.project.models import (
     DependencyDescriptor,
     IgnoredDependency,
@@ -47,6 +59,7 @@ from ossiq.service.project.prefetch import (
     build_ignored_packages,
     enrich_cves_with_epss_and_fix_age,
     forecast_github_budget,
+    installed_versions_missing,
     partition_git_hosted,
     prefetch_packages_info,
     prefetch_remote_maintenance,
@@ -56,6 +69,7 @@ from ossiq.service.project.prefetch import (
     prefetch_repository_source_levels,
     prefetch_source_code_repositories_info,
     prefetch_versions_since,
+    registry_moves,
     update_latest_versions_for_prerelease,
 )
 from ossiq.service.project.provenance import compute_version_blocks, populate_provenance, registry_policy
@@ -321,6 +335,47 @@ def build_scan_descriptors(project_info, sources: AbstractProjectSources) -> Sca
     )
 
 
+def leave_out_unavailable(descriptors: ScanDescriptors, unavailable: Mapping[str, DegradeReason]) -> ScanDescriptors:
+    """Take the packages the registry did not return out of the scan and list them as ignored.
+
+    The same route a git-hosted dependency takes: no record, no solver input, so no recommendation,
+    and the lockfile keeps it at the version installed. A package already ignored stays listed once.
+
+    Args:
+        descriptors: What the scan was built on, before the registry answered.
+        unavailable: Canonical name -> why the registry did not return it.
+
+    Returns:
+        The descriptors without those packages, and the ignored list naming each with its cause.
+    """
+    if not unavailable:
+        return descriptors
+    ignored = list(descriptors.ignored_packages)
+    listed = {entry.name for entry in ignored}
+    for dep in (*descriptors.prod_deps, *descriptors.opt_deps, *descriptors.trans_deps):
+        if dep.canonical_name in unavailable and dep.name not in listed:
+            listed.add(dep.name)
+            cause = DEGRADE_REASON_LABELS[unavailable[dep.canonical_name]]
+            ignored.append(
+                IgnoredDependency(
+                    name=dep.name,
+                    spec=dep.version_constraint or "",
+                    reason=IGNORE_REASON_REGISTRY.format(cause=cause),
+                )
+            )
+
+    def kept(deps: list[DependencyDescriptor]) -> list[DependencyDescriptor]:
+        return [dep for dep in deps if dep.canonical_name not in unavailable]
+
+    return replace(
+        descriptors,
+        prod_deps=kept(descriptors.prod_deps),
+        opt_deps=kept(descriptors.opt_deps),
+        trans_deps=kept(descriptors.trans_deps),
+        ignored_packages=ignored,
+    )
+
+
 def direct_descriptor(dep: Dependency, *, is_optional: bool) -> DependencyDescriptor:
     """Build a descriptor for a root-level dependency.
 
@@ -388,7 +443,11 @@ def prefetch_scan_data(
     """Pass 1: pre-fetch package infos, repositories, CVEs, and versions-since for every dependency."""
     t0 = time.perf_counter()
     progress.on_step_start(ScanStep.PACKAGES)
-    packages_info = prefetch_packages_info(sources.packages_registry, (dep.canonical_name for dep in all_deps))
+    packages_fetch = prefetch_packages_info(sources.packages_registry, (dep.canonical_name for dep in all_deps))
+    packages_info = packages_fetch.data
+    progress.on_step_done(ScanStep.PACKAGES, packages_fetch.status, packages_fetch.diagnostics)
+    # A package the registry did not return is out of the scan from here on (see leave_out_unavailable).
+    all_deps = [dep for dep in all_deps if dep.canonical_name in packages_info]
 
     if sources.allow_prerelease or sources.allow_prerelease_packages:
         update_latest_versions_for_prerelease(
@@ -410,8 +469,17 @@ def prefetch_scan_data(
     # commits, activity, readmes): reuses a single session instead of opening a fresh one per call.
     progress.on_step_start(ScanStep.REPOSITORIES)
     provider = sources.get_source_code_provider(RepositoryProvider.PROVIDER_GITHUB)
-    repo_urls = {pkg.repo_url for pkg in packages_info.values() if pkg.repo_url is not None}
-    direct_packages = (packages_info[dep.canonical_name] for dep in all_deps if dep.dependency_path is None)
+    # A private package's repository is never asked about: its URL is its name by another route.
+    private_names = confirm_mirrored(sources.private_names, all_deps, sources.packages_registry)
+    kept_from_github = private_names.withheld(EgressService.GITHUB, packages_info)
+    repo_urls = {
+        pkg.repo_url for name, pkg in packages_info.items() if pkg.repo_url is not None and name not in kept_from_github
+    }
+    direct_packages = (
+        packages_info[dep.canonical_name]
+        for dep in all_deps
+        if dep.dependency_path is None and dep.canonical_name not in kept_from_github
+    )
     direct_repo_urls = {pkg.repo_url for pkg in direct_packages if pkg.repo_url is not None}
 
     # The Source column rides along with the stability signals, and a source policy needs it even
@@ -469,8 +537,14 @@ def prefetch_scan_data(
     # silent success. All four GitHub fetches report under one step, combined explicitly here -
     # a step with nothing to fetch (no repo URLs at all) is legitimately ok, not a failure.
     repositories_status = combine_statuses(repository_statuses)
-    completeness: dict[ScanStep, DataSourceStatus] = {ScanStep.REPOSITORIES: repositories_status}
-    diagnostics: dict[ScanStep, FetchDiagnostics] = {ScanStep.REPOSITORIES: merge_diagnostics(repository_diagnostics)}
+    completeness: dict[ScanStep, DataSourceStatus] = {
+        ScanStep.PACKAGES: packages_fetch.status,
+        ScanStep.REPOSITORIES: repositories_status,
+    }
+    diagnostics: dict[ScanStep, FetchDiagnostics] = {
+        ScanStep.PACKAGES: packages_fetch.diagnostics,
+        ScanStep.REPOSITORIES: merge_diagnostics(repository_diagnostics),
+    }
     progress.on_step_done(ScanStep.REPOSITORIES, repositories_status, diagnostics[ScanStep.REPOSITORIES])
 
     # Its own step, so a changelog IQ outage is not reported as a GitHub one and the warning can point at
@@ -483,7 +557,9 @@ def prefetch_scan_data(
             {
                 dep.canonical_name
                 for dep in all_deps
-                if dep.dependency_path is None and is_github_url(packages_info[dep.canonical_name].repo_url or "")
+                if dep.dependency_path is None
+                and is_github_url(packages_info[dep.canonical_name].repo_url or "")
+                and not private_names.holds_back(EgressService.CHANGELOG_IQ, dep.canonical_name)
             }
         )
         maintenance_fetch = prefetch_remote_maintenance(
@@ -496,7 +572,13 @@ def prefetch_scan_data(
 
     # Batch CVE fetch for all unique packages
     # force unique pair package/version regardless position in the graph
-    unique_packages = list(set((packages_info[dep.canonical_name], dep.version) for dep in all_deps))
+    unique_packages = list(
+        {
+            (packages_info[dep.canonical_name], dep.version)
+            for dep in all_deps
+            if not private_names.holds_back(EgressService.OSV, dep.canonical_name)
+        }
+    )
 
     progress.on_step_start(ScanStep.VULNERABILITIES)
     cve_fetch = sources.cve_database.get_cves_batch(unique_packages)
@@ -538,6 +620,8 @@ def prefetch_scan_data(
         source_levels=source_levels,
         remote_maintenance=remote_verdicts,
         data_completeness=DataCompleteness(by_step=completeness, diagnostics=diagnostics),
+        unavailable=dict(packages_fetch.failed),
+        private_names=private_names,
     )
 
 
@@ -786,6 +870,8 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
 
         now = sources.settings.cutoff_date
         prefetched = prefetch_scan_data(sources, all_deps, now, progress)
+        descriptors = leave_out_unavailable(descriptors, prefetched.unavailable)
+        all_deps = descriptors.prod_deps + descriptors.opt_deps + descriptors.trans_deps
 
         # Judged once, over every package's whole history: the solver, the strategy and each record's
         # own provenance all read these verdicts, so none of them can disagree about a release.
@@ -940,6 +1026,34 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
         )
 
         upgrade_paths = compute_upgrade_paths(project_info, sources.packages_registry)
+        source_warnings = list(sources.warnings)
+        if prefetched.unavailable:
+            source_warnings.append(WARNING_REGISTRY_LEFT_OUT.format(names=", ".join(sorted(prefetched.unavailable))))
+        # Without a lockfile the installed version is only the newest the range admits, so it can't be "missing".
+        missing = (
+            installed_versions_missing(all_deps, prefetched.packages_info, prefetched.versions_since_map)
+            if project_info.has_lockfile
+            else []
+        )
+        if missing:
+            source_warnings.append(WARNING_INSTALLED_NOT_IN_REGISTRY.format(names=", ".join(missing)))
+        # shortcut: npm only; uv.lock and pylock record an index too, which Phase 8 reads.
+        if not isinstance(sources.packages_registry, PackageRegistryApiPypi):
+            # The walk yields what sits below the direct dependencies, so those come in by hand.
+            installed = chain(
+                project_info.dependencies.values(),
+                project_info.optional_dependencies.values(),
+                (
+                    node
+                    for node, _ in descriptors.walker.walk_all_paths(
+                        include_optional_roots=True, include_enabled_extras=True
+                    )
+                ),
+            )
+            if moved := registry_moves(installed, sources.packages_registry.registry_url_for):
+                source_warnings.append(WARNING_REGISTRY_MOVED.format(names=", ".join(moved)))
+        if unchecked := prefetched.private_names.withheld(EgressService.OSV, prefetched.packages_info):
+            source_warnings.append(WARNING_PRIVATE_NOT_CHECKED.format(names=", ".join(sorted(unchecked))))
         return ScanResult(
             project_name=project_info.name,
             project_path=project_info.project_path,
@@ -958,6 +1072,6 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
             package_manager=project_info.package_manager_type.cli,
             package_manager_version=package_manager_version,
             runtime_mismatch=runtime_pin_mismatch(sources.project_path, project_info.package_registry, engine_context),
-            source_warnings=list(sources.warnings),
+            source_warnings=source_warnings,
             peer_repairs=peer_repairs,
         )

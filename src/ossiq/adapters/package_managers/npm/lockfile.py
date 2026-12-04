@@ -116,6 +116,9 @@ class NpmRegistryTreeBuilder(LockfileTreeBuilder):
         """
         return dep_data["name"], dep_data.get("version")
 
+    def extract_integrity(self, pkg_data: dict) -> str | None:
+        return pkg_data.get("integrity")
+
     def extract_peer_optional(self, pkg_data: dict, name: str) -> bool:
         """The requirer's own lockfile entry records `peerDependenciesMeta`."""
         meta = pkg_data.get("peerDependenciesMeta")

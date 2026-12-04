@@ -105,10 +105,10 @@ class TestV18IsAdditiveOverV17:
         assert set(new["$defs"]) - set(old["$defs"]) == {"CutoffHeldFixExport"}
 
     @pytest.mark.parametrize("definition", ["PackageMetrics", "TransitivePackageMetrics"])
-    def test_the_only_new_package_property_is_the_held_fix(self, pair, definition):
+    def test_the_only_new_package_properties_are_the_held_fix_and_privacy(self, pair, definition):
         old, new = pair
         added = set(new["$defs"][definition]["properties"]) - set(old["$defs"][definition]["properties"])
-        assert added == {"cutoff_held_fix"}
+        assert added == {"cutoff_held_fix", "is_private"}
 
 
 @pytest.mark.parametrize("profile", [ExportProfile.FULL, ExportProfile.STANDARD], ids=["full", "standard"])

@@ -56,7 +56,7 @@ dependencies = [
   "pydantic-settings==2.15.0",
   "python-dotenv >= 1.0.0",
   "requests >= 2.28.0",
-  "semver >= 3.0.0",
+  "semver==3.1.3",
   # Parses npm ranges (solver/npm_range.py) from a declared grammar instead of regex rewrites.
   "lark >= 1.2",
   "packaging >= 24.0",
@@ -74,6 +74,8 @@ dependencies = [
   # OS keychain storage for the GitHub login token. Core, not optional: the CLI registers
   # `ossiq auth` unconditionally, like the dependencies below.
   "keyring >= 25.0.0",
+  # Checks npm's registry signature on a scoped package, to tell a public mirror from a private registry.
+  "cryptography >= 43.0.0",
   # CLI dependencies: the `ossiq` console script is registered unconditionally,
   # so these must be core rather than optional.
   "typer >= 0.9.0",
@@ -89,7 +91,7 @@ package = true
 exclude-newer = "2026-09-18T00:00:00Z"
 # ty ships a new release every few days and its checks tighten each time, so it follows the
 # same 7-day cooldown ossiq applies to its users instead of the global cutoff.
-exclude-newer-package = { ty = "2026-11-05T00:00:00Z", python-sat = "2026-11-20T00:00:00Z", certifi = "2026-10-19T00:00:00Z"}
+exclude-newer-package = { ty = "2026-11-05T00:00:00Z", python-sat = "2026-11-20T00:00:00Z", certifi = "2026-10-19T00:00:00Z",semver = "2026-11-27T00:00:00Z"}
 override-dependencies = [
     "certifi==2026.10.18",
 ]
@@ -98,7 +100,7 @@ override-dependencies = [
 overrides = [
     "certifi==2026.10.18",
 ]
-exclude-newer-package = {certifi = "2026-10-19T00:00:00Z"}
+exclude-newer-package = {certifi = "2026-10-19T00:00:00Z",semver = "2026-11-27T00:00:00Z"}
 
 [project.optional-dependencies]
 # Retained as an empty no-op so `pip install 'ossiq[cli]'` keeps resolving for

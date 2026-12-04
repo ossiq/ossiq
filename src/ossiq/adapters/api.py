@@ -2,11 +2,13 @@
 Factory to instantiate API clients
 """
 
+from collections.abc import Mapping
+
 from ossiq.adapters.api_epss import EpssApiFirstOrg
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.api_osv import CveApiOsv
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.domain.common import ProjectPackagesRegistry, RepositoryProvider
+from ossiq.domain.common import ProjectPackagesRegistry, RegistryCredential, RepositoryProvider
 from ossiq.settings import Settings
 
 from .api_github import SourceCodeProviderApiGithub
@@ -24,14 +26,22 @@ def create_source_code_provider(provider_type: RepositoryProvider, settings: Set
 
 
 def create_package_registry_api(
-    package_registry: ProjectPackagesRegistry, settings: Settings
+    package_registry: ProjectPackagesRegistry,
+    settings: Settings,
+    credentials: Mapping[str, RegistryCredential] | None = None,
 ) -> AbstractPackageRegistryApi:
     """
     Create instance of a specific ecosystem's package registry API
+
+    Args:
+        package_registry: The ecosystem.
+        settings: Run settings.
+        credentials: What the package manager's config sends to a registry, by URL prefix. Only npm
+            takes them so far.
     """
 
     if package_registry == ProjectPackagesRegistry.NPM:
-        return PackageRegistryApiNpm(settings)
+        return PackageRegistryApiNpm(settings, credentials)
     elif package_registry == ProjectPackagesRegistry.PYPI:
         return PackageRegistryApiPypi(settings)
     else:

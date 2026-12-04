@@ -38,6 +38,11 @@ class TestClassifySignalCoverage:
     def test_no_url_declared(self) -> None:
         assert classify_signal_coverage(None, None) == SignalCoverage.NO_REPOSITORY
 
+    def test_a_repository_the_project_kept_from_github_is_withheld_not_unreachable(self) -> None:
+        # Nothing was asked, so nothing can have failed: calling it unreachable would send the reader
+        # to debug a network that was never used.
+        assert classify_signal_coverage("https://github.com/owner/repo", None, withheld=True) == SignalCoverage.WITHHELD
+
     def test_non_github_host(self) -> None:
         assert classify_signal_coverage("https://gitlab.com/owner/repo", None) == SignalCoverage.UNSUPPORTED_HOST
 

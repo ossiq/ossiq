@@ -53,6 +53,18 @@ describe('ReportBanner', () => {
     expect(text).not.toContain('api.first.org')
   })
 
+  it('names the package registry when it did not return every package', () => {
+    const wrapper = mountWithMetadata({
+      data_completeness: { overall: 'partial', sources: [{ step: 'packages', status: 'partial' }] },
+      warnings: ['Left out of this report because the registry did not return them: left-pad.'],
+    })
+
+    const text = wrapper.text()
+    expect(text).toContain('Package registry')
+    expect(text).toContain('partial — some data missing')
+    expect(text).toContain('left-pad')
+  })
+
   it('renders metadata warnings, which had no reader either', () => {
     const wrapper = mountWithMetadata({
       data_completeness: { overall: 'ok', sources: [] },

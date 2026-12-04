@@ -5,6 +5,8 @@ These models define the structure of exported project metrics data.
 """
 
 import functools
+from collections import Counter
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
@@ -22,6 +24,7 @@ from ossiq.domain.common import (
     ConstraintType,
     CutoffHeldFix,
     DataCompleteness,
+    DegradeReason,
     ExportJsonSchemaVersion,
     ExportProfile,
     ExportUnknownSchemaVersion,
@@ -136,6 +139,14 @@ class FetchFailureExport(BaseModel):
     count: int = Field(description="How many fetches in this step failed for this reason")
 
 
+def failures_for_export(failures: Iterable[tuple[DegradeReason, int]]) -> list[FetchFailureExport]:
+    """Count failures by cause, spelling a refused login as `rejected`: the 4xx cause every released schema lists."""
+    counts: Counter[str] = Counter()
+    for reason, count in failures:
+        counts[(DegradeReason.REJECTED if reason is DegradeReason.UNAUTHORIZED else reason).value] += count
+    return [FetchFailureExport(reason=reason, count=count) for reason, count in sorted(counts.items())]
+
+
 class RateLimitBudgetExport(BaseModel):
     """What an API's quota looked like for this scan, so a thin report can be attributed to it."""
 
@@ -184,10 +195,7 @@ class DataCompletenessExport(ProfiledExportModel):
                 DataSourceStatusExport(
                     step=step,
                     status=status.value,
-                    failures=[
-                        FetchFailureExport(reason=reason.value, count=count)
-                        for reason, count in completeness.diagnostics_for(step).failures
-                    ],
+                    failures=failures_for_export(completeness.diagnostics_for(step).failures),
                 )
                 for step, status in sorted(completeness.by_step.items())
             ],
@@ -568,6 +576,20 @@ class RegistryStatusFields(BaseModel):
     )
 
 
+class PrivacyFields(BaseModel):
+    """Whether the project keeps the package off public services, shared verbatim by direct and transitive metrics."""
+
+    is_private: bool = Field(
+        default=False,
+        description=(
+            "Whether the project keeps this package's name off public services (OSV, GitHub, changelog IQ and "
+            "download counts) unless it shares the name with them. A private package has no CVE data unless the "
+            "project shares its name with OSV"
+        ),
+        json_schema_extra=SINCE_V1_8,
+    )
+
+
 class ProvenanceFields(BaseModel):
     """Build evidence behind the installed release, shared verbatim by direct and transitive metrics."""
 
@@ -762,6 +784,7 @@ class PackageMetrics(
     NextActionFields,
     PeerFields,
     RegistryStatusFields,
+    PrivacyFields,
     ProvenanceFields,
 ):
     """Metrics for one direct dependency."""
@@ -1084,6 +1107,7 @@ class PackageMetrics(
             install_execution_reason=record.install_execution_reason,
             strategy=StrategySelectionExport.from_domain(record.strategy_selection),
             unresolved_peers=[UnresolvedPeerExport.from_domain(peer) for peer in record.unresolved_peers],
+            is_private=record.is_private,
             **stability_export_fields(record),
             **provenance_export_fields(record),
         )
@@ -1146,6 +1170,7 @@ class TransitivePackageMetrics(
     NextActionFields,
     PeerFields,
     RegistryStatusFields,
+    PrivacyFields,
     ProvenanceFields,
 ):
     """
@@ -1391,6 +1416,7 @@ class TransitivePackageMetrics(
             runs_code_at_install=first.runs_code_at_install,
             install_execution_reason=first.install_execution_reason,
             unresolved_peers=[UnresolvedPeerExport.from_domain(peer) for peer in first.unresolved_peers],
+            is_private=first.is_private,
             **stability_export_fields(first),
             **provenance_export_fields(first),
         )
@@ -1489,7 +1515,9 @@ class IgnoredPackageExport(BaseModel):
 
     name: str = Field(description="Dependency name as declared")
     spec: str = Field(description="The declaration as written, e.g. a git URL")
-    reason: str = Field(description="Why it was left out: unresolvable source, or excluded with --ignore")
+    reason: str = Field(
+        description="Why it was left out: unresolvable source, excluded with --ignore, or not returned by the registry"
+    )
 
     @classmethod
     def from_domain(cls, dependency: IgnoredDependency) -> "IgnoredPackageExport":

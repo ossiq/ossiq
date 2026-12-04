@@ -39,6 +39,25 @@
         }
       }
     },
+    "registries": {
+      "description": "Which packages are private, and which public services may still see their names. No service does by default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "private-packages": {
+          "description": "Globs over package names, such as @myorg/*. A package whose npm scope is routed to its own registry is private without being listed.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "share-private-names-with": {
+          "description": "Public services that may receive the names of private packages.",
+          "type": "array",
+          "items": { "enum": ["osv", "changelog-iq", "github", "downloads"] },
+          "uniqueItems": true
+        }
+      }
+    },
     "policy": {
       "description": "Rules for the releases OSS IQ may recommend. A rule is off unless its block is present.",
       "type": "object",

@@ -39,6 +39,9 @@ class SignalCoverage(StrEnum):
     REPOSITORY_UNAVAILABLE = "repository_unavailable"
     """A GitHub repository that returned nothing: renamed, private, deleted, or rate-limited."""
 
+    WITHHELD = "withheld"
+    """A private package whose repository was never asked for, because the project keeps its name off GitHub."""
+
     ACTIVITY_UNAVAILABLE = "activity_unavailable"
     """The repository answered, but its commit history did not, so the package has metadata and
     no maintenance assessment. Only reachable for a direct dependency: the commit, README and
@@ -501,13 +504,13 @@ class ScanStep(StrEnum):
     stepper that draws them (`ui.system.SCAN_STEPS` supplies only the labels), and
     `DataCompleteness.by_step`. They used to be magic strings duplicated across all three.
 
-    Only REPOSITORIES, MAINTENANCE, VULNERABILITIES and EPSS report a DataSourceStatus. MAINTENANCE is
-    changelog IQ's verdicts and exists only in a scan that asks for them (not --disable-ossiq-api):
+    Only PACKAGES, REPOSITORIES, MAINTENANCE, VULNERABILITIES and EPSS report a DataSourceStatus.
+    MAINTENANCE is changelog IQ's verdicts and exists only in a scan that asks for them (not
+    --disable-ossiq-api):
 
-    - PACKAGES / VERSIONS read the registry port the solver also depends on
-      (`packages_info_batch`, `package_versions`). That is a per-package cached read, not one
-      batch run, so widening its return type to carry a status would ripple through `solver/`,
-      `clamp_recommendations` and `library_scan`. Deferred deliberately.
+    - PACKAGES is the registry batch (`packages_info_batch`). A package the registry does not
+      return is left out of the scan and listed under the ignored dependencies.
+    - VERSIONS reads the documents PACKAGES already fetched, so it has no outcome of its own.
     - PROJECT / SOLVER touch no external data source at all, so a DataSourceStatus would be a
       category error, not a missing feature.
     """
@@ -547,7 +550,8 @@ class DegradeReason(StrEnum):
     NOT_FOUND = "not_found"  # 404 - the resource is gone, renamed, or private
     RATE_LIMITED = "rate_limited"  # the source's quota ran out mid-fetch
     UNAVAILABLE = "unavailable"  # timeouts, connection errors, 5xx - retried and still failing
-    REJECTED = "rejected"  # other 4xx: bad credentials, validation, blocked resource
+    UNAUTHORIZED = "unauthorized"  # 401 - the registry does not accept the login, whatever the package
+    REJECTED = "rejected"  # other 4xx: no read access, validation, blocked resource
     EMPTY_RESPONSE = "empty_response"  # 2xx with no usable body to map
     ABORTED = "aborted"  # dropped with no attempt at all, after a global abort
     UNKNOWN = "unknown"  # the response arrived but mapping it raised
@@ -653,6 +657,27 @@ class SourceFetch[T]:
     status: DataSourceStatus = DataSourceStatus.OK
     diagnostics: FetchDiagnostics = field(default_factory=FetchDiagnostics)
     """Why the status is what it is - empty when the fetch had nothing to report."""
+
+    failed: Mapping[str, DegradeReason] = field(default_factory=dict)
+    """The items the source did not deliver and why, keyed as the caller named them. Fetches that only
+    count failures leave it empty."""
+
+
+@dataclass(frozen=True)
+class RegistryCredential:
+    """What a package manager's config sends to one registry prefix, and the line that says so.
+
+    The header is kept out of `repr`, so a credential in a log line or a traceback cannot leak it.
+    """
+
+    source: str
+    """Where the credential comes from, as a reader finds it: "`//npm.corp/:_authToken` in the project .npmrc"."""
+
+    authorization: str | None = field(default=None, repr=False)
+    """The `Authorization` header value; None when the line names a variable that is not set."""
+
+    missing_variable: str | None = None
+    """The unset `${VAR}` the line reads its secret from. The registry is then asked without a credential."""
 
 
 def combine_statuses(statuses: Iterable[DataSourceStatus]) -> DataSourceStatus:

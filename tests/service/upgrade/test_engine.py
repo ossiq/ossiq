@@ -15,6 +15,7 @@ from ossiq.service.upgrade import engine, store
 from ossiq.service.upgrade.engine import UpgradeEnv
 from ossiq.service.upgrade.models import StepStatus
 from ossiq.service.upgrade.view import Outcome, UpgradeView
+from ossiq.settings import Settings
 from ossiq.strategy.pyramid import UpdateStrategy
 from tests.service.upgrade.helpers import (
     BREAKS_ON_UPGRADE,
@@ -320,7 +321,7 @@ def test_changelog_without_a_fetcher_shows_nothing_rather_than_failing(project: 
 def test_web_links_name_the_page_for_each_direct_package_without_fetching(project: Project) -> None:
     start(project)
 
-    ((package, url),) = engine.web_links(str(project.root))
+    ((package, url),) = engine.web_links(Settings(), str(project.root))
 
     assert package.name == "vite"
     assert url == "https://changelogiq.dev/?ecosystem=npm&package=vite&from=1.0.0&to=2.0.0"
@@ -329,7 +330,7 @@ def test_web_links_name_the_page_for_each_direct_package_without_fetching(projec
 def test_web_links_point_at_the_registry_release_history_without_changelogiq(project: Project) -> None:
     start(project)
 
-    ((package, url),) = engine.web_links(str(project.root), use_api=False)
+    ((package, url),) = engine.web_links(Settings(), str(project.root), use_api=False)
 
     assert package.name == "vite"
     assert url == "https://www.npmjs.com/package/vite?activeTab=versions"
@@ -481,3 +482,47 @@ def test_a_changed_flag_on_a_move_is_not_a_new_version_to_review(project: Projec
     view = engine.apply(env_for(project), str(project.root))
 
     assert project.installed()["vite"] == "2.0.0" and not view.attention
+
+
+def keep_off_public_services(project: Project, shared: str = "[]") -> None:
+    (project.root / ".ossiq.yaml").write_text(
+        f"version: 1\nregistries:\n  private-packages: [vite]\n  share-private-names-with: {shared}\n"
+    )
+
+
+def test_changelog_never_asks_about_a_private_package(project: Project) -> None:
+    asked: list[str] = []
+
+    def fetch(ecosystem: str, package: Any) -> Any:
+        asked.append(package.registry_name)
+
+    keep_off_public_services(project)
+    start(project)
+
+    view = engine.changelog(
+        UpgradeEnv(settings=Settings(), plan=project.plan, fetch_changelog=fetch), str(project.root)
+    )
+
+    assert asked == []
+    assert view.changelogs == ()
+
+
+def test_changelog_asks_about_a_private_package_the_project_shares_with_changelog_iq(project: Project) -> None:
+    asked: list[str] = []
+
+    def fetch(ecosystem: str, package: Any) -> Any:
+        asked.append(package.registry_name)
+
+    keep_off_public_services(project, "[changelog-iq]")
+    start(project)
+
+    engine.changelog(UpgradeEnv(settings=Settings(), plan=project.plan, fetch_changelog=fetch), str(project.root))
+
+    assert asked == ["vite"]
+
+
+def test_web_links_leave_out_a_private_package(project: Project) -> None:
+    keep_off_public_services(project)
+    start(project)
+
+    assert engine.web_links(Settings(), str(project.root)) == ()

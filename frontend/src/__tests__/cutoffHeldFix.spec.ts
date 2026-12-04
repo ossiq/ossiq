@@ -83,3 +83,38 @@ describe('ReportTable held fix badge', () => {
     expect(mountRow({}).find('[data-testid="cutoff-held-fix-badge"]').exists()).toBe(false)
   })
 })
+
+describe('ReportTable private badge', () => {
+  function mountRow(over: Partial<PackageMetrics>) {
+    const pkg = { package_name: '@acme/lib', installed_version: '1.0.0', cve: [], is_optional_dependency: false, ...over } as PackageMetrics
+    const row = {
+      pkg,
+      isDev: false,
+      driftStatus: 'LATEST',
+      whatsNext: null,
+      timeLagDisplay: '0d',
+      versionAgeDisplay: '0d',
+      cveCount: 0,
+      registryUrl: '',
+      license: [],
+      hasTransitiveCve: false,
+      isPrerelease: false,
+      isYanked: false,
+      isDeprecated: false,
+      registryStatus: null,
+      isPackageUnpublished: false,
+    } as ReportRow
+    return mount(ReportTable, { props: { rows: [row], sortColumn: null, sortDirection: 'none', registry: 'npm' } })
+  }
+
+  it('flags a private package, saying its CVE count is not a clean result', () => {
+    const badge = mountRow({ is_private: true }).find('[data-testid="private-badge"]')
+
+    expect(badge.exists()).toBe(true)
+    expect(badge.attributes('title')).toContain('not a clean result')
+  })
+
+  it('shows no badge for a public package', () => {
+    expect(mountRow({}).find('[data-testid="private-badge"]').exists()).toBe(false)
+  })
+})

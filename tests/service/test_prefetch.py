@@ -15,13 +15,15 @@ from ossiq.domain.common import (
     DegradeReason,
     ProjectPackagesRegistry,
     RateLimitBudget,
+    RegistryCredential,
     ScanStep,
     SourceFetch,
 )
 from ossiq.domain.cve import CVE, Severity
-from ossiq.domain.exceptions import UnknownPackageVersion
+from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.package import Package
-from ossiq.domain.project import ConstraintSource
+from ossiq.domain.privacy import EgressService, PrivateNames
+from ossiq.domain.project import ConstraintSource, Dependency
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.repository import Repository
 from ossiq.domain.version import PackageVersion
@@ -29,8 +31,11 @@ from ossiq.service.project.models import DependencyDescriptor
 from ossiq.service.project.prefetch import (
     enrich_cves_with_epss_and_fix_age,
     forecast_github_budget,
+    installed_versions_missing,
+    prefetch_packages_info,
     prefetch_remote_maintenance,
     prefetch_repository_source_levels,
+    registry_moves,
 )
 from ossiq.service.project.scan import ScanProgress, apply_cutoff_date, prefetch_scan_data
 from ossiq.settings import Settings
@@ -225,9 +230,10 @@ def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
     raw_cve_map = {("foo", "1.0.0"): set()}
     enriched_cve_map = {("foo", "1.0.0"): {make_cve("CVE-2024-0001")}}
     sources = MagicMock()
+    sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
-    sources.packages_registry.packages_info_batch.return_value = {}
+    sources.packages_registry.packages_info_batch.return_value = SourceFetch({})
     sources.cve_database.get_cves_batch.return_value = SourceFetch(raw_cve_map, DataSourceStatus.PARTIAL)
     sources.get_source_code_provider.return_value.repositories_info_batch.return_value = SourceFetch(
         {}, DataSourceStatus.OK
@@ -263,6 +269,7 @@ def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
     # Every outcome now carries its diagnostics: the status says the step degraded, the
     # diagnostics say why, and the renderer needs both to name a cause.
     assert [(args[0], args[1]) for args, _ in on_step_done.call_args_list] == [
+        (ScanStep.PACKAGES, DataSourceStatus.OK),
         (ScanStep.REPOSITORIES, repo_status),
         (ScanStep.VULNERABILITIES, cve_status),
         (ScanStep.EPSS, DataSourceStatus.RATE_LIMITED),
@@ -296,15 +303,18 @@ def test_prefetch_scan_data_fetches_stability_signals_for_direct_deps_only():
     direct_dep = _make_dep("foo", dependency_path=None)
     transitive_dep = _make_dep("bar", dependency_path=["foo"])
     sources = MagicMock()
+    sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
     sources.settings.stability = True
     sources.settings.measures_locally.return_value = True
     sources.settings.responsiveness_enabled.return_value = True
-    sources.packages_registry.packages_info_batch.return_value = {
-        "foo": _make_package("foo", "https://github.com/org/foo"),
-        "bar": _make_package("bar", "https://github.com/org/bar"),
-    }
+    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
+        {
+            "foo": _make_package("foo", "https://github.com/org/foo"),
+            "bar": _make_package("bar", "https://github.com/org/bar"),
+        }
+    )
     sources.packages_registry.package_versions.return_value = []
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
     sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
@@ -330,14 +340,17 @@ def test_prefetch_scan_data_fetches_stability_signals_for_direct_deps_only():
 def test_prefetch_scan_data_skips_activity_when_responsiveness_disabled():
     direct_dep = _make_dep("foo", dependency_path=None)
     sources = MagicMock()
+    sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
     sources.settings.stability = True
     sources.settings.measures_locally.return_value = True
     sources.settings.responsiveness_enabled.return_value = False
-    sources.packages_registry.packages_info_batch.return_value = {
-        "foo": _make_package("foo", "https://github.com/org/foo"),
-    }
+    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
+        {
+            "foo": _make_package("foo", "https://github.com/org/foo"),
+        }
+    )
     sources.packages_registry.package_versions.return_value = []
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
 
@@ -356,6 +369,7 @@ def test_prefetch_scan_data_skips_activity_when_responsiveness_disabled():
 def api_mode_sources(*, stability: bool = True, locally: bool = False) -> MagicMock:
     """Sources for a scan with two direct dependencies, one of them off GitHub, and one transitive."""
     sources = MagicMock()
+    sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
     sources.settings.stability = stability
@@ -363,11 +377,13 @@ def api_mode_sources(*, stability: bool = True, locally: bool = False) -> MagicM
     sources.settings.responsiveness_enabled.return_value = True
     sources.settings.changelogiq_api_url = "http://changelogiq.test"
     sources.settings.http_pool_size = 16
-    sources.packages_registry.packages_info_batch.return_value = {
-        "foo": _make_package("foo", "https://github.com/org/foo"),
-        "gl": _make_package("gl", "https://gitlab.com/org/gl"),
-        "bar": _make_package("bar", "https://github.com/org/bar"),
-    }
+    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
+        {
+            "foo": _make_package("foo", "https://github.com/org/foo"),
+            "gl": _make_package("gl", "https://gitlab.com/org/gl"),
+            "bar": _make_package("bar", "https://github.com/org/bar"),
+        }
+    )
     sources.packages_registry.package_versions.return_value = []
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
     sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
@@ -405,7 +421,7 @@ def test_prefetch_scan_data_asks_changelogiq_for_github_direct_deps_and_skips_th
     assert result.remote_maintenance == {"foo": "verdict"}
     assert result.data_completeness.status_for(ScanStep.MAINTENANCE) == DataSourceStatus.PARTIAL
     assert call(ScanStep.MAINTENANCE) in on_start.call_args_list
-    assert on_done.call_args_list[1].args[:2] == (ScanStep.MAINTENANCE, DataSourceStatus.PARTIAL)
+    assert on_done.call_args_list[2].args[:2] == (ScanStep.MAINTENANCE, DataSourceStatus.PARTIAL)
 
 
 def test_prefetch_scan_data_budget_forecast_leaves_out_the_signals_changelogiq_serves():
@@ -601,12 +617,15 @@ def test_prefetch_scan_data_records_data_completeness_per_step():
     """
     direct_dep = _make_dep("foo", dependency_path=None)
     sources = MagicMock()
+    sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
     sources.settings.stability = False
-    sources.packages_registry.packages_info_batch.return_value = {
-        "foo": _make_package("foo", "https://github.com/org/foo"),
-    }
+    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
+        {
+            "foo": _make_package("foo", "https://github.com/org/foo"),
+        }
+    )
     sources.packages_registry.package_versions.return_value = []
 
     # GitHub: quota exhausted mid-fetch.
@@ -630,12 +649,15 @@ def test_prefetch_scan_data_records_data_completeness_per_step():
 def test_prefetch_scan_data_completeness_is_ok_on_a_clean_run():
     direct_dep = _make_dep("foo", dependency_path=None)
     sources = MagicMock()
+    sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
     sources.settings.stability = False
-    sources.packages_registry.packages_info_batch.return_value = {
-        "foo": _make_package("foo", "https://github.com/org/foo"),
-    }
+    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
+        {
+            "foo": _make_package("foo", "https://github.com/org/foo"),
+        }
+    )
     sources.packages_registry.package_versions.return_value = []
     sources.get_source_code_provider.return_value.repositories_info_batch.return_value = SourceFetch({})
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
@@ -704,3 +726,262 @@ class TestApplyCutoffDatePrerelease:
             )
 
         assert package.latest_version == "2.14.0b1"
+
+
+def test_prefetch_scan_data_leaves_out_what_the_registry_did_not_return_and_reports_it():
+    kept, gone, blocked = (_make_dep(name, dependency_path=None) for name in ("kept", "gone", "blocked"))
+    sources = MagicMock()
+    sources.private_names = PrivateNames()
+    sources.allow_prerelease = False
+    sources.allow_prerelease_packages = ()
+    sources.settings.stability = False
+    failed = {"gone": DegradeReason.NOT_FOUND, "blocked": DegradeReason.REJECTED}
+    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
+        {"kept": _make_package("kept", "https://github.com/org/kept")}, DataSourceStatus.PARTIAL, failed=failed
+    )
+    sources.packages_registry.package_versions.return_value = []
+    sources.get_source_code_provider.return_value.repositories_info_batch.return_value = SourceFetch({})
+    sources.cve_database.get_cves_batch.return_value = SourceFetch({})
+    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
+    on_done = MagicMock()
+
+    result = prefetch_scan_data(
+        sources, [kept, gone, blocked], datetime(2025, 1, 11, tzinfo=UTC), ScanProgress(on_step_done=on_done)
+    )
+
+    assert result.unavailable == failed
+    assert list(result.packages_info) == ["kept"]
+    assert result.data_completeness.status_for(ScanStep.PACKAGES) == DataSourceStatus.PARTIAL
+    assert on_done.call_args_list[0].args[:2] == (ScanStep.PACKAGES, DataSourceStatus.PARTIAL)
+    # OSV is asked only about what the registry delivered.
+    asked = sources.cve_database.get_cves_batch.call_args.args[0]
+    assert [pkg.name for pkg, _ in asked] == ["kept"]
+
+
+class TestPrefetchPackagesInfoStopRule:
+    @staticmethod
+    def registry(
+        failed: dict[str, DegradeReason],
+        url: str = "https://user:secret@npm.corp.example:8443/repo/",
+        credential: RegistryCredential | None = None,
+        package_registry: ProjectPackagesRegistry = ProjectPackagesRegistry.NPM,
+        routes: dict[str, str] | None = None,
+    ) -> MagicMock:
+        registry = MagicMock()
+        registry.registry_url = url
+        registry.registry_url_for.side_effect = lambda name: (routes or {}).get(name, url)
+        registry.registry_credential_for.return_value = credential
+        registry.package_registry = package_registry
+        registry.packages_info_batch.return_value = SourceFetch({}, DataSourceStatus.UNREACHABLE, failed=failed)
+        return registry
+
+    def test_a_registry_that_refused_everything_stops_the_scan_naming_only_its_host(self):
+        registry = self.registry({"a": DegradeReason.UNAUTHORIZED, "b": DegradeReason.ABORTED})
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(registry, ["a", "b"])
+
+        assert raised.value.host == "npm.corp.example"
+        assert "secret" not in str(raised.value)
+
+    REFUSED = {"a": DegradeReason.UNAUTHORIZED}
+
+    def test_npm_with_no_token_is_told_which_npmrc_line_to_add(self):
+        registry = self.registry(self.REFUSED, url="https://npm.corp.example/repo/")
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(registry, ["a"])
+
+        assert "//npm.corp.example/repo/:_authToken" in str(raised.value.hint)
+
+    def test_a_token_that_names_an_unset_variable_is_told_to_set_it(self):
+        credential = RegistryCredential("`//npm.corp/:_authToken` in the project .npmrc", None, "NPM_TOKEN")
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(self.registry(self.REFUSED, credential=credential), ["a"])
+
+        assert "`NPM_TOKEN`, which is not set" in str(raised.value.hint)
+        assert "`//npm.corp/:_authToken` in the project .npmrc" in str(raised.value.hint)
+
+    def test_a_token_the_registry_refused_names_the_line_it_came_from(self):
+        credential = RegistryCredential("`//npm.corp/:_authToken` in the user .npmrc", "Bearer secret")
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(self.registry(self.REFUSED, credential=credential), ["a"])
+
+        assert "refused the token from `//npm.corp/:_authToken` in the user .npmrc" in str(raised.value.hint)
+        assert "secret" not in str(raised.value.hint)
+
+    def test_pypi_keeps_the_errors_own_hint(self):
+        registry = self.registry(self.REFUSED, package_registry=ProjectPackagesRegistry.PYPI)
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(registry, ["a"])
+
+        assert "OSSIQ_PYPI_JSON_URL" in str(raised.value.hint)
+
+    ACME = "https://npm.acme.example/"
+
+    def test_a_scoped_registry_that_refused_everything_stops_the_scan_even_when_the_default_served_the_rest(self):
+        failed = {"@acme/lib": DegradeReason.UNAUTHORIZED}
+        registry = self.registry(failed, routes={"@acme/lib": self.ACME})
+        registry.packages_info_batch.return_value = SourceFetch(
+            {"a": _make_package("a", "x")}, DataSourceStatus.PARTIAL, failed=failed
+        )
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(registry, ["a", "@acme/lib"])
+
+        assert raised.value.host == "npm.acme.example"
+        registry.registry_credential_for.assert_called_with(self.ACME)
+        assert "//npm.acme.example/:_authToken" in str(raised.value.hint)
+
+    def test_a_scoped_registry_that_served_something_only_leaves_out_the_package_it_refused(self):
+        failed = {"@acme/secret": DegradeReason.REJECTED}
+        registry = self.registry(failed, routes={"@acme/lib": self.ACME, "@acme/secret": self.ACME})
+        registry.packages_info_batch.return_value = SourceFetch(
+            {"@acme/lib": _make_package("@acme/lib", "x")}, DataSourceStatus.PARTIAL, failed=failed
+        )
+
+        assert prefetch_packages_info(registry, ["@acme/lib", "@acme/secret"]).failed == failed
+
+    def test_a_one_package_scope_that_answers_403_leaves_the_package_out_without_stopping_the_scan(self):
+        # A 403 is the registry refusing this package, which no count of packages turns into a bad login.
+        failed = {"@acme/lib": DegradeReason.REJECTED}
+        registry = self.registry(failed, routes={"@acme/lib": self.ACME})
+        registry.packages_info_batch.return_value = SourceFetch(
+            {"a": _make_package("a", "x")}, DataSourceStatus.PARTIAL, failed=failed
+        )
+
+        assert prefetch_packages_info(registry, ["a", "@acme/lib"]).failed == failed
+
+    def test_scoped_packages_the_run_never_reached_do_not_blame_their_registry(self):
+        # A quorum of 401s from the default registry aborts the run, so the scope's packages are only ABORTED.
+        failed = {"a": DegradeReason.UNAUTHORIZED, "@acme/lib": DegradeReason.ABORTED}
+        registry = self.registry(failed, routes={"@acme/lib": self.ACME})
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(registry, ["a", "@acme/lib"])
+
+        assert raised.value.host == "npm.corp.example"
+
+    def test_a_registry_that_found_nothing_keeps_the_old_error(self):
+        registry = self.registry({"a": DegradeReason.NOT_FOUND, "b": DegradeReason.REJECTED})
+
+        with pytest.raises(UnableLoadPackage):
+            prefetch_packages_info(registry, ["a", "b"])
+
+    def test_a_registry_that_delivered_something_does_not_stop_the_scan(self):
+        registry = MagicMock()
+        registry.packages_info_batch.return_value = SourceFetch(
+            {"a": _make_package("a", "x")}, DataSourceStatus.PARTIAL, failed={"b": DegradeReason.REJECTED}
+        )
+
+        assert prefetch_packages_info(registry, ["a", "b"]).failed == {"b": DegradeReason.REJECTED}
+
+    def test_a_project_with_no_packages_is_not_an_error(self):
+        registry = MagicMock()
+        registry.packages_info_batch.return_value = SourceFetch({})
+
+        assert prefetch_packages_info(registry, []).data == {}
+
+
+class TestInstalledVersionsMissing:
+    @staticmethod
+    def release(version: str) -> PackageVersion:
+        return make_release(version, "2024-01-01T00:00:00Z")
+
+    def test_names_the_installed_release_the_registry_no_longer_lists(self):
+        deps = [_make_dep("listed", None), _make_dep("blocked", None)]
+        infos = {"listed": _make_package("listed", "x"), "blocked": _make_package("blocked", "x")}
+        # `blocked` is installed at 1.0.0, but its metadata starts at 1.1.0.
+        since = {
+            ("listed", "1.0.0"): [self.release("1.0.0"), self.release("2.0.0")],
+            ("blocked", "1.0.0"): [self.release("1.1.0")],
+        }
+
+        assert installed_versions_missing(deps, infos, since) == ["blocked@1.0.0"]
+
+    def test_names_nothing_when_every_installed_release_is_listed(self):
+        deps = [_make_dep("listed", None)]
+        infos = {"listed": _make_package("listed", "x")}
+
+        assert installed_versions_missing(deps, infos, {("listed", "1.0.0"): [self.release("1.0.0")]}) == []
+
+
+class TestRegistryMoves:
+    @staticmethod
+    def node(name: str, source: str | None, defined: str | None = "^1.0.0") -> Dependency:
+        return Dependency(name, "1.0.0", name, version_defined=defined, source=source)
+
+    @staticmethod
+    def route(name: str) -> str:
+        return "https://npm.pkg.github.com" if name.startswith("@acme/") else "https://registry.example.com"
+
+    def test_names_a_package_installed_from_another_host_than_its_registry_now(self):
+        nodes = [self.node("@acme/lib", "https://npm.corp.example/@acme/lib/-/lib-1.0.0.tgz")]
+
+        assert registry_moves(nodes, self.route) == ["@acme/lib (npm.corp.example → npm.pkg.github.com)"]
+
+    def test_a_package_installed_from_the_host_it_is_routed_to_has_not_moved(self):
+        nodes = [self.node("@acme/lib", "https://npm.pkg.github.com/download/@acme/lib/1.0.0/abc")]
+
+        assert registry_moves(nodes, self.route) == []
+
+    def test_a_lockfile_written_against_npmjs_has_not_moved_because_npm_rewrites_that_host(self):
+        nodes = [self.node("lodash", "https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz")]
+
+        assert registry_moves(nodes, self.route) == []
+
+    def test_git_and_url_sources_are_not_registry_installs(self):
+        nodes = [
+            self.node("a", "git+ssh://git@github.com/o/a.git#abc", "github:o/a"),
+            self.node("b", "https://codeload.github.com/o/b/tar.gz/abc", "o/b#abc"),
+            self.node("c", None),
+        ]
+
+        assert registry_moves(nodes, self.route) == []
+
+
+class TestPrivateNamesStayOffPublicServices:
+    """`foo` is the private package: a direct dependency on GitHub, beside `gl` (GitLab) and `bar` (transitive)."""
+
+    @staticmethod
+    def prefetch(private: PrivateNames):
+        sources = api_mode_sources()
+        sources.private_names = private
+        with (
+            patch(
+                "ossiq.service.project.scan.prefetch_source_code_repositories_info", return_value=SourceFetch({})
+            ) as repositories,
+            patch("ossiq.service.project.scan.prefetch_remote_maintenance", return_value=SourceFetch({})) as remote,
+        ):
+            result = prefetch_scan_data(sources, API_MODE_DEPS, datetime(2025, 1, 11, tzinfo=UTC), ScanProgress())
+        osv_names = sorted(package.name for package, _ in sources.cve_database.get_cves_batch.call_args.args[0])
+        return result, repositories.call_args.args[1], remote.call_args.args[1], osv_names
+
+    def test_a_private_package_reaches_neither_github_changelog_iq_nor_osv(self):
+        result, repo_urls, maintenance, osv_names = self.prefetch(PrivateNames(patterns=("foo",)))
+
+        assert repo_urls == {"https://gitlab.com/org/gl", "https://github.com/org/bar"}
+        assert maintenance == []
+        assert osv_names == ["bar", "gl"]
+        assert result.private_names.covers("foo")
+
+    def test_sharing_with_a_service_sends_it_the_private_names_again(self):
+        shared = frozenset({EgressService.GITHUB, EgressService.CHANGELOG_IQ, EgressService.OSV})
+
+        _, repo_urls, maintenance, osv_names = self.prefetch(PrivateNames(patterns=("foo",), shared_with=shared))
+
+        assert repo_urls == {"https://github.com/org/foo", "https://gitlab.com/org/gl", "https://github.com/org/bar"}
+        assert maintenance == ["foo"]
+        assert osv_names == ["bar", "foo", "gl"]
+
+    def test_sharing_with_one_service_leaves_the_others_closed(self):
+        private = PrivateNames(patterns=("foo",), shared_with=frozenset({EgressService.OSV}))
+
+        _, repo_urls, maintenance, osv_names = self.prefetch(private)
+
+        assert "https://github.com/org/foo" not in repo_urls
+        assert maintenance == []
+        assert osv_names == ["bar", "foo", "gl"]

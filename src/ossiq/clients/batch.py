@@ -106,6 +106,9 @@ class BatchStrategySettings:
     # A 401 stops the whole run. Right for one host and one credential (GitHub); wrong for a registry
     # that can refuse a single private package.
     abort_on_unauthorized: bool = False
+    # Stop the run once this many 401s arrive before anything has succeeded: a host that refuses the whole
+    # first wave refuses the credential, not one private package. 0 never stops.
+    unauthorized_quorum: int = 0
     # Non-2xx statuses the strategy reads as an answer (through decode_response) instead of having them
     # dropped: changelog IQ's 422 carries the reason a range was refused, which the caller shows.
     decoded_statuses: tuple[int, ...] = ()
@@ -123,6 +126,8 @@ class ChunkResult:
     """Why this chunk failed, for the caller's diagnostics. None on success."""
     retry_after: float | None = None
     """Seconds until this chunk is asked again, because the server said it is not ready yet."""
+    status_code: int | None = None
+    """The HTTP status of a refused (4xx) request; the run reads it to spot a host that refuses everything."""
 
 
 @dataclass(frozen=True)
@@ -143,6 +148,7 @@ class BatchRunSummary:
     rate_limited: bool = False  # the quota-exhausted path in _handle_rate_limit fired at least once
     failures: tuple[tuple[DegradeReason, int], ...] = ()  # why those chunks failed, counted by cause
     budgets: tuple[RateLimitBudget, ...] = ()  # quota this run observed, tightest reading per resource
+    failed_items: tuple[tuple[Any, DegradeReason], ...] = ()  # each item of a failed or dropped chunk, with its cause
 
     @property
     def status(self) -> DataSourceStatus:
@@ -172,6 +178,7 @@ class BatchRunSummary:
             rate_limited=self.rate_limited or other.rate_limited,
             failures=merged.failures,
             budgets=merged.budgets,
+            failed_items=self.failed_items + other.failed_items,
         )
 
 
@@ -344,9 +351,12 @@ class BatchClient:
         self._budgets = {}  # likewise: quota observed by this run, not a prior one
         self._wait_deadline = time.monotonic() + self.strategy.config.wait_budget
         failures: dict[DegradeReason, int] = {}
+        failed_items: list[tuple[Any, DegradeReason]] = []
+        refused = 0
 
-        def count_failure(reason: DegradeReason) -> None:
+        def count_failure(reason: DegradeReason, chunk: list) -> None:
             failures[reason] = failures.get(reason, 0) + 1
+            failed_items.extend((item, reason) for item in chunk)
 
         with ThreadPoolExecutor(max_workers=self.strategy.config.max_workers) as pool:
             future_to_chunk: dict = {}
@@ -393,7 +403,7 @@ class BatchClient:
 
                         if not response:  # [] — dropped with no attempt: the abort flag was set
                             chunks_aborted += 1
-                            count_failure(DegradeReason.ABORTED)
+                            count_failure(DegradeReason.ABORTED, original_chunk)
                             continue
 
                         if response.retry_after is not None:
@@ -403,7 +413,12 @@ class BatchClient:
                         if not response.success:
                             logger.info("Permanent failure for chunk: %s", response.message)
                             chunks_failed += 1
-                            count_failure(response.reason or DegradeReason.UNKNOWN)
+                            count_failure(response.reason or DegradeReason.UNKNOWN, original_chunk)
+                            quorum = self.strategy.config.unauthorized_quorum
+                            if quorum and response.status_code == 401 and chunks_ok == 0:
+                                refused += 1
+                                if refused >= quorum:
+                                    self._abort.set()
                             continue
 
                         # Add follow-up items to the dedicated deque
@@ -419,7 +434,7 @@ class BatchClient:
                     except Exception as exc:  # noqa
                         logger.info("Chunk of %d items failed: %s", len(original_chunk), exc)
                         chunks_failed += 1
-                        count_failure(DegradeReason.UNKNOWN)
+                        count_failure(DegradeReason.UNKNOWN, original_chunk)
 
         with self._budget_lock:
             budgets = tuple(self._budgets[resource] for resource in sorted(self._budgets))
@@ -430,6 +445,7 @@ class BatchClient:
             rate_limited=self._rate_limited,
             failures=tuple(sorted(failures.items())),
             budgets=budgets,
+            failed_items=tuple(failed_items),
         )
         logger.debug(
             "[%s] batch done: chunks_ok=%d chunks_failed=%d chunks_aborted=%d items=%d status=%s total_time=%.3fs",
@@ -546,7 +562,8 @@ class BatchClient:
                     success=False,
                     message=f"HTTP {resp.status_code}",
                     error=requests.HTTPError(response=resp),
-                    reason=DegradeReason.REJECTED,
+                    reason=DegradeReason.UNAUTHORIZED if resp.status_code == 401 else DegradeReason.REJECTED,
+                    status_code=resp.status_code,
                 )
 
             except (requests.Timeout, requests.ConnectionError, requests.HTTPError) as exc:

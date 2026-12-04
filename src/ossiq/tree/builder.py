@@ -67,6 +67,10 @@ class LockfileTreeBuilder(ABC):
         """Return the extras a requirement entry asks of its target; none unless the format records them."""
         return []
 
+    def extract_integrity(self, pkg_data: dict) -> str | None:  # noqa: ARG002
+        """Return the hash a package entry records for its tarball; none unless the format records it."""
+        return None
+
     def extract_peer_optional(self, pkg_data: dict, name: str) -> bool:
         """Return whether pkg_data marks its peer *name* optional; never, unless the format records it."""
         return False
@@ -105,7 +109,7 @@ class LockfileTreeBuilder(ABC):
             name, version = self.extract_package_identity(pkg_data)
             source, required_engine, version_defined = self.extract_package_metadata(pkg_data)
 
-            self.registry[(name, version)] = self.build_initial_dependency(
+            node = self.build_initial_dependency(
                 name=name,
                 # FIXME: it would be better to just implement it in each package
                 # manager explicitly instead of falling back to name
@@ -115,6 +119,8 @@ class LockfileTreeBuilder(ABC):
                 required_engine=required_engine,
                 version_defined=version_defined,
             )
+            node.integrity = self.extract_integrity(pkg_data)
+            self.registry[(name, version)] = node
 
     def link_dependencies(self, pkg_data: dict, root_name: str) -> None:
         """Link one package to everything its entry says it requires."""

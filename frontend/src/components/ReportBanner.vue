@@ -5,6 +5,7 @@ import { useOssiqStore } from '@/stores/ossiq'
 const store = useOssiqStore()
 
 const SOURCE_LABELS: Record<string, string> = {
+  packages: 'Package registry (package metadata)',
   repositories: 'GitHub (repository info, commits, activity, READMEs)',
   maintenance: 'changelog IQ (maintenance verdicts)',
   vulnerabilities: 'OSV.dev (vulnerabilities)',

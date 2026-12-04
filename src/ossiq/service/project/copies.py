@@ -34,7 +34,12 @@ def build_installed_copy(nodes: list[Dependency]) -> InstalledCopy:
     """
     edges = tuple(dict.fromkeys(edge for node in nodes for edge in node.parent_edges))
     governed = next((node for node in nodes if node.constraint_info.type == ConstraintType.OVERRIDE), nodes[0])
-    return InstalledCopy(version=nodes[0].version_installed, edges=edges, constraint_info=governed.constraint_info)
+    return InstalledCopy(
+        version=nodes[0].version_installed,
+        edges=edges,
+        constraint_info=governed.constraint_info,
+        integrity=nodes[0].integrity,
+    )
 
 
 def installed_copies_by_name(

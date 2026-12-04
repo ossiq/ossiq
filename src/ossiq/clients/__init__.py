@@ -2,12 +2,15 @@
 Module to handle HTTP layer and caching
 """
 
+import hashlib
 import logging
 import sqlite3
 import time
 import zlib
 from contextlib import closing
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 import requests_cache
@@ -29,10 +32,19 @@ COMPRESSION_LEVEL = 6
 """Registry metadata dominates the cache (one npm packument can run to tens of MB) and, being JSON,
 stores at about a fifth of its size at this level."""
 
-CACHE_FORMAT_VERSION = 1
-"""Kept in the sqlite `user_version`, which requests-cache leaves alone. Rows in a file below it were
-written under another serializer, which is part of every cache key, so none can be read again - and
-redirected ones may still carry an `Authorization` header in their stored hops."""
+CACHE_FORMAT_VERSION = 2
+"""Kept in the sqlite `user_version`, which requests-cache leaves alone. Raise it when the key or the
+serializer changes. Rows in a file below it were written under other ones, so none can be read again -
+and one written before `login_scoped_key` holds a private response any login would be handed."""
+
+REGISTRY_CACHE_TTL_SECONDS = 30 * 60
+"""How long a response stays fresh unless its host is listed in `install_requests_cache` as slower-moving.
+Registries are what a yank, an unpublish or a new advisory shows up in; npmjs itself says 5 minutes. An
+expired row is revalidated by ETag, so a package that has not changed costs a 304, not a download."""
+
+GITHUB_API_HOST = "api.github.com"
+"""Its answers to a public-data request are the same for every token, so they are not keyed by login:
+`GITHUB_TOKEN` is new on every Actions job, and keying it would empty the stability cache each run."""
 
 CACHE_RETENTION_SECONDS = 7 * 24 * 3600
 """How long an expired response is kept. Until then requests-cache can revalidate it, so a re-scan gets
@@ -65,6 +77,27 @@ def trim_vary_header(response: requests.Response) -> bool:
         else:
             del response.headers["Vary"]
     return True
+
+
+def login_scoped_key(request: requests.PreparedRequest, **kwargs: Any) -> str:
+    """Cache key that also tells apart the logins a request is made with.
+
+    requests-cache leaves `Authorization` out of its key, so a response a private registry served to
+    one login would be replayed to any other, or to a run with none. The header's hash joins the key
+    (the header itself is never stored); GitHub's own API is left as it is, see `GITHUB_API_HOST`.
+
+    Args:
+        request: The request about to be sent.
+        **kwargs: Passed to requests-cache's own key function.
+
+    Returns:
+        The key under which the response is stored and looked up.
+    """
+    key = requests_cache.create_key(request, **kwargs)
+    login = request.headers.get("Authorization")
+    if not login or urlsplit(request.url or "").hostname == GITHUB_API_HOST:
+        return key
+    return hashlib.sha256(f"{key}\n{login}".encode()).hexdigest()
 
 
 def redact_redirect_hops(response: requests.Response) -> None:
@@ -172,18 +205,30 @@ def remove_legacy_cache(legacy: Path, active: Path) -> int:
     return freed
 
 
-def install_requests_cache(cache_destination: str, cache_ttl_hours: int, stability_cache_ttl_hours: int) -> Path:
+def install_requests_cache(
+    cache_destination: str, cache_ttl_hours: int, stability_cache_ttl_hours: int, github_api_url: str
+) -> Path:
     """Install a persistent sqlite3 HTTP cache for all requests sessions.
 
-    Caches all GET/POST responses for cache_ttl_hours hours, except GitHub stability data — commit
-    history (`*/commits*`), the batched activity GraphQL job (`*/graphql*`), the README
-    deprecation scan (`*/readme*`) and default-branch protection (`*/branches/*`) — which gets
-    stability_cache_ttl_hours instead: a repo's commit rhythm, issue/PR responsiveness,
-    maintenance status and branch controls don't change day to day. Subsequent
+    Caches all GET/POST responses, for at most REGISTRY_CACHE_TTL_SECONDS unless the host moves slower:
+    GitHub, EPSS scores, download counts and changelog IQ maintenance verdicts
+    keep cache_ttl_hours hours, and GitHub stability data —
+    commit history (`*/repos/*/commits*`), the batched activity GraphQL job (`<github_api_url>/graphql`),
+    the README deprecation scan (`*/repos/*/readme*`) and default-branch protection
+    (`*/repos/*/branches/*`) — gets stability_cache_ttl_hours: a repo's commit rhythm, issue/PR
+    responsiveness, maintenance status and branch controls don't change day to day. Subsequent
     scans of the same project skip network calls entirely when data is still fresh. POST is cached
     (GraphQL) and requests-cache keys it by request body, so each unique aliased query caches
     independently. The GitHub login endpoints, `GET /user` and the quota check are never cached.
-    Responses are stored compressed, without credentials, and `maintain_cache` prunes the file first.
+    Responses are stored compressed, without credentials, keyed by the login they were fetched with
+    (`login_scoped_key`), and `maintain_cache` prunes the file first.
+
+    Args:
+        cache_destination: The sqlite file to keep the cache in.
+        cache_ttl_hours: How long daily-or-slower data stays fresh.
+        stability_cache_ttl_hours: How long GitHub stability data stays fresh.
+        github_api_url: The GitHub API root, whose `/graphql` is the only stability URL without a
+            `/repos/` segment. A host-wide `*/graphql*` would also match npm's `graphql` packument.
 
     Returns:
         The sqlite file the cache lives in.
@@ -192,7 +237,7 @@ def install_requests_cache(cache_destination: str, cache_ttl_hours: int, stabili
     maintain_cache(cache, time.time())
     requests_cache.install_cache(
         backend=cache,
-        expire_after=cache_ttl_hours * 3600,
+        expire_after=min(cache_ttl_hours * 3600, REGISTRY_CACHE_TTL_SECONDS),
         urls_expire_after={
             # The quota pre-flight check reports a number that only means anything live - a
             # replayed reading would claim yesterday's budget and is worse than no reading.
@@ -206,15 +251,25 @@ def install_requests_cache(cache_destination: str, cache_ttl_hours: int, stabili
             # A replayed poll never completes a login, and the token response holds the secrets.
             "*/login/*": requests_cache.DO_NOT_CACHE,
             GITHUB_USER_URL: requests_cache.DO_NOT_CACHE,
-            "*/commits*": stability_cache_ttl_hours * 3600,
-            "*/graphql*": stability_cache_ttl_hours * 3600,
-            "*/readme*": stability_cache_ttl_hours * 3600,
+            # Under `/repos/` so a registry path such as `/graphql` or `/readme-renderer` keeps the
+            # registry TTL: a yank or a fix release must not wait out the stability window.
+            "*/repos/*/commits*": stability_cache_ttl_hours * 3600,
+            f"{github_api_url.rstrip('/')}/graphql": stability_cache_ttl_hours * 3600,
+            "*/repos/*/readme*": stability_cache_ttl_hours * 3600,
             # Default-branch protection and rulesets: a repository's controls don't change day to day
             # either. One glob covers both `branches/{b}` and `rules/branches/{b}`.
-            "*/branches/*": stability_cache_ttl_hours * 3600,
+            "*/repos/*/branches/*": stability_cache_ttl_hours * 3600,
+            # Daily or slower data. Listed last, so the stability rules above win for GitHub.
+            # shortcut: matches the public hosts only, a mirror gets the registry TTL; read the
+            # hosts from Settings if that costs real requests.
+            "*api.github.com*": cache_ttl_hours * 3600,
+            "*api.first.org*": cache_ttl_hours * 3600,
+            "*api.npmjs.org*": cache_ttl_hours * 3600,
+            "*pypistats.org*": cache_ttl_hours * 3600,
         },
         allowable_methods=("GET", "POST"),
         allowable_codes=(200,),
         filter_fn=prepare_for_cache,
+        key_fn=login_scoped_key,
     )
     return Path(cache.db_path)

@@ -15,6 +15,7 @@ from jsonschema.protocols import Validator
 
 from ossiq.domain.exceptions import InvalidPolicyFile
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
+from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.provenance import SourceLevel, TrustTier
 
 CONFIG_FILE_NAME = ".ossiq.yaml"
@@ -151,6 +152,32 @@ def load_http_pool_size(path: Path) -> int | None:
         InvalidPolicyFile: The file cannot be read or breaks the schema.
     """
     return (read_project_config(path).get("http") or {}).get("pool-size")
+
+
+def load_private_names(path: Path | None, scoped_registries: Mapping[str, str], default_registry: str) -> PrivateNames:
+    """Decide which packages are private, from `registries` in a `.ossiq.yaml` and from how scopes are routed.
+
+    A scope routed to a registry other than the default one is private without being listed: its
+    packages live somewhere the public services have never heard of. A scan clears the ones that turn
+    out to be public mirrors (`PrivateNames.mirrored`); a listed name is never cleared.
+
+    Args:
+        path: The `.ossiq.yaml` to read, or None when the project has none.
+        scoped_registries: The registry each npm scope is routed to.
+        default_registry: The registry every other package is asked from.
+
+    Returns:
+        The private names and the services that may still receive them.
+
+    Raises:
+        InvalidPolicyFile: The file cannot be read or breaks the schema.
+    """
+    registries = (read_project_config(path).get("registries") or {}) if path else {}
+    return PrivateNames(
+        patterns=tuple(registries.get("private-packages", ())),
+        routed=tuple(f"{scope}/*" for scope, url in scoped_registries.items() if url != default_registry),
+        shared_with=frozenset(EgressService(service) for service in registries.get("share-private-names-with", ())),
+    )
 
 
 def build_policy(block: Mapping[str, Any], today: date, path: Path) -> tuple[Policy, list[str]]:
