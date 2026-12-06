@@ -283,27 +283,28 @@ pnpm's YAML lockfile. Uses a content-addressable store. Key fields: `lockfileVer
 
 ## Package Registries
 
+### PyPI Simple API (releases, project status, provenance)
+**Spec**: https://packaging.python.org/en/latest/specifications/simple-repository-api/ (PEP 503, 691, 700), https://packaging.python.org/en/latest/specifications/project-status-markers/ (PEP 792), PEP 740
+**Applies to**: `Package`, `PackageVersion`, `Package.registry_status`, `ProjectPackagesRegistry.PYPI`
+
+The Simple API is where a scan reads a package's releases, because it is what pip and uv install from: a registry that vets what it serves (Nexus, Artifactory) has already filtered it.
+
+Endpoint: `{index}/{name}/` with `Accept: application/vnd.pypi.simple.v1+json, text/html;q=0.1`. The JSON form gives each file's `filename`, `url`, `upload-time` (PEP 700), `yanked` (a flag, or the reason), `requires-python`, `core-metadata` and `provenance`, and the project's `versions` and `project-status`. A server that only has PEP 503 HTML gives the same, minus upload times, as anchor attributes (`data-requires-python`, `data-yanked`, `data-core-metadata`, `data-provenance`) and `<meta name="pypi:project-status">` tags.
+
+Files group into releases by the version in their names, keyed by the page's own spelling of it, as the legacy JSON API's `releases` map is. `yanked` maps to `PackageVersion.is_yanked`: a yanked version still exists on the index but is excluded from normal resolution; pip refuses to install it unless the version is pinned exactly.
+
+The statuses are `active`, `deprecated`, `archived` and `quarantined`; an index may omit the status for an active project, so an absent status reads as `active`. A page that lists no release file is not read as an empty project: a login screen answers 200 with HTML too, so the package is reported as not returned.
+
 ### PyPI JSON API
 **Spec**: https://warehouse.pypa.io/api-reference/json.html
-**Applies to**: `Package`, `PackageVersion`, `ProjectPackagesRegistry.PYPI`
+**Applies to**: `Package`
 
-Endpoint: `https://pypi.org/pypi/{name}/json` and `https://pypi.org/pypi/{name}/{version}/json`.
+Endpoint: `{index prefix}/pypi/{name}/{version}/json`, asked for the latest release only. The full `{name}/json` document, which lists every file of every release, is no longer read. An index that is not under `/simple` has no JSON API as far as OSS IQ knows, and the scan then goes without it.
 
 Key response fields used:
-- `info.name`, `info.version`, `info.author`, `info.summary`, `info.home_page`
+- `info.author`, `info.summary`, `info.home_page`, `info.project_urls`, `info.classifiers`, `info.license`
 - `info.requires_dist` — list of PEP 508 dependency strings
-- `info.requires_python` — Python version constraint
-- `releases` — map of version → list of distribution file objects (with `upload_time`, `yanked`)
-
-`yanked` maps to `PackageVersion.is_yanked`. A yanked version still exists on PyPI but is excluded from normal resolution; pip will refuse to install it unless the version is pinned exactly.
-
-### PyPI Simple API (PEP 792 project status)
-**Spec**: https://packaging.python.org/en/latest/specifications/project-status-markers/
-**Applies to**: `Package.registry_status`, `Package.deprecation_message`
-
-The JSON API above carries no project status. The Simple API does, in the head of each project page: `<meta name="pypi:project-status" content="archived">` and an optional `pypi:project-status-reason`. The statuses are `active`, `deprecated`, `archived` and `quarantined`; an index may omit the tag for an active project, so an absent tag reads as `active`.
-
-Endpoint: `https://pypi.org/simple/{name}/` with `Accept: application/vnd.pypi.simple.v1+html`. A page lists every file of the project (numpy's is 2 MB), so the request asks for the first 2 KB with a `Range` header and `Accept-Encoding: identity`; PyPI answers `206`. A failed request leaves `registry_status` as `None`.
+- `info.package_url`
 
 ### npm Registry API
 **Spec**: https://github.com/npm/registry/blob/master/docs/REGISTRY.md

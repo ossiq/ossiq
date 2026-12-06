@@ -4,6 +4,7 @@ Module to handle HTTP layer and caching
 
 import hashlib
 import logging
+import re
 import sqlite3
 import time
 import zlib
@@ -41,6 +42,9 @@ REGISTRY_CACHE_TTL_SECONDS = 30 * 60
 """How long a response stays fresh unless its host is listed in `install_requests_cache` as slower-moving.
 Registries are what a yank, an unpublish or a new advisory shows up in; npmjs itself says 5 minutes. An
 expired row is revalidated by ETag, so a package that has not changed costs a 304, not a download."""
+
+WHEEL_URL = re.compile(r"\.whl(\?|$)")
+"""Regex, not glob: a glob's trailing wildcard also matches `.whl.metadata`."""
 
 GITHUB_API_HOST = "api.github.com"
 """Its answers to a public-data request are the same for every token, so they are not keyed by login:
@@ -251,6 +255,8 @@ def install_requests_cache(
             # A replayed poll never completes a login, and the token response holds the secrets.
             "*/login/*": requests_cache.DO_NOT_CACHE,
             GITHUB_USER_URL: requests_cache.DO_NOT_CACHE,
+            # Wheels are Range-read for METADATA only; never store one.
+            WHEEL_URL: requests_cache.DO_NOT_CACHE,
             # Under `/repos/` so a registry path such as `/graphql` or `/readme-renderer` keeps the
             # registry TTL: a yank or a fix release must not wait out the stability window.
             "*/repos/*/commits*": stability_cache_ttl_hours * 3600,

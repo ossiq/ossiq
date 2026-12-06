@@ -21,6 +21,7 @@ from ossiq.clients import (
     CACHE_SERIALIZER,
     GITHUB_USER_URL,
     REGISTRY_CACHE_TTL_SECONDS,
+    WHEEL_URL,
     decompress_payload,
     install_requests_cache,
     login_scoped_key,
@@ -54,6 +55,7 @@ def test_install_requests_cache_sets_stability_url_ttls(tmp_path):
             # A changelog can carry a "temporarily unavailable" notice the API itself marks no-store.
             "*changelogiq.dev*": requests_cache.DO_NOT_CACHE,
             GITHUB_USER_URL: requests_cache.DO_NOT_CACHE,
+            WHEEL_URL: requests_cache.DO_NOT_CACHE,
             "*/repos/*/commits*": 168 * 3600,
             f"{GITHUB_API}/graphql": 168 * 3600,
             "*/repos/*/readme*": 168 * 3600,
@@ -94,6 +96,22 @@ def test_stability_ttl_reaches_only_github(tmp_path, url, ttl_hours):
 
     rules = install_cache.call_args.kwargs["urls_expire_after"]
     assert get_url_expiration(url, rules) == (ttl_hours * 3600 if ttl_hours else None)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://files.pythonhosted.org/packages/ab/cd/demo-1.0-py3-none-any.whl",
+        "https://gitlab.test/api/v4/projects/7/packages/pypi/files/abc/demo-1.0-py3-none-any.whl?sig=1",
+    ],
+)
+def test_a_wheel_is_never_cached_but_its_metadata_file_is(tmp_path, url):
+    with patch("ossiq.clients.requests_cache.install_cache") as install_cache:
+        install_requests_cache(str(tmp_path / "cache.sqlite3"), 24, 168, GITHUB_API)
+
+    rules = install_cache.call_args.kwargs["urls_expire_after"]
+    assert get_url_expiration(url, rules) == requests_cache.DO_NOT_CACHE
+    assert get_url_expiration(url.replace(".whl", ".whl.metadata"), rules) is None
 
 
 def make_response(vary: str | None) -> requests.Response:
