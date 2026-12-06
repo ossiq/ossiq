@@ -57,6 +57,25 @@ class TestAdmits:
     def test_unknown_publish_time_is_admitted(self):
         assert ReleaseCutoff(SOURCE, default=GLOBAL).admits("idna", None)
 
+    def test_unknown_publish_time_is_refused_where_the_installer_refuses_it(self):
+        assert not ReleaseCutoff(SOURCE, default=GLOBAL, admits_undated=False).admits("idna", None)
+
+    def test_a_package_without_a_cutoff_admits_an_undated_release_whatever_the_installer_does(self):
+        cutoff = ReleaseCutoff(SOURCE, per_package={"idna": GLOBAL}, admits_undated=False)
+        assert cutoff.admits("requests", None)
+
+    def test_lifted_cutoff_admits_an_undated_release(self):
+        # uv's `exclude-newer-package = { six = false }` is the way past an index with no upload times.
+        cutoff = ReleaseCutoff(SOURCE, default=GLOBAL, per_package={"six": None}, admits_undated=False)
+        assert cutoff.admits("six", None)
+
+    def test_exempt_version_admits_an_undated_release(self):
+        cutoff = ReleaseCutoff(
+            SOURCE, default=GLOBAL, exempt_versions={"nx": frozenset({"21.6.5"})}, admits_undated=False
+        )
+        assert cutoff.admits("nx", None, "21.6.5")
+        assert not cutoff.admits("nx", None, "21.6.6")
+
     def test_exempt_package_admits_anything(self):
         cutoff = ReleaseCutoff(SOURCE, default=GLOBAL, per_package={"six": None})
         assert cutoff.admits("six", LATER)

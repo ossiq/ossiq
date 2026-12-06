@@ -680,6 +680,26 @@ class RegistryCredential:
     """The unset `${VAR}` the line reads its secret from. The registry is then asked without a credential."""
 
 
+@dataclass(frozen=True)
+class PypiIndex:
+    """One package index a Python project's config names, and the setting that names it."""
+
+    url: str
+    """As written, so it can carry userinfo (`https://__token__:secret@host/simple`)."""
+
+    source: str
+    """The setting it comes from, as a reader finds it: "`PIP_INDEX_URL`" or "`index-url` in your pip config"."""
+
+    name: str | None = None
+    """uv's name for the index, which names the `UV_INDEX_<NAME>_USERNAME` and `_PASSWORD` it logs in with."""
+
+    default: bool = False
+    """The index packages come from unless something says otherwise; every other one is an extra index."""
+
+    explicit: bool = False
+    """uv asks it only for a package pinned to it."""
+
+
 def combine_statuses(statuses: Iterable[DataSourceStatus]) -> DataSourceStatus:
     """Merge several fetches' outcomes into one status for the source they came from.
 

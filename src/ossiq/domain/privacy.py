@@ -23,8 +23,12 @@ class PrivateNames:
     """Globs over the names the project declares private, compared in lower case with the names a registry reports."""
 
     routed: tuple[str, ...] = ()
-    """Globs over the scopes npm sends to a registry of their own. Private by inference, so a registry that only
-    mirrors the public one can still clear them (`mirrored`)."""
+    """Globs over the packages the project's config sends to a registry or index of its own: an npm scope, a PyPI
+    package pinned to an index, or one an extra index served. Private by inference, so a registry that only
+    mirrors the public one can still clear them (`mirrored`), and so can the project (`public`)."""
+
+    public: tuple[str, ...] = ()
+    """Globs over names the project says are public although they are routed. Never clears `patterns`."""
 
     mirrored: frozenset[str] = frozenset()
     """Names under `routed` whose installed tarballs the public registry serves too. Never clears `patterns`."""
@@ -37,12 +41,17 @@ class PrivateNames:
         return any(fnmatchcase(name.lower(), pattern.lower()) for pattern in patterns)
 
     def inferred(self, name: str) -> bool:
-        """Say whether *name* is private only because its scope is routed, so a public copy could clear it."""
-        return name not in self.mirrored and not self.matches(self.patterns, name) and self.matches(self.routed, name)
+        """Say whether *name* is private only because it is routed, so a public copy could clear it."""
+        return (
+            name not in self.mirrored
+            and not self.matches(self.patterns, name)
+            and not self.matches(self.public, name)
+            and self.matches(self.routed, name)
+        )
 
     def covers(self, name: str) -> bool:
         """Say whether *name* is private. This is the only place that is decided."""
-        return self.matches(self.patterns, name) or (name not in self.mirrored and self.matches(self.routed, name))
+        return self.matches(self.patterns, name) or self.inferred(name)
 
     def holds_back(self, service: EgressService, name: str) -> bool:
         """Say whether *name* must not be sent to *service*."""

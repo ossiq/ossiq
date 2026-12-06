@@ -149,6 +149,9 @@ class UpdateEntry:
     constraint_type: ConstraintType = ConstraintType.DECLARED
     # The installed version carries a CVE; exempts the entry from the cooldown hold.
     is_security: bool = False
+    # The scan kept the package's name off public services. Carried so a later `upgrade` step does too: the
+    # registry that served it is not asked again, so the config alone may not say it is private.
+    is_private: bool = False
     # Set by --override; bypasses the solver and the cooldown.
     is_forced: bool = False
     # Ladder rung recommended_version came from. IN_MAJOR/LATEST need version_defined widened first, so

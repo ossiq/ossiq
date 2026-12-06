@@ -28,6 +28,9 @@ class ReleaseCutoff:
             (pnpm's `minimumReleaseAgeExclude: ["nx@21.6.5"]`).
         exception_setting: Where OSS IQ writes a per-release exception, as messages name it (e.g.
             "[tool.uv] exclude-newer-package"); None when the package manager has no such setting.
+        admits_undated: Whether a release with no publish time passes where a cutoff applies. False
+            for uv and pip, which refuse a file whose index sends no upload time (uv drops it, pip
+            fails the install); npm and pnpm read the registry's own `time`, so they keep True.
     """
 
     source: str
@@ -35,6 +38,7 @@ class ReleaseCutoff:
     per_package: Mapping[str, datetime | None] = field(default_factory=dict)
     exempt_versions: Mapping[str, frozenset[str]] = field(default_factory=dict)
     exception_setting: str | None = None
+    admits_undated: bool = True
 
     def cutoff_for(self, package_name: str) -> datetime | None:
         """Return the cutoff that applies to `package_name`, or None when it is unrestricted."""
@@ -55,10 +59,13 @@ class ReleaseCutoff:
     def admits(self, package_name: str, published_at: datetime | None, version: str | None = None) -> bool:
         """Return whether the package manager would move `package_name` to a release published then.
 
-        An unknown publish time is admitted, the same rule the cooldown applies: missing data never
-        withholds a release. Pass `version` wherever it is known, so an exempt release is admitted.
+        An unknown publish time is admitted unless the package manager refuses it (`admits_undated`),
+        which is the one place OSS IQ's "missing data never withholds" gives way to the installer.
+        Pass `version` wherever it is known, so an exempt release is admitted.
         """
         if version is not None and version in self.exempt_for(package_name):
             return True
         cutoff = self.cutoff_for(package_name)
-        return cutoff is None or published_at is None or published_at <= cutoff
+        if cutoff is None:
+            return True
+        return self.admits_undated if published_at is None else published_at <= cutoff

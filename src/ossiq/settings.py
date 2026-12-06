@@ -118,8 +118,18 @@ class Settings(BaseSettings):
     npm_scoped_registries: dict[str, str] = Field(
         default_factory=dict, description='npm registry base URL for each scope, as JSON: {"@acme": "https://..."}'
     )
-    pypi_json_url: str = Field(default="https://pypi.org/pypi", description="PyPI JSON API base URL")
+    # None when the index has no JSON API: a project's index that is not under `/simple` is followed without it.
+    pypi_json_url: str | None = Field(default="https://pypi.org/pypi", description="PyPI JSON API base URL")
     pypi_simple_url: str = Field(default="https://pypi.org/simple", description="PyPI Simple API base URL")
+    # Like the npm scopes, these never hold a credential: the adapter strips userinfo and hands it over apart.
+    pypi_package_indexes: dict[str, str] = Field(
+        default_factory=dict,
+        description='PyPI Simple API URL of each package the project pins to an index, as JSON: {"acme-lib": "https://..."}',
+    )
+    pypi_extra_index_urls: list[str] = Field(
+        default_factory=list,
+        description="PyPI Simple API URLs asked for every package before the default one, in order, as JSON",
+    )
     osv_api_url: str = Field(default="https://api.osv.dev/v1", description="OSV API base URL")
     epss_api_url: str = Field(default="https://api.first.org/data/v1/epss", description="EPSS API URL")
     github_api_url: str = Field(default="https://api.github.com", description="GitHub API base URL")

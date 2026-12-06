@@ -124,11 +124,8 @@ class RegistryAuthError(ApplicationError):
     """A registry refused every package request, so the credential (or the lack of one) is the cause."""
 
     title = "Registry Refused Access"
-    # The default is PyPI's: npm always passes a hint that names its `.npmrc` line. PyPI credentials come later.
-    hint = (
-        "OSS IQ sends no login to a PyPI index yet. Set OSSIQ_PYPI_JSON_URL and OSSIQ_PYPI_SIMPLE_URL "
-        "to an index that answers without one."
-    )
+    # Only a fallback: the scan always passes a hint that names the setting the login comes from.
+    hint = "Check the login your package manager sends to this registry, then run the command again."
 
     def __init__(self, host: str, hint: str | None = None):
         self.host = host
@@ -136,7 +133,7 @@ class RegistryAuthError(ApplicationError):
 
 
 class UnusableRegistryUrl(ApplicationError):
-    """An npm config line routes packages to a URL OSS IQ cannot ask, which npm itself fails on too.
+    """A registry or index the project's config names has a URL OSS IQ cannot ask.
 
     Falling back to the default registry instead would ask it, and the public services, for names
     that may be private, and read whatever another publisher put under them there.
@@ -149,10 +146,10 @@ class UnusableRegistryUrl(ApplicationError):
         self.line = line
         self.variable = variable
         if variable is None:
-            super().__init__(f"`{line}` in your npm config is not an http(s) URL.")
+            super().__init__(f"`{line}` in your package manager's config is not an http(s) URL.")
         else:
             super().__init__(
-                f"`{line}` in your npm config reads `{variable}`, which is not set.",
+                f"`{line}` in your package manager's config reads `{variable}`, which is not set.",
                 hint=f"Set {variable} to the registry URL, then run the command again.",
             )
 

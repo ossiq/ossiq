@@ -88,13 +88,18 @@ IGNORE_REASON_IGNORE_FLAG = "excluded via --ignore"
 IGNORE_REASON_REGISTRY = "the registry did not return it: {cause}"
 
 # Why a registry refused every request, named from where its credential comes from. `{prefix}` is the
-# `//host/path` an `.npmrc` keys a token by, and `{source}` the line a token was read from.
+# `//host/path` an `.npmrc` keys a token by, and `{source}` where the login was read from.
 HINT_REGISTRY_NO_TOKEN = (
     "No `.npmrc` line sets a token for this registry. Add `{prefix}/:_authToken=<token>` to your user `.npmrc`."
 )
-HINT_REGISTRY_TOKEN_UNSET = "{source} reads the token from `{variable}`, which is not set. Set it and run again."
+HINT_INDEX_NO_LOGIN = (
+    "No login is set for this index. Put it in the index URL (`PIP_INDEX_URL=https://__token__:<token>@host/simple`), "
+    "set `UV_INDEX_<NAME>_USERNAME` and `UV_INDEX_<NAME>_PASSWORD` for a named uv index, "
+    "or add the host to your `~/.netrc`."
+)
+HINT_REGISTRY_TOKEN_UNSET = "{source} names `{variable}`, which is not set. Set it and run again."
 HINT_REGISTRY_TOKEN_REFUSED = (
-    "The registry refused the token from {source}. Check that it is current and can read these packages."
+    "The registry refused the login from {source}. Check that it is current and can read these packages."
 )
 
 WARNING_REGISTRY_LEFT_OUT = (
@@ -103,6 +108,10 @@ WARNING_REGISTRY_LEFT_OUT = (
 WARNING_PRIVATE_NOT_CHECKED = (
     "Private packages are not checked against public advisories, so a clean result for them means nothing: "
     "{names}. To check them, add `osv` to `registries.share-private-names-with` in `.ossiq.yaml`."
+)
+WARNING_REQUIREMENTS_UNREAD = (
+    "The index gave no dependencies for {names}, so updates that move them, or that they constrain, "
+    "were checked without them. Run with `--debug` to see why."
 )
 WARNING_REGISTRY_MOVED = (
     "Installed from another registry than your config asks now: {names}. "
@@ -348,6 +357,11 @@ HELP_PLAN_HELD_BY_PACKAGE_MANAGER_HEADER = (
 
 HELP_STATUS_PACKAGE_MANAGER_HOLD = (
     "↳ {version} was published after the {setting} cutoff ({cutoff}); nothing older to move to"
+)
+
+# An index that sends no upload times (PEP 503 HTML): waiting never lets the release through.
+HELP_STATUS_PACKAGE_MANAGER_UNDATED_HOLD = (
+    "↳ {version} has no upload time on its index, which {setting} refuses; nothing older to move to"
 )
 
 HELP_CUTOFF_HELD_FIX_HEADER = "CVE fixes past the {setting} cutoff{cutoff}:"
