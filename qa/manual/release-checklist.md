@@ -112,6 +112,15 @@
 - [ ] TC-O10: in a container, `auth status` exits 0 with `Storage: none available`; `auth login` fails at once with `Credential Store Unavailable`, exit 1
 - [ ] TC-O11: (optional, macOS) a rebuilt binary raises one Keychain dialog and the `Waiting for the system keyring...` line; Always Allow makes later runs silent
 
+## 12 — Private Registries ([details](12-private-registries.md))
+
+- [ ] TC-R01: Artifactory npm virtual repository: the four checks pass once `private-packages` names the private package (none is private without it); an unset token stops with `Registry Refused Access` naming the variable
+- [ ] TC-R02: Artifactory PyPI virtual repository, as the uv default index and as `PIP_INDEX_URL`: the four checks pass, no `The index gave no dependencies for` line; upload times recorded
+- [ ] TC-R03: GitHub Packages npm scope with a `read:packages` token: the four checks pass with no `.ossiq.yaml`; `lodash` is still asked at npmjs
+- [ ] TC-R04: GitLab.com npm project registry with a deploy token: the four checks pass for npm and pnpm
+- [ ] TC-R05: GitLab.com PyPI as an explicit uv index and a pip `--extra-index-url`: the four checks pass; `acme-qa-lib` is asked only at gitlab.com; upload times recorded
+- [ ] TC-R06: the GitHub Actions and GitLab CI snippets in `docs/private-registries/use-cases.md` run green as written, and no job log holds a token
+
 
 ## Notes
 <!-- Anything unexpected observed during QA -->
