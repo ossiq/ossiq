@@ -179,12 +179,12 @@ def filter_eligible_versions(
     allow_prerelease: bool,
     registry: RegistryReader,
     now: datetime | None,
-    release_cutoff: datetime | None = None,
+    release_cutoff: ReleaseCutoff | None = None,
     *,
+    package_name: str = "",
     allow_deprecated: bool = True,
     blocked: Collection[str] = (),
     within: Sequence[str] = (),
-    exempt: Collection[str] = (),
 ) -> list[PackageVersion]:
     """Return candidates newest-first: the newest CANDIDATE_CAP, plus the newest CANDIDATE_CAP inside `within`.
 
@@ -194,9 +194,9 @@ def filter_eligible_versions(
     reasons cite them.
 
     Drops yanked, unpublished, pre-release (when disallowed), deprecated (when disallowed),
-    downgrades, versions published after `now`, versions published after `release_cutoff` —
-    the package manager's own limit for this package, which lets the `exempt` versions through —
-    and `blocked` versions, which a supply-chain
+    downgrades, versions published after `now`, versions `release_cutoff` — the package manager's
+    own limit for `package_name` — does not admit (an undated one too, where the manager refuses
+    those; its exempt versions pass) and `blocked` versions, which a supply-chain
     policy rules out. The installed version survives those last two filters: the package manager
     keeps a locked version past its cutoff and a policy cannot un-install it, they only refuse to
     move to one.
@@ -215,8 +215,8 @@ def filter_eligible_versions(
         and (not installed_version or registry.compare_versions(pv.version, installed_version) >= 0)
         and is_published_before(pv.published_date_iso, now)
         and (
-            is_published_before(pv.published_date_iso, release_cutoff)
-            or pv.version in exempt
+            release_cutoff is None
+            or release_cutoff.admits(package_name, parse_iso_datetime(pv.published_date_iso), pv.version)
             or (bool(installed_version) and registry.compare_versions(pv.version, installed_version) == 0)
         )
         and (
@@ -338,11 +338,11 @@ class SolvablePool:
                     allow_prerelease,
                     registry,
                     _now,
-                    release_cutoff.cutoff_for(name) if release_cutoff else None,
+                    release_cutoff,
+                    package_name=name,
                     allow_deprecated=allow_deprecated,
                     blocked=(version_blocks or {}).get(name, {}),
                     within=constraints[name].hard_specs,
-                    exempt=release_cutoff.exempt_for(name) if release_cutoff else (),
                 ),
                 (cves_by_package or {}).get(name, ()),
                 _now,

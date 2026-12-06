@@ -352,6 +352,18 @@ class TestReleaseCutoffFiltering:
         problem = SolvablePool.build([_FakeDep("pkg", "1.0.0")], registry, {}, release_cutoff=exempting)
         assert [cv.version for cv in problem.candidates["pkg"]] == ["2.0.0", "1.0.0"]
 
+    def test_an_undated_release_is_no_candidate_where_the_installer_refuses_it(self) -> None:
+        """uv drops a file with no upload time under `exclude-newer`; the release the project has stays."""
+        refusing = ReleaseCutoff("uv exclude-newer", default=_UV_CUTOFF.default, admits_undated=False)
+        registry = _make_registry(
+            {"pkg": [_pv("1.0.0", published="2024-01-01T00:00:00Z"), _pv("1.1.0", published=None)]}
+        )
+        problem = SolvablePool.build([_FakeDep("pkg", "1.0.0")], registry, {}, release_cutoff=refusing)
+        assert [cv.version for cv in problem.candidates["pkg"]] == ["1.0.0"]
+
+        problem = SolvablePool.build([_FakeDep("pkg", "1.0.0")], registry, {}, release_cutoff=_UV_CUTOFF)
+        assert [cv.version for cv in problem.candidates["pkg"]] == ["1.1.0", "1.0.0"]
+
     def test_ages_still_count_from_now_not_the_cutoff(self) -> None:
         registry = _make_registry({"pkg": [_pv("1.0.0", published="2024-01-01T00:00:00Z")]})
         problem = SolvablePool.build(
