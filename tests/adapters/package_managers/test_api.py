@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from ossiq.adapters.api_pypi import PackageRegistryApiPypi
 from ossiq.adapters.package_managers.api import create_package_managers, with_project_registry
 from ossiq.adapters.package_managers.npm.settings import npm_config_get
 from ossiq.domain.common import ProjectPackagesRegistry
@@ -103,30 +104,38 @@ class TestNpmProject:
         assert scoped(project, settings) is settings
 
 
+def json_root(settings: Settings) -> str | None:
+    return PackageRegistryApiPypi(settings).json_root_for("demo")
+
+
 class TestUvProject:
     def test_derives_the_json_api_from_a_simple_url(self, tmp_path):
         result = scoped(uv_project(tmp_path, "http://pypi:8080/simple"))
 
         assert result.pypi_simple_url == "http://pypi:8080/simple"
-        assert result.pypi_json_url == "http://pypi:8080/pypi"
+        assert json_root(result) == "http://pypi:8080/pypi"
 
     def test_a_trailing_slash_is_dropped(self, tmp_path):
-        assert scoped(uv_project(tmp_path, "http://pypi:8080/simple/")).pypi_json_url == "http://pypi:8080/pypi"
+        assert json_root(scoped(uv_project(tmp_path, "http://pypi:8080/simple/"))) == "http://pypi:8080/pypi"
 
     def test_a_prefix_before_simple_is_kept(self, tmp_path):
-        result = scoped(uv_project(tmp_path, "https://mirror.test/api/simple"))
+        assert (
+            json_root(scoped(uv_project(tmp_path, "https://mirror.test/api/simple"))) == "https://mirror.test/api/pypi"
+        )
 
-        assert result.pypi_json_url == "https://mirror.test/api/pypi"
+    def test_an_index_whose_json_api_cannot_be_derived_is_followed_without_one(self, tmp_path):
+        # Never paired with pypi.org's JSON API: that would ask the public index about a private name.
+        result = scoped(uv_project(tmp_path, "http://pypi:8080/root/pypi/+simple/"))
 
-    def test_an_index_whose_json_api_cannot_be_derived_changes_nothing(self, tmp_path):
-        settings = Settings()
+        assert result.pypi_simple_url == "http://pypi:8080/root/pypi/+simple"
+        assert json_root(result) is None
 
-        assert scoped(uv_project(tmp_path, "http://pypi:8080/root/pypi/+simple/"), settings) is settings
+    def test_credentials_in_the_url_are_dropped_from_the_settings_and_the_index_is_followed(self, tmp_path):
+        result = scoped(uv_project(tmp_path, "https://__token__:s3cret@mirror.test/simple"))
 
-    def test_credentials_in_the_url_change_nothing(self, tmp_path):
-        settings = Settings()
-
-        assert scoped(uv_project(tmp_path, "https://user:pass@mirror.test/simple"), settings) is settings
+        assert result.pypi_simple_url == "https://mirror.test/simple"
+        assert json_root(result) == "https://mirror.test/pypi"
+        assert "s3cret" not in result.model_dump_json()
 
     def test_an_explicit_json_url_wins_while_the_simple_url_is_followed(self, tmp_path):
         result = scoped(
@@ -134,7 +143,14 @@ class TestUvProject:
         )
 
         assert result.pypi_simple_url == "http://pypi:8080/simple"
-        assert result.pypi_json_url == "http://json.test/pypi"
+        assert json_root(result) == "http://json.test/pypi"
+
+    def test_a_file_index_stops_the_scan(self, tmp_path):
+        # Scanning pypi.org instead would send it every name the project installs from its own index.
+        with pytest.raises(UnusableRegistryUrl) as raised:
+            scoped(uv_project(tmp_path, "file:///srv/wheels"))
+
+        assert (raised.value.line, raised.value.variable) == ("index-url=file:///srv/wheels", None)
 
 
 def test_pip_follows_the_index_url_pip_resolves(tmp_path):
@@ -144,14 +160,44 @@ def test_pip_follows_the_index_url_pip_resolves(tmp_path):
     with patch(PIP_PROBE, return_value=answer):
         result = scoped(str(tmp_path))
 
-    assert result.pypi_json_url == "http://pypi:8080/pypi"
+    assert json_root(result) == "http://pypi:8080/pypi"
+
+
+def test_a_requirements_index_naming_an_unset_variable_stops_the_scan(tmp_path, monkeypatch):
+    monkeypatch.delenv("ACME_HOST", raising=False)
+    (tmp_path / "requirements.txt").write_text("--extra-index-url https://${ACME_HOST}/simple\nrequests==2.0.0\n")
+
+    with patch(PIP_PROBE, return_value=subprocess.CompletedProcess([], 0, stdout="")):
+        with pytest.raises(UnusableRegistryUrl) as raised:
+            scoped(str(tmp_path))
+
+    assert (raised.value.line, raised.value.variable) == ("extra-index-url=https://${ACME_HOST}/simple", "ACME_HOST")
 
 
 class TestWithProjectRegistry:
-    def test_an_index_that_is_not_http_is_left_alone(self):
-        settings = Settings()
+    @pytest.mark.parametrize(
+        ("url", "pins", "extras", "line"),
+        [
+            ("file:///srv/simple", None, (), "index-url=file:///srv/simple"),
+            (None, {"acme-lib": "file:///srv/acme"}, (), "acme-lib index=file:///srv/acme"),
+            (None, None, ["file:///srv/extra"], "extra-index-url=file:///srv/extra"),
+        ],
+    )
+    def test_a_pypi_index_that_is_not_http_stops_the_scan(self, url, pins, extras, line):
+        with pytest.raises(UnusableRegistryUrl) as raised:
+            with_project_registry(Settings(), PYPI, url, pins, extras)
+
+        assert raised.value.line == line
+
+    def test_an_explicit_index_setting_wins_over_an_unusable_one(self):
+        settings = Settings(pypi_simple_url="http://mine.test/simple")
 
         assert with_project_registry(settings, PYPI, "file:///srv/simple") is settings
+
+    def test_a_login_naming_an_unset_variable_is_kept_for_the_refusal_to_name(self):
+        result = with_project_registry(Settings(), PYPI, "https://ci:${ACME_PASSWORD}@acme.test/simple")
+
+        assert result.pypi_simple_url == "https://acme.test/simple"
 
     def test_an_npm_registry_that_is_not_http_stops_the_scan_without_its_userinfo(self):
         with pytest.raises(UnusableRegistryUrl) as raised:
@@ -205,10 +251,32 @@ class TestWithProjectRegistry:
 
         assert with_project_registry(settings, NPM, None, {"@acme": "http://project.test/"}) is settings
 
-    def test_pypi_has_no_scopes(self):
+    def test_pypi_pins_and_extra_indexes_are_followed_with_their_logins_dropped(self):
+        result = with_project_registry(
+            Settings(),
+            PYPI,
+            "http://mirror.test/simple",
+            {"acme-lib": "http://u:secret@acme.test/simple/"},
+            ["http://extra.test/simple"],
+        )
+
+        assert result.pypi_package_indexes == {"acme-lib": "http://acme.test/simple"}
+        assert result.pypi_extra_index_urls == ["http://extra.test/simple"]
+        assert "secret" not in result.model_dump_json()
+
+    def test_pypi_pins_and_extras_an_explicit_setting_names_win(self):
+        settings = Settings(pypi_package_indexes={"acme-lib": "http://mine.test/simple"}, pypi_extra_index_urls=[])
+
+        result = with_project_registry(
+            settings, PYPI, None, {"acme-lib": "http://project.test/simple"}, ["http://x/simple"]
+        )
+
+        assert result is settings
+
+    def test_a_pypi_project_with_none_of_it_keeps_the_settings(self):
         settings = Settings()
 
-        assert with_project_registry(settings, PYPI, None, {"@acme": "http://acme.test/"}) is settings
+        assert with_project_registry(settings, PYPI, None) is settings
 
 
 class TestNpmProbeCache:

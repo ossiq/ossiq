@@ -13,6 +13,7 @@ Tests focus on:
 """
 
 import os
+import subprocess
 import tempfile
 import tomllib
 from pathlib import Path
@@ -20,11 +21,13 @@ from unittest.mock import patch
 
 import pytest
 
-from ossiq.adapters.package_managers.api_pip import PackageManagerPythonPip
+from ossiq.adapters.package_managers.api_pip import PackageManagerPythonPip, PyLockTreeBuilder
 from ossiq.domain.common import ProjectPackagesRegistry, normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import PIP
 from ossiq.settings import Settings
+
+PROBE = "ossiq.adapters.package_managers.pip.settings.subprocess.run"
 
 # ============================================================================
 # Fixtures
@@ -938,3 +941,44 @@ created-by = "test-suite"
         assert "requests" in project.dependencies
         # VCS package without version should not appear in the dependency tree
         assert not any("my-vcs-package" in key for key in project.dependencies)
+
+
+class TestPylockPackagePins:
+    LOCK = """lock-version = "1.0"
+created-by = "test"
+
+[[packages]]
+name = "Acme_Lib"
+version = "1.0.0"
+index = "https://acme.test/simple"
+
+[[packages]]
+name = "requests"
+version = "2.0.0"
+index = "https://pypi.org/simple"
+
+[[packages]]
+name = "vendored"
+version = "1.0.0"
+"""
+
+    def test_a_package_recorded_at_another_index_than_the_default_is_pinned_to_it(self, tmp_path):
+        (tmp_path / "pylock.toml").write_text(self.LOCK)
+
+        assert PackageManagerPythonPip.registry_scopes(str(tmp_path)) == {"acme-lib": "https://acme.test/simple"}
+
+    def test_the_index_a_package_is_recorded_at_becomes_its_source(self, tmp_path):
+        (tmp_path / "pylock.toml").write_text(self.LOCK)
+        builder = PyLockTreeBuilder(tomllib.loads(self.LOCK))
+
+        source, _, _ = builder.extract_package_metadata(tomllib.loads(self.LOCK)["packages"][0])
+
+        assert source == "https://acme.test/simple"
+
+    def test_without_a_lockfile_nothing_is_pinned(self, tmp_path):
+        assert PackageManagerPythonPip.registry_scopes(str(tmp_path)) == {}
+
+    def test_the_extra_indexes_are_pips_extra_index_urls(self, tmp_path):
+        listing = ":env:.extra-index-url='https://one.test/simple'\n:env:.index-url='https://main.test/simple'\n"
+        with patch(PROBE, return_value=subprocess.CompletedProcess([], 0, stdout=listing)):
+            assert PackageManagerPythonPip.extra_index_urls(str(tmp_path)) == ["https://one.test/simple"]

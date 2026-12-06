@@ -8,6 +8,7 @@ files with pinned versions (package==version format).
 from __future__ import annotations
 
 import dataclasses
+import logging
 import os
 import re
 import shutil
@@ -21,11 +22,13 @@ from pathlib import Path
 from packaging.requirements import InvalidRequirement, Requirement
 
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
-from ossiq.adapters.package_managers.api_pypi import batch_fetch_requires_dist
+from ossiq.adapters.api_pypi import PackageRegistryApiPypi
+from ossiq.adapters.package_managers.api_pypi import pypi_credentials
 from ossiq.adapters.package_managers.api_uv import PackageManagerPythonUv
-from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_release_cutoff
-from ossiq.clients.common import make_session
-from ossiq.domain.common import normalize_dist_name
+from ossiq.adapters.package_managers.npm.settings import expand_npm_env
+from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_indexes, pip_release_cutoff
+from ossiq.adapters.package_managers.pypi_logins import pip_keyring_lookup
+from ossiq.domain.common import PypiIndex, RegistryCredential, normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import PIP_CLASSIC, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
@@ -35,7 +38,11 @@ from ossiq.domain.version import classify_pypi_specifier, normalize_version
 from ossiq.settings import Settings
 from ossiq.solver.pep508 import applicable_requirements
 
+logger = logging.getLogger(__name__)
+
 PipClassicProject = namedtuple("PipClassicProject", ["manifest"])
+# `-i URL`, `--index-url URL`, `--index-url=URL` and `--extra-index-url URL`: what pip takes from a requirements file.
+INDEX_OPTION_PATTERN = re.compile(r"^(-i|--index-url|--extra-index-url)(?:\s+|=)(\S+)")
 
 # Compiled regex patterns for performance (avoid recompilation in loops)
 # Matches lines to skip: pip options (except -c, handled separately), VCS deps, URL deps
@@ -64,6 +71,37 @@ PIP_MISSING_HINT = (
     "Activate the virtual environment the project installs into, or put pip on PATH. "
     "The project files were left as they were."
 )
+
+
+def requirements_indexes(manifest: str, environ: Mapping[str, str]) -> list[PypiIndex]:
+    """Return the index options of a requirements file, with `${VAR}` expanded as pip does.
+
+    pip reads these as it reads its command line: `--index-url` beats the config's, and the extras
+    add to its. An unset variable stays as written, so the error names it: one in the address stops
+    the scan, one in the login comes back with the refused index.
+
+    shortcut: only this file's own lines. A `-r` include is not followed, as the rest of this adapter
+    does not follow it.
+
+    Args:
+        manifest: Path to the requirements.txt.
+        environ: The environment pip will run with.
+    """
+    try:
+        lines = Path(manifest).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    found: list[PypiIndex] = []
+    for line in lines:
+        if not (match := INDEX_OPTION_PATTERN.match(line.strip())):
+            continue
+        option, raw = match.groups()
+        found.append(
+            PypiIndex(
+                expand_npm_env(raw, environ), f"`{option}` in requirements.txt", default=option != "--extra-index-url"
+            )
+        )
+    return found
 
 
 def requirement_name(line: str) -> str | None:
@@ -132,8 +170,25 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
         return os.path.exists(project_files.manifest)
 
     @staticmethod
+    def config_indexes(project_path: str) -> list[PypiIndex]:
+        """The indexes the requirements file names, then the ones pip's own config does."""
+        manifest = PackageManagerPythonPipClassic.project_files(project_path).manifest
+        return [*requirements_indexes(manifest, os.environ), *pip_indexes(project_path)]
+
+    @staticmethod
     def registry_url(project_path: str) -> str | None:
-        return pip_index_url(project_path)
+        manifest = PackageManagerPythonPipClassic.project_files(project_path).manifest
+        default = next((index.url for index in requirements_indexes(manifest, os.environ) if index.default), None)
+        return default or pip_index_url(project_path)
+
+    @staticmethod
+    def extra_index_urls(project_path: str) -> list[str]:
+        return [index.url for index in PackageManagerPythonPipClassic.config_indexes(project_path) if not index.default]
+
+    def registry_credentials(self) -> Mapping[str, RegistryCredential]:
+        return pypi_credentials(
+            self.config_indexes(self.project_path), os.environ, keyring=pip_keyring_lookup(self.project_path)
+        )
 
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()
@@ -344,9 +399,8 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
         pkg_lookup: dict[str, Dependency] = {dep.canonical_name: dep for dep in dependencies.values()}
 
         packages = [(dep.canonical_name, dep.version_installed) for dep in dependencies.values()]
-        requires_dist_map = batch_fetch_requires_dist(
-            packages, make_session(self.settings.http_pool_size), self.settings.pypi_json_url
-        )
+        registry = PackageRegistryApiPypi(self.settings, self.registry_credentials())
+        requires_dist_map = registry.fetch_requires_dist(packages)
 
         is_child: set[str] = set()
 

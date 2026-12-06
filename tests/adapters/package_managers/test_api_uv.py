@@ -40,6 +40,7 @@ from ossiq.adapters.package_managers.api_uv import (
     update_exclude_newer_package,
     upsert_uv_override_dependencies,
     uv_default_index,
+    uv_indexes,
     uv_settings_layers,
 )
 from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
@@ -1580,6 +1581,17 @@ class TestReleaseCutoffFromUvSettings:
         assert cutoff.source == "uv exclude-newer"
         assert cutoff.cutoff_for("idna") == SEPT_18
 
+    def test_uv_drops_a_file_with_no_upload_time_unless_the_package_is_exempt(self):
+        cutoff = release_cutoff_from_uv_settings(
+            {"exclude-newer": "2026-09-18T00:00:00Z", "exclude-newer-package": {"six": False}},
+            {},
+            env_exclude_newer=None,
+            now=CUTOFF_NOW,
+        )
+        assert cutoff is not None
+        assert not cutoff.admits("idna", None)
+        assert cutoff.admits("six", None)
+
     def test_env_overrides_file_setting(self):
         cutoff = release_cutoff_from_uv_settings(
             {"exclude-newer": "2026-09-01T00:00:00Z"},
@@ -1774,6 +1786,140 @@ class TestUvDefaultIndex:
         )
 
         assert PackageManagerPythonUv.registry_url(str(tmp_path)) == "http://pypi:8080/simple"
+
+
+class TestUvIndexes:
+    """Every index uv is told about, with the setting that names it and the name its login variables use."""
+
+    def test_reads_the_environment_before_the_settings(self):
+        environ = {
+            UV_DEFAULT_INDEX_ENV: "https://default.test/simple",
+            "UV_INDEX": "acme=https://acme.test/simple https://bare.test/simple?a=b",
+            "UV_EXTRA_INDEX_URL": "https://extra.test/simple",
+        }
+        layer = {"index": [{"name": "corp", "url": "https://corp.test/simple"}], "index-url": "https://old.test/simple"}
+
+        found = uv_indexes([layer], environ)
+
+        assert [(i.url, i.name) for i in found] == [
+            ("https://default.test/simple", None),
+            ("https://acme.test/simple", "acme"),
+            ("https://bare.test/simple?a=b", None),
+            ("https://extra.test/simple", None),
+            ("https://corp.test/simple", "corp"),
+            ("https://old.test/simple", None),
+        ]
+
+    def test_names_the_setting_each_index_came_from(self):
+        layer = {"index": [{"name": "corp", "url": "https://corp.test/simple"}, {"url": "https://anon.test/simple"}]}
+
+        sources = [i.source for i in uv_indexes([layer], {UV_INDEX_URL_ENV: "https://x.test/simple"})]
+
+        assert sources == [
+            "`UV_INDEX_URL`",
+            "the `corp` index in your uv settings",
+            "`[[tool.uv.index]]` in your uv settings",
+        ]
+
+    def test_the_extra_index_urls_of_a_layer_are_indexes_too(self):
+        found = uv_indexes([{"extra-index-url": ["https://a.test/simple", "https://b.test/simple"]}], {})
+
+        assert [i.url for i in found] == ["https://a.test/simple", "https://b.test/simple"]
+
+    def test_an_entry_with_no_url_is_skipped_and_nothing_is_nothing(self):
+        assert uv_indexes([{"index": [{"name": "broken"}]}], {}) == []
+
+    def test_a_project_s_credentials_come_from_its_uv_settings_and_the_environment(self, tmp_path: Path, monkeypatch):
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname = "p"\n\n[[tool.uv.index]]\nname = "acme"\nurl = "https://pkgs.test/simple"\n'
+        )
+        monkeypatch.setenv("UV_INDEX_ACME_USERNAME", "ci")
+        monkeypatch.setenv("UV_INDEX_ACME_PASSWORD", "tok")
+
+        credentials = PackageManagerPythonUv(str(tmp_path), Settings()).registry_credentials()
+
+        assert credentials["//pkgs.test"].authorization is not None
+        assert "tok" not in repr(credentials)
+
+
+class TestUvPackagePinsAndExtras:
+    """Which packages uv sends to an index of their own, and which indexes it asks for every package."""
+
+    PYPROJECT = """[project]
+name = "p"
+version = "1"
+
+[[tool.uv.index]]
+name = "acme"
+url = "https://acme.test/simple"
+explicit = true
+
+[[tool.uv.index]]
+name = "extra"
+url = "https://extra.test/simple"
+
+[tool.uv.sources]
+Acme_Lib = { index = "acme" }
+"""
+    LOCK = """version = 1
+revision = 3
+
+[[package]]
+name = "acme-lib"
+version = "1.0.0"
+source = { registry = "https://acme.test/simple" }
+
+[[package]]
+name = "extra-lib"
+version = "1.0.0"
+source = { registry = "https://extra.test/simple" }
+
+[[package]]
+name = "requests"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "gone-lib"
+version = "1.0.0"
+source = { registry = "https://removed.test/simple" }
+"""
+
+    @pytest.fixture
+    def project(self, tmp_path: Path) -> str:
+        (tmp_path / "pyproject.toml").write_text(self.PYPROJECT)
+        (tmp_path / "uv.lock").write_text(self.LOCK)
+        return str(tmp_path)
+
+    def test_a_package_the_lock_records_at_a_configured_index_is_pinned_to_it(self, project):
+        pins = PackageManagerPythonUv.registry_scopes(project)
+
+        assert pins["extra-lib"] == "https://extra.test/simple"
+
+    def test_tool_uv_sources_pins_a_package_by_the_name_of_its_index(self, project):
+        assert PackageManagerPythonUv.registry_scopes(project)["acme-lib"] == "https://acme.test/simple"
+
+    def test_a_package_from_the_default_index_or_an_index_no_longer_configured_is_not_pinned(self, project):
+        pins = PackageManagerPythonUv.registry_scopes(project)
+
+        assert "requests" not in pins and "gone-lib" not in pins
+
+    def test_the_extra_indexes_leave_out_an_explicit_one_and_the_default(self, project):
+        assert PackageManagerPythonUv.extra_index_urls(project) == ["https://extra.test/simple"]
+
+    def test_a_default_index_in_the_settings_is_not_an_extra_and_what_it_serves_is_not_pinned(self, tmp_path):
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname = "p"\n\n[[tool.uv.index]]\nurl = "https://corp.test/simple"\ndefault = true\n'
+        )
+        (tmp_path / "uv.lock").write_text(
+            'version = 1\n\n[[package]]\nname = "a"\nsource = { registry = "https://corp.test/simple" }\n'
+        )
+
+        assert PackageManagerPythonUv.extra_index_urls(str(tmp_path)) == []
+        assert PackageManagerPythonUv.registry_scopes(str(tmp_path)) == {}
+
+    def test_no_lock_and_no_pyproject_pin_nothing(self, tmp_path):
+        assert PackageManagerPythonUv.registry_scopes(str(tmp_path)) == {}
 
 
 class TestPackageManagerReleaseCutoff:

@@ -14,16 +14,20 @@ no `[project]` table) does not match has_package_manager below and is not handle
 its own adapter (manifest parsing, poetry.lock format, non-PEP508 constraint syntax).
 """
 
+import os
 import tomllib
 from collections import namedtuple
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
 from packaging.requirements import InvalidRequirement, Requirement
 
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
-from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_release_cutoff
-from ossiq.domain.common import normalize_dist_name
+from ossiq.adapters.package_managers.api_pypi import pypi_credentials
+from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_indexes, pip_release_cutoff
+from ossiq.adapters.package_managers.pypi_logins import pip_keyring_lookup
+from ossiq.domain.common import RegistryCredential, normalize_dist_name
 from ossiq.domain.packages_manager import PEP621, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
 from ossiq.domain.release_cutoff import ReleaseCutoff
@@ -74,6 +78,15 @@ class PackageManagerPythonPep621(AbstractPackageManagerApi):
     @staticmethod
     def registry_url(project_path: str) -> str | None:
         return pip_index_url(project_path)
+
+    @staticmethod
+    def extra_index_urls(project_path: str) -> list[str]:
+        return [index.url for index in pip_indexes(project_path) if not index.default]
+
+    def registry_credentials(self) -> Mapping[str, RegistryCredential]:
+        return pypi_credentials(
+            pip_indexes(self.project_path), os.environ, keyring=pip_keyring_lookup(self.project_path)
+        )
 
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()

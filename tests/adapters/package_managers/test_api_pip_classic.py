@@ -21,12 +21,16 @@ from ossiq.adapters.package_managers.api_pip_classic import (
     _REQUIREMENT_PATTERN,
     _SKIP_LINE_PATTERN,
     PackageManagerPythonPipClassic,
+    requirements_indexes,
 )
+from ossiq.adapters.package_managers.api_pypi import pypi_credentials
 from ossiq.domain.common import ConstraintType, normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import PIP_CLASSIC
 from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
 from ossiq.settings import Settings
+
+PROBE = "ossiq.adapters.package_managers.pip.settings.subprocess.run"
 
 # ============================================================================
 # Fixtures
@@ -612,3 +616,78 @@ class TestInstallPackage:
             self.add(tmp_path, settings, "idna==3.4\n", "attrs", "99", side_effect=refusal)
 
         assert (tmp_path / "requirements.txt").read_text() == "idna==3.4\n"
+
+
+class TestRequirementsIndexes:
+    """`--index-url` and `--extra-index-url` lines, which pip reads as it reads its command line."""
+
+    @staticmethod
+    def read(tmp_path, text: str, environ: dict[str, str] | None = None):
+        manifest = tmp_path / "requirements.txt"
+        manifest.write_text(text)
+        return requirements_indexes(str(manifest), environ or {})
+
+    def test_reads_every_spelling_of_the_two_options(self, tmp_path):
+        found = self.read(
+            tmp_path,
+            "requests==2.0\n-i https://a.test/simple\n--index-url=https://b.test/simple\n"
+            "--extra-index-url   https://c.test/simple  # private\n",
+        )
+
+        assert [(i.url, i.default) for i in found] == [
+            ("https://a.test/simple", True),
+            ("https://b.test/simple", True),
+            ("https://c.test/simple", False),
+        ]
+
+    def test_expands_variables_the_way_pip_does_in_the_login_of_an_address(self, tmp_path):
+        found = self.read(
+            tmp_path,
+            "--extra-index-url https://${ACME_USER}:${ACME_PASSWORD}@acme.test/simple\n",
+            {"ACME_USER": "ci", "ACME_PASSWORD": "tok"},
+        )
+
+        assert found[0].url == "https://ci:tok@acme.test/simple"
+        assert found[0].source == "`--extra-index-url` in requirements.txt"
+
+    def test_an_unset_variable_in_the_login_keeps_the_index_so_the_error_can_name_it(self, tmp_path):
+        found = self.read(tmp_path, "--extra-index-url https://ci:${ACME_PASSWORD}@acme.test/simple\n")
+        credentials = pypi_credentials(found, {}, lambda url: None)
+
+        assert credentials["//acme.test"].missing_variable == "ACME_PASSWORD"
+        assert credentials["//acme.test"].authorization is None
+
+    def test_an_unset_variable_in_the_address_stays_as_written_so_the_scan_stops_on_it(self, tmp_path):
+        (found,) = self.read(tmp_path, "--extra-index-url https://${ACME_HOST}/simple\n")
+
+        assert found.url == "https://${ACME_HOST}/simple"
+
+    def test_a_missing_file_has_no_indexes(self, tmp_path):
+        assert requirements_indexes(str(tmp_path / "nope.txt"), {}) == []
+
+
+class TestPipClassicIndexes:
+    CONFIG = "global.index-url='https://cfg.test/simple'\nglobal.extra-index-url='https://cfg-extra.test/simple'\n"
+
+    @staticmethod
+    def project(tmp_path, requirements: str) -> str:
+        (tmp_path / "requirements.txt").write_text(requirements)
+        return str(tmp_path)
+
+    def test_the_requirements_index_url_beats_pips_config(self, tmp_path):
+        path = self.project(tmp_path, "--index-url https://req.test/simple\n")
+        with patch(PROBE, return_value=subprocess.CompletedProcess([], 0, stdout=self.CONFIG)):
+            assert PackageManagerPythonPipClassic.registry_url(path) == "https://req.test/simple"
+
+    def test_without_one_in_the_file_pips_config_is_the_default(self, tmp_path):
+        path = self.project(tmp_path, "requests==2.0\n")
+        with patch(PROBE, return_value=subprocess.CompletedProcess([], 0, stdout=self.CONFIG)):
+            assert PackageManagerPythonPipClassic.registry_url(path) == "https://cfg.test/simple"
+
+    def test_the_extras_of_the_file_and_of_pips_config_add_up(self, tmp_path):
+        path = self.project(tmp_path, "--extra-index-url https://req.test/simple\n")
+        with patch(PROBE, return_value=subprocess.CompletedProcess([], 0, stdout=self.CONFIG)):
+            assert PackageManagerPythonPipClassic.extra_index_urls(path) == [
+                "https://req.test/simple",
+                "https://cfg-extra.test/simple",
+            ]

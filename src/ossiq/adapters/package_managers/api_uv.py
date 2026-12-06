@@ -23,14 +23,15 @@ from tomlkit.items import Table
 
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.adapters.package_managers.api_pypi import enrich_registry_constraints
+from ossiq.adapters.package_managers.api_pypi import enrich_registry_constraints, pypi_credentials
+from ossiq.adapters.package_managers.pypi_logins import uv_keyring_lookup, uv_stored_credential
 from ossiq.adapters.package_managers.utils import (
     extract_min_python_version,
     find_lockfile_parser,
     parse_exclude_newer,
 )
-from ossiq.clients.common import make_session
-from ossiq.domain.common import ConstraintType, normalize_dist_name
+from ossiq.clients.client_pypi import PYPI_SIMPLE
+from ossiq.domain.common import ConstraintType, PypiIndex, RegistryCredential, normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import UV, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
@@ -49,6 +50,9 @@ UV_CONFIG_FILE_ENV = "UV_CONFIG_FILE"
 UV_NO_CONFIG_ENV = "UV_NO_CONFIG"
 UV_DEFAULT_INDEX_ENV = "UV_DEFAULT_INDEX"
 UV_INDEX_URL_ENV = "UV_INDEX_URL"
+UV_DEFAULT_INDEX_VARS = (UV_DEFAULT_INDEX_ENV, UV_INDEX_URL_ENV)
+# Space-separated lists of extra indexes, each `url` or `name=url`.
+UV_INDEX_LIST_VARS = ("UV_INDEX", "UV_EXTRA_INDEX_URL")
 UV_EXCLUDE_NEWER_SOURCE = "uv exclude-newer"
 UV_EXCLUDE_NEWER_EXCEPTION_SETTING = "[tool.uv] exclude-newer-package"
 # uv tags an extra's entries in [package.metadata].requires-dist with this marker.
@@ -559,6 +563,71 @@ def uv_default_index(layers: Sequence[Mapping[str, Any]], environ: Mapping[str, 
     return None
 
 
+def uv_indexes(layers: Sequence[Mapping[str, Any]], environ: Mapping[str, str]) -> list[PypiIndex]:
+    """Return every index uv is told about: the environment's first, then each settings layer's.
+
+    Each carries the setting that names it, its uv name if it has one (uv finds a login by it), and
+    whether it can be the default or is asked only for the packages pinned to it.
+
+    Args:
+        layers: The settings tables, highest precedence first (see `uv_settings_layers`).
+        environ: The environment uv will run with.
+    """
+    found = [
+        PypiIndex(environ[variable], f"`{variable}`", default=True)
+        for variable in UV_DEFAULT_INDEX_VARS
+        if environ.get(variable)
+    ]
+    for variable in UV_INDEX_LIST_VARS:
+        for entry in environ.get(variable, "").split():
+            name, equals, url = entry.partition("=")
+            named = bool(equals) and re.fullmatch(r"[\w-]+", name) is not None
+            found.append(PypiIndex(url if named else entry, f"`{variable}`", name if named else None))
+    for layer in layers:
+        for index in layer.get("index", []):
+            if not index.get("url"):
+                continue
+            name = index.get("name")
+            source = f"the `{name}` index in your uv settings" if name else "`[[tool.uv.index]]` in your uv settings"
+            default, explicit = index.get("default") is True, index.get("explicit") is True
+            found.append(PypiIndex(index["url"], source, name, default=default, explicit=explicit))
+        if layer.get("index-url"):
+            found.append(PypiIndex(layer["index-url"], "`index-url` in your uv settings", default=True))
+        found += [PypiIndex(url, "`extra-index-url` in your uv settings") for url in layer.get("extra-index-url", [])]
+    return found
+
+
+def uv_lock_registries(lockfile: Path) -> dict[str, str]:
+    """Return the index uv.lock records for each package that comes from one, by canonical name.
+
+    Empty when the lockfile cannot be read.
+    """
+    try:
+        packages = tomllib.loads(lockfile.read_text(encoding="utf-8")).get("package", [])
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    return {
+        normalize_dist_name(package["name"]): source["registry"]
+        for package in packages
+        if isinstance(source := package.get("source"), dict) and isinstance(source.get("registry"), str)
+    }
+
+
+def uv_index_sources(pyproject: Mapping[str, Any]) -> dict[str, str]:
+    """Return the index name each `[tool.uv.sources]` entry pins a package to, by canonical name.
+
+    shortcut: a source given as a list (one per environment marker) is read through its first entry
+    that names an index; pins that differ by marker are not told apart.
+    """
+    pins: dict[str, str] = {}
+    for name, source in (pyproject.get("tool", {}).get("uv", {}).get("sources", {}) or {}).items():
+        entries = source if isinstance(source, list) else [source]
+        named = (entry["index"] for entry in entries if isinstance(entry, dict) and isinstance(entry.get("index"), str))
+        if index := next(named, None):
+            pins[normalize_dist_name(name)] = index
+    return pins
+
+
 def locked_uv_settings(lock_options: Mapping[str, Any]) -> dict[str, Any]:
     """Read the `exclude-newer` settings uv recorded in `uv.lock`, in the shape uv settings take.
 
@@ -640,6 +709,8 @@ def release_cutoff_from_uv_settings(
         default=default,
         per_package=per_package,
         exception_setting=exception_setting,
+        # uv drops a file whose index sends no upload time, however old the release is.
+        admits_undated=False,
     )
 
 
@@ -681,6 +752,43 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
     @staticmethod
     def registry_url(project_path: str) -> str | None:
         return uv_default_index(uv_settings_layers(Path(project_path), os.environ), os.environ)
+
+    @staticmethod
+    def registry_scopes(project_path: str) -> Mapping[str, str]:
+        """Return each package the project pins to an index: by `[tool.uv.sources]`, else by what uv.lock records.
+
+        A lock entry pins a package only to a configured index other than the default.
+        """
+        files = PackageManagerPythonUv.project_files(project_path)
+        layers = uv_settings_layers(Path(project_path), os.environ)
+        indexes = uv_indexes(layers, os.environ)
+        default = (uv_default_index(layers, os.environ) or PYPI_SIMPLE).rstrip("/")
+        configured = {index.url.rstrip("/") for index in indexes}
+        pins = {
+            name: registry
+            for name, registry in uv_lock_registries(Path(files.lockfile)).items()
+            if registry.rstrip("/") in configured and registry.rstrip("/") != default
+        }
+        named = {index.name: index.url for index in indexes if index.name}
+        try:
+            pyproject = tomllib.loads(Path(files.manifest).read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            return pins
+        return {**pins, **{pkg: named[index] for pkg, index in uv_index_sources(pyproject).items() if index in named}}
+
+    @staticmethod
+    def extra_index_urls(project_path: str) -> list[str]:
+        indexes = uv_indexes(uv_settings_layers(Path(project_path), os.environ), os.environ)
+        return [index.url for index in indexes if not index.default and not index.explicit]
+
+    def registry_credentials(self) -> Mapping[str, RegistryCredential]:
+        layers = uv_settings_layers(Path(self.project_path), os.environ)
+        return pypi_credentials(
+            uv_indexes(layers, os.environ),
+            os.environ,
+            stored=uv_stored_credential,
+            keyring=uv_keyring_lookup(layers, os.environ),
+        )
 
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()
@@ -854,10 +962,9 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
         if not self.settings.skip_pypi_enrichment:
             enrich_registry_constraints(
                 registry,
-                make_session(self.settings.http_pool_size),
+                PackageRegistryApiPypi(self.settings, self.registry_credentials()).fetch_requires_dist,
                 python_floor=engine_constraints["python"] if engine_constraints else None,
                 root=dependency_tree,
-                base_url=self.settings.pypi_json_url,
             )
 
         # Constraint/Override settings from [tool.uv] section

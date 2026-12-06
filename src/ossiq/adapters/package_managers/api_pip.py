@@ -5,16 +5,19 @@ Support of pylock.toml package manager (PEP 751)
 import os
 import tomllib
 from collections import namedtuple
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
-from ossiq.adapters.package_managers.api_pypi import enrich_registry_constraints
-from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_release_cutoff
+from ossiq.adapters.api_pypi import PackageRegistryApiPypi
+from ossiq.adapters.package_managers.api_pypi import enrich_registry_constraints, pypi_credentials
+from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_indexes, pip_release_cutoff
+from ossiq.adapters.package_managers.pypi_logins import pip_keyring_lookup
 from ossiq.adapters.package_managers.utils import extract_min_python_version, find_lockfile_parser
-from ossiq.clients.common import make_session
-from ossiq.domain.common import ConstraintType, normalize_dist_name
+from ossiq.clients.client_pypi import PYPI_SIMPLE
+from ossiq.domain.common import ConstraintType, RegistryCredential, normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import PIP, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
@@ -84,6 +87,9 @@ class PyLockTreeBuilder(LockfileTreeBuilder):
             source = cast(str | None, next(iter(source_val.values()), None))
         elif isinstance(source_val, str):
             source = source_val
+        elif isinstance(pkg_data.get("index"), str):
+            # PEP 751: a package from an index names it, as uv.lock's `registry` does.
+            source = pkg_data["index"]
 
         marker = pkg_data.get("marker")
 
@@ -148,6 +154,29 @@ class PackageManagerPythonPip(AbstractPackageManagerApi):
     @staticmethod
     def registry_url(project_path: str) -> str | None:
         return pip_index_url(project_path)
+
+    @staticmethod
+    def registry_scopes(project_path: str) -> Mapping[str, str]:
+        """Return each package pylock.toml records at an index other than the one pip installs from by default."""
+        try:
+            lock = tomllib.loads(Path(PackageManagerPythonPip.project_files(project_path).lockfile).read_text("utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            return {}
+        default = (pip_index_url(project_path) or PYPI_SIMPLE).rstrip("/")
+        return {
+            normalize_dist_name(package["name"]): package["index"]
+            for package in lock.get("packages", [])
+            if isinstance(package.get("index"), str) and package["index"].rstrip("/") != default
+        }
+
+    @staticmethod
+    def extra_index_urls(project_path: str) -> list[str]:
+        return [index.url for index in pip_indexes(project_path) if not index.default]
+
+    def registry_credentials(self) -> Mapping[str, RegistryCredential]:
+        return pypi_credentials(
+            pip_indexes(self.project_path), os.environ, keyring=pip_keyring_lookup(self.project_path)
+        )
 
     def __init__(self, project_path: str, settings: Settings):
         super().__init__()
@@ -295,10 +324,9 @@ class PackageManagerPythonPip(AbstractPackageManagerApi):
         if not self.settings.skip_pypi_enrichment:
             enrich_registry_constraints(
                 registry,
-                make_session(self.settings.http_pool_size),
+                PackageRegistryApiPypi(self.settings, self.registry_credentials()).fetch_requires_dist,
                 python_floor=engine_constraints["python"] if engine_constraints else None,
                 root=dependency_tree,
-                base_url=self.settings.pypi_json_url,
             )
 
         return Project(

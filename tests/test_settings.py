@@ -20,7 +20,7 @@ from ossiq.clients.client_epss import EpssBatchStrategy
 from ossiq.clients.client_github import GITHUB_API
 from ossiq.clients.client_npm import NpmBatchStrategy
 from ossiq.clients.client_osv import OsvBatchStrategy
-from ossiq.clients.client_pypi import PypiBatchStrategy, PypiSimpleIndexBatchStrategy
+from ossiq.clients.client_pypi import PYPI_REGISTRY, PypiSimpleIndexBatchStrategy
 from ossiq.domain.exceptions import InvalidConfiguration
 from ossiq.settings import GITHUB_CLIENT_ID, GithubAuthMode, Settings, default_config_dir
 
@@ -289,7 +289,7 @@ def test_endpoint_defaults_match_the_clients_own_defaults():
     settings = Settings()
 
     assert settings.npm_registry_url == NpmBatchStrategy(session).base_url
-    assert settings.pypi_json_url == PypiBatchStrategy(session).base_url
+    assert settings.pypi_json_url == PYPI_REGISTRY
     assert settings.pypi_simple_url == PypiSimpleIndexBatchStrategy(session).base_url
     assert settings.osv_api_url == OsvBatchStrategy(session).base_url
     assert settings.epss_api_url == EpssBatchStrategy(session).base_url
@@ -311,7 +311,7 @@ def test_endpoint_env_vars_reach_the_adapters(monkeypatch):
 
     assert PackageRegistryApiNpm(settings)._strategy.base_url == "http://npm.test"
     pypi = PackageRegistryApiPypi(settings)
-    assert pypi._strategy.base_url == "http://pypi.test/pypi"
+    assert settings.pypi_json_url == "http://pypi.test/pypi"
     index = pypi._index_batch_client.strategy
     assert isinstance(index, PypiSimpleIndexBatchStrategy)
     assert index.base_url == "http://pypi.test/simple"
