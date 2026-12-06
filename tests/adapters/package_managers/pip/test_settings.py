@@ -9,8 +9,10 @@ from ossiq.adapters.package_managers.api_pip import PackageManagerPythonPip
 from ossiq.adapters.package_managers.api_pip_classic import PackageManagerPythonPipClassic
 from ossiq.adapters.package_managers.pip.settings import (
     UPLOADED_PRIOR_TO_SOURCE,
+    pip_config_entry,
     pip_config_value,
     pip_index_url,
+    pip_indexes,
     pip_release_cutoff,
     release_cutoff_from_pip_setting,
     uploaded_prior_to,
@@ -60,6 +62,53 @@ class TestPipIndexUrl:
             assert pip_index_url(str(tmp_path)) is None
 
 
+class TestPipIndexes:
+    def test_names_the_section_a_value_comes_from(self):
+        listing = "global.index-url='http://g.test/simple'\n:env:.index-url='http://e.test/simple'\n"
+
+        assert pip_config_entry(listing, "index-url") == (":env:", "http://e.test/simple")
+
+    def test_lists_the_index_then_its_extras_and_says_where_each_is_set(self, tmp_path):
+        listing = (
+            "global.index-url='https://u:p@main.test/simple'\n"
+            ":env:.extra-index-url='https://one.test/simple https://two.test/simple'\n"
+        )
+
+        with patch(PROBE, return_value=subprocess.CompletedProcess([], 0, stdout=listing)):
+            found = pip_indexes(str(tmp_path))
+
+        assert [(i.url, i.source) for i in found] == [
+            ("https://u:p@main.test/simple", "`index-url` in your pip config"),
+            ("https://one.test/simple", "`PIP_EXTRA_INDEX_URL`"),
+            ("https://two.test/simple", "`PIP_EXTRA_INDEX_URL`"),
+        ]
+
+    def test_a_multi_line_value_is_printed_on_one_line_with_its_newlines_escaped(self, tmp_path):
+        listing = "global.extra-index-url='\\nhttps://one.test/simple\\nhttps://two.test/simple'\n"
+
+        with patch(PROBE, return_value=subprocess.CompletedProcess([], 0, stdout=listing)):
+            assert [i.url for i in pip_indexes(str(tmp_path))] == ["https://one.test/simple", "https://two.test/simple"]
+
+    def test_no_pip_is_no_indexes(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("PIP_INDEX_URL", raising=False)
+        monkeypatch.delenv("PIP_EXTRA_INDEX_URL", raising=False)
+        with patch(PROBE, side_effect=FileNotFoundError("pip")):
+            assert pip_indexes(str(tmp_path)) == []
+
+    def test_without_pip_its_variables_still_name_the_indexes(self, tmp_path, monkeypatch):
+        # A `uv venv` has no pip; scanning pypi.org instead would send it the private index's names.
+        monkeypatch.setenv("PIP_INDEX_URL", "https://main.test/simple")
+        monkeypatch.setenv("PIP_EXTRA_INDEX_URL", "https://one.test/simple https://two.test/simple")
+        with patch(PROBE, side_effect=FileNotFoundError("pip")):
+            found = pip_indexes(str(tmp_path))
+
+        assert [(i.url, i.source) for i in found] == [
+            ("https://main.test/simple", "`PIP_INDEX_URL`"),
+            ("https://one.test/simple", "`PIP_EXTRA_INDEX_URL`"),
+            ("https://two.test/simple", "`PIP_EXTRA_INDEX_URL`"),
+        ]
+
+
 class TestReleaseCutoffFromPipSetting:
     def test_a_duration_counts_days_back_from_now(self):
         cutoff = release_cutoff_from_pip_setting("P7D", now=NOW)
@@ -68,6 +117,13 @@ class TestReleaseCutoffFromPipSetting:
         assert cutoff.source == UPLOADED_PRIOR_TO_SOURCE
         assert cutoff.default == NOW - timedelta(days=7)
         assert cutoff.exception_setting is None
+
+    def test_pip_fails_on_a_release_with_no_upload_time(self):
+        for raw in ("P7D", "2026-01-01T00:00:00Z"):
+            cutoff = release_cutoff_from_pip_setting(raw, now=NOW)
+
+            assert cutoff is not None
+            assert not cutoff.admits("idna", None)
 
     def test_a_datetime_with_a_zone_is_taken_as_is(self):
         utc = release_cutoff_from_pip_setting("2026-01-01T00:00:00Z", now=NOW)

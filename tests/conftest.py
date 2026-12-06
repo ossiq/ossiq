@@ -8,6 +8,7 @@ import requests_cache
 
 import ossiq.settings
 from ossiq.adapters.package_managers.npm.settings import npm_config_get
+from ossiq.adapters.package_managers.pip.settings import pip_config_list
 
 
 @pytest.fixture(scope="session")
@@ -103,3 +104,4 @@ def clean_npm_pip_env(monkeypatch, empty_config_dir: Path):
     monkeypatch.setenv("PIP_CONFIG_FILE", os.devnull)
     # Tests stand in a different npm, so one test's answer must not reach the next.
     npm_config_get.cache_clear()
+    pip_config_list.cache_clear()
