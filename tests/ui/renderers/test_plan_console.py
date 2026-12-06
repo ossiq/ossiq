@@ -166,6 +166,20 @@ def test_package_manager_holds_get_their_own_section(monkeypatch):
     assert "2026-09-24 12:00 UTC" in uv_section
 
 
+def test_a_package_manager_hold_with_no_publish_date_says_the_index_sent_no_upload_time(monkeypatch):
+    undated = dataclasses.replace(
+        make_entry("acme-lib", "1.0.0", "1.1.0", 0, is_direct=True),
+        reason=dataclasses.replace(reason_with_age("1.1.0", 0), age_days=None),
+        held_by="uv exclude-newer",
+        held_cutoff=datetime(2026, 9, 24, 12, 0, tzinfo=UTC),
+    )
+
+    output = render(make_plan(held_for_cooldown=[undated], cooldown_period=7), monkeypatch)
+
+    assert "no upload time" in output
+    assert "0d" not in output
+
+
 def test_only_package_manager_holds_print_no_cooldown_header(monkeypatch):
     by_uv = dataclasses.replace(
         make_entry("idna", "3.7", "3.10", 3, is_direct=True),

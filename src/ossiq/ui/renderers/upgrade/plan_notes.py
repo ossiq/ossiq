@@ -141,7 +141,9 @@ def render_held_for_cooldown(console: Console, plan: UpdatePlan) -> None:
         for entry in by_package_manager:
             cutoff = format_cutoff(entry.held_cutoff) if entry.held_cutoff is not None else "—"
             versions = (entry.current_version, entry.recommended_version)
-            table.add_row(entry.display_name, *versions, age_cell(entry), cutoff)
+            # No age means the index sent no upload time, which the package manager refuses whatever the date.
+            age = age_cell(entry) if entry.reason and entry.reason.age_days is not None else "no upload time"
+            table.add_row(entry.display_name, *versions, age, cutoff)
         console.print(table)
         console.print()
 

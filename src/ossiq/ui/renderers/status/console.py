@@ -24,6 +24,7 @@ from ossiq.messages import (
     HELP_STATUS_COVERAGE_UNSUPPORTED_HOST,
     HELP_STATUS_COVERAGE_WITHHELD,
     HELP_STATUS_PACKAGE_MANAGER_HOLD,
+    HELP_STATUS_PACKAGE_MANAGER_UNDATED_HOLD,
     HELP_STATUS_PEER_MISSING,
     HELP_STATUS_PEER_OUT_OF_REACH,
     HELP_STATUS_POLICY_VIOLATION,
@@ -181,7 +182,9 @@ def blocker_sub_row_texts(pkg: ScanRecord) -> list[str]:
     # below, since the range is not what is holding the package back here.
     if selection is not None and selection.cooldown_hold is not None:
         hold = selection.cooldown_hold
-        if hold.enforced_by is not None and hold.cutoff is not None:
+        if hold.enforced_by is not None and hold.age_days is None:
+            message = HELP_STATUS_PACKAGE_MANAGER_UNDATED_HOLD.format(version=hold.version, setting=hold.enforced_by)
+        elif hold.enforced_by is not None and hold.cutoff is not None:
             message = HELP_STATUS_PACKAGE_MANAGER_HOLD.format(
                 version=hold.version, setting=hold.enforced_by, cutoff=format_cutoff(hold.cutoff)
             )

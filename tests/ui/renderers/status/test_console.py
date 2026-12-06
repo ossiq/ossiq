@@ -946,6 +946,25 @@ class TestCooldownHoldSubRow:
         assert "uv exclude-newer cutoff (2024-05-18 06:30 UTC)" in output
         assert "7-day cooldown" not in output
 
+    def test_an_undated_release_says_the_index_sent_no_upload_time_not_that_it_is_young(self):
+        record = self.held_record()
+        assert record.strategy_selection is not None
+        record.strategy_selection = dataclasses.replace(
+            record.strategy_selection,
+            cooldown_hold=CooldownHold(
+                version="0.10.0",
+                age_days=None,
+                cooldown_period=7,
+                enforced_by="uv exclude-newer",
+                cutoff=datetime(2024, 5, 18, 6, 30, tzinfo=UTC),
+            ),
+        )
+
+        output = render_table([record], full=True, width=FULL_TABLE_WIDTH)
+
+        assert "0.10.0 has no upload time on its index, which uv exclude-newer refuses" in output
+        assert "published after" not in output
+
 
 # --- upstream signal coverage panel -----------------------------------------------------------
 
