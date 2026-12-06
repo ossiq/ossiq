@@ -9,7 +9,7 @@ from ossiq.adapters.api_pypi import PYPI_REGISTRY_FRONT
 from ossiq.clients.client_changelogiq import API_URL, fetch_range_changelog
 from ossiq.clients.common import make_session
 from ossiq.domain.changelog import ChangelogStatus, RangeChangelog
-from ossiq.domain.privacy import EgressService
+from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.service.package import build_installed_detail, matches
 from ossiq.service.project.models import ScanRecord, ScanResult
 from ossiq.service.update_context import update_context_from_scan
@@ -47,9 +47,7 @@ def build_preview(
                     matched, scan, package.name, sources, sources.settings, requested_version=package.target
                 )
                 context = update_context_from_scan(sources, scan, package.name, package.target)
-            if fetch_changelog and not sources.private_names.holds_back(
-                EgressService.CHANGELOG_IQ, package.registry_name
-            ):
+            if fetch_changelog and not changelog_withheld(sources.private_names, package):
                 changelog = fetch_changelog(ecosystem, package)
         previews.append(
             PackagePreview(
@@ -61,6 +59,16 @@ def build_preview(
             )
         )
     return StepPreview(packages=tuple(previews), engine_context=scan.engine_context)
+
+
+def changelog_withheld(private: PrivateNames, package: StepPackage) -> bool:
+    """Say whether *package*'s name must stay off changelog IQ and the registry's web page.
+
+    The scan's own verdict (`StepPackage.is_private`) counts as well as the config's, because a package an
+    extra index served is known to be private only from the scan.
+    """
+    shared = EgressService.CHANGELOG_IQ in private.shared_with
+    return private.holds_back(EgressService.CHANGELOG_IQ, package.registry_name) or (package.is_private and not shared)
 
 
 def installed_record(matched: list[ScanRecord], version: str) -> ScanRecord | None:

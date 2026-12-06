@@ -76,6 +76,17 @@ class TestAnnotateCutoffHeldFixes:
     def test_no_release_clears_it_so_there_is_nothing_to_offer(self) -> None:
         assert annotate(advisory(fixed="2027.1.1")) is None
 
+    def test_an_undated_fix_is_not_offered_since_the_only_exemption_lifts_the_whole_cutoff(self) -> None:
+        refusing = ReleaseCutoff(
+            "uv exclude-newer",
+            default=CUTOFF.default,
+            exception_setting=CUTOFF.exception_setting,
+            admits_undated=False,
+        )
+        releases = [pv("2026.7.22", published="2026-07-22T00:00:00Z"), pv("2026.10.18", published=None)]
+
+        assert annotate(advisory(), releases=releases, cutoff=refusing) is None
+
     def test_a_per_package_entry_that_already_admits_it_leaves_nothing_held(self) -> None:
         lifted = ReleaseCutoff(
             "uv exclude-newer",

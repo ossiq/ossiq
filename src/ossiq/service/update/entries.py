@@ -29,6 +29,7 @@ def entry_from_record(record: ScanRecord, is_direct: bool) -> UpdateEntry:
         version_defined=record.version_constraint_declared or record.version_constraint,
         constraint_type=record.constraint_info.type,
         is_security=bool(record.cve),
+        is_private=record.is_private,
         from_rung=record.recommended_from_rung,
         widens_constraint=record.recommended_from_rung in WIDENING_RUNGS,
         carries_known_break=record.compatibility.breaking_change is not None,
@@ -63,6 +64,7 @@ def cooldown_entry_from_record(record: ScanRecord, hold: CooldownHold) -> Update
         version_defined=record.version_constraint_declared or record.version_constraint,
         constraint_type=record.constraint_info.type,
         is_security=bool(record.cve),
+        is_private=record.is_private,
         held_by=hold.enforced_by,
         held_cutoff=hold.cutoff,
     )
@@ -93,6 +95,7 @@ def forced_entry_from_record(
         version_defined=record.version_constraint_declared or record.version_constraint,
         constraint_type=constraint_type,
         is_security=bool(record.cve),
+        is_private=record.is_private,
         is_forced=True,
         published_past_cutoff=published_past_cutoff,
     )

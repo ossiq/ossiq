@@ -23,7 +23,7 @@ from ossiq.domain.exceptions import (
     PackageManagerUpdateIncomplete,
     UpgradeSessionError,
 )
-from ossiq.domain.privacy import EgressService, PrivateNames
+from ossiq.domain.privacy import PrivateNames
 from ossiq.domain.update_plan import UpdatePlan
 from ossiq.messages import HELP_PLAN_NO_RECOMMENDATIONS, HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER
 from ossiq.sequence.steps import group_steps
@@ -31,7 +31,7 @@ from ossiq.service.project.models import ScanResult
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import store
 from ossiq.service.upgrade.models import APPLIED, CommandRun, StepPackage, StepStatus, UpgradeSession, UpgradeStep
-from ossiq.service.upgrade.preview import ChangelogFetcher, build_preview, release_history_url
+from ossiq.service.upgrade.preview import ChangelogFetcher, build_preview, changelog_withheld, release_history_url
 from ossiq.service.upgrade.queue import build_queue, step_links, step_packages
 from ossiq.service.upgrade.runner import run_command
 from ossiq.service.upgrade.view import Outcome, UpgradeView
@@ -76,8 +76,7 @@ def find_manager(settings: Settings, root: Path, name: str) -> AbstractPackageMa
 
 def private_names_of(settings: Settings, root: Path, manager: str) -> PrivateNames:
     """The packages the project keeps off public services, read the way a scan reads them, without scanning."""
-    scoped = find_manager(settings, root, manager).settings
-    return load_private_names(find_project_config(root), scoped.npm_scoped_registries, scoped.npm_registry_url)
+    return load_private_names(find_project_config(root), find_manager(settings, root, manager).settings)
 
 
 def require_step(session: UpgradeSession, *statuses: StepStatus) -> UpgradeStep:
@@ -399,7 +398,7 @@ def changelog(env: UpgradeEnv, path: str) -> UpgradeView:
         found = tuple(
             (p, env.fetch_changelog(session.registry, p))
             for p in step.packages
-            if p.is_direct and not private.holds_back(EgressService.CHANGELOG_IQ, p.registry_name)
+            if p.is_direct and not changelog_withheld(private, p)
         )
     return UpgradeView(Outcome.IN_PROGRESS, session, step, commands=next_commands(session, step), changelogs=found)
 
@@ -426,11 +425,7 @@ def web_links(settings: Settings, path: str, *, use_api: bool = True) -> tuple[t
             return web_url(session.registry, package.registry_name, package.current, package.target)
         return release_history_url(session.registry, package.registry_name)
 
-    return tuple(
-        (p, link(p))
-        for p in step.packages
-        if p.is_direct and not private.holds_back(EgressService.CHANGELOG_IQ, p.registry_name)
-    )
+    return tuple((p, link(p)) for p in step.packages if p.is_direct and not changelog_withheld(private, p))
 
 
 def apply(env: UpgradeEnv, path: str) -> UpgradeView:

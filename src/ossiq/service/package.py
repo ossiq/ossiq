@@ -20,6 +20,7 @@ from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.update_plan import RecommendationReason
 from ossiq.domain.version import PackageVersion
 from ossiq.messages import WARNING_PRIVATE_NOT_CHECKED
+from ossiq.service.project.mirrors import with_served_routes
 from ossiq.service.project.models import DependencyDescriptor, ScanRecord, ScanResult
 from ossiq.service.project.prefetch import prefetch_packages_info
 from ossiq.service.project.provenance import compute_version_blocks, fetch_source_level, registry_policy
@@ -278,7 +279,7 @@ def fetch_prospective_detail(
     versions = list(sources.packages_registry.package_versions(package_name))
 
     pkg_canonical = package.canonical_name or package.name
-    private = sources.private_names
+    private = with_served_routes(sources.private_names, sources.packages_registry, [package_name])
     if not private.holds_back(EgressService.DOWNLOADS, pkg_canonical):
         # Separate HTTP call — only done for targeted info/add, not the full scan
         package.downloads_recent = sources.packages_registry.fetch_downloads_recent(package_name)

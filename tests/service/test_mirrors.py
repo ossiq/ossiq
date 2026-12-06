@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 from ossiq.domain.common import ConstraintType
 from ossiq.domain.privacy import PrivateNames
 from ossiq.domain.project import ConstraintSource, InstalledCopy
-from ossiq.service.project.mirrors import confirm_mirrored
+from ossiq.service.project.mirrors import confirm_mirrored, with_served_routes
 from ossiq.service.project.models import DependencyDescriptor
 
 ROUTED = PrivateNames(patterns=("@declared/*",), routed=("@corp/*", "@declared/*"))
@@ -92,3 +92,41 @@ def test_a_project_with_nothing_routed_asks_nobody():
 
     assert confirm_mirrored(PrivateNames(), [dep("lodash", ("1.0.0", "sha512-a"))], api) == PrivateNames()
     api.is_public_release.assert_not_called()
+
+
+class TestWithServedRoutes:
+    """A package an extra index served is private from the scan on, though no config line names it."""
+
+    @staticmethod
+    def registry(default: str, served: dict[str, str]) -> MagicMock:
+        api = MagicMock()
+        api.registry_url = default
+        api.registry_url_for.side_effect = lambda name: served.get(name, default)
+        return api
+
+    def test_a_package_a_non_default_index_served_becomes_private(self):
+        api = self.registry("https://pypi.org/simple", {"acme-lib": "https://pkgs.test/simple"})
+
+        names = with_served_routes(PrivateNames(), api, ["acme-lib", "requests"])
+
+        assert names.covers("acme-lib") and names.inferred("acme-lib")
+        assert not names.covers("requests")
+
+    def test_nothing_served_elsewhere_returns_the_same_object(self):
+        names = PrivateNames()
+
+        assert with_served_routes(names, self.registry("https://pypi.org/simple", {}), ["requests"]) is names
+
+    def test_public_packages_still_clear_it(self):
+        api = self.registry("https://pypi.org/simple", {"torch": "https://download.pytorch.org/whl/simple"})
+
+        names = with_served_routes(PrivateNames(public=("torch*",)), api, ["torch"])
+
+        assert not names.covers("torch")
+
+    def test_a_listed_name_stays_private_whatever_serves_it(self):
+        api = self.registry("https://pypi.org/simple", {"torch": "https://download.pytorch.org/whl/simple"})
+
+        names = with_served_routes(PrivateNames(patterns=("torch",), public=("torch*",)), api, ["torch"])
+
+        assert names.covers("torch")

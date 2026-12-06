@@ -47,7 +47,7 @@ STANDARD_PLAN = StrategyPlan(default=UpdateStrategy.STANDARD)
 
 def pv(
     version: str,
-    published: str = "2024-01-01T00:00:00Z",
+    published: str | None = "2024-01-01T00:00:00Z",
     module_system: ModuleSystem | None = None,
     runtime_requirements: dict[str, str] | None = None,
     peers: dict[str, PeerDependency] | None = None,

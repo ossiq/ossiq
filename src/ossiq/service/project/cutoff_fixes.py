@@ -98,8 +98,10 @@ def annotate_cutoff_held_fixes(
             continue
         fix = clear[-1]  # newest-first, so the last one is the nearest fix
         published_at = parse_iso_datetime(fix.published_date_iso)
-        # admits() lets an unknown publish time through, so a refused release always has one.
-        assert published_at is not None
+        # An undated release is refused too (uv, pip), but the only exception for one lifts the cutoff for
+        # every release of the package, so nothing is offered: the hold row says why it waits.
+        if published_at is None:
+            continue
         record.cutoff_held_fix = CutoffHeldFix(
             package_name=record.package_name,
             installed_version=record.installed_version,

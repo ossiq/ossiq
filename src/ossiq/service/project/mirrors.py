@@ -8,6 +8,25 @@ from ossiq.domain.privacy import PrivateNames
 from ossiq.service.project.models import DependencyDescriptor
 
 
+def with_served_routes(
+    private: PrivateNames, registry: AbstractPackageRegistryApi, names: Iterable[str]
+) -> PrivateNames:
+    """Add to `routed` the packages a non-default index served, which makes them private like a pinned one.
+
+    Call it after the registry has answered: only then is it known which index served a package.
+
+    Args:
+        private: What the project and its routing say is private.
+        registry: The registry that served *names*.
+        names: The packages it was asked for.
+
+    Returns:
+        *private*, with the names a non-default index served added to `routed`; the same object when none was.
+    """
+    served = tuple(sorted(name for name in names if registry.registry_url_for(name) != registry.registry_url))
+    return replace(private, routed=(*private.routed, *served)) if served else private
+
+
 def confirm_mirrored(
     private: PrivateNames, deps: Iterable[DependencyDescriptor], registry: AbstractPackageRegistryApi
 ) -> PrivateNames:

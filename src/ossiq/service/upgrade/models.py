@@ -44,6 +44,8 @@ class StepPackage:
     """A peer repair adds the package: `current` is empty and `target` is the range written for it."""
     is_security: bool = False
     """The move fixes a known CVE, which is why the queue put it early."""
+    is_private: bool = False
+    """The scan kept the package's name off public services, whatever the project's config says now."""
     needs_ack: bool = False
     """The move widens the declared range or carries a known break: what `upgrade all` asks about once."""
 

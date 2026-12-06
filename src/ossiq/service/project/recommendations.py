@@ -129,9 +129,9 @@ def clamp_recommendations(
             allow_prerelease,
             registry,
             now,
-            release_cutoff.cutoff_for(record.package_name) if release_cutoff else None,
+            release_cutoff,
+            package_name=record.package_name,
             within=(record.version_constraint, *record.all_constraints),
-            exempt=release_cutoff.exempt_for(record.package_name) if release_cutoff else (),
         )
         in_range = [
             pv

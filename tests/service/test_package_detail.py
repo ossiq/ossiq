@@ -114,6 +114,8 @@ def make_sources(releases: list[PackageVersion]) -> MagicMock:
     registry = sources.packages_registry
     registry.package_registry = ProjectPackagesRegistry.NPM
     registry.package_versions.return_value = releases
+    # Served from the default registry, so no routing makes a package private.
+    registry.registry_url = registry.registry_url_for.return_value = "https://registry.test"
 
     # Real ordering: the solver and clamp both compare versions, and a MagicMock comparator
     # silently orders by object identity.

@@ -36,9 +36,11 @@ from ossiq.service.project.prefetch import (
     prefetch_remote_maintenance,
     prefetch_repository_source_levels,
     registry_moves,
+    unread_requirement_releases,
 )
 from ossiq.service.project.scan import ScanProgress, apply_cutoff_date, prefetch_scan_data
 from ossiq.settings import Settings
+from tests.service.test_strategy_apply import make_record
 
 
 def make_cve(
@@ -73,6 +75,15 @@ def make_release(version: str, published: str | None) -> PackageVersion:
         declared_dependencies={},
         published_date_iso=published,
     )
+
+
+def mock_sources() -> MagicMock:
+    """Sources whose registry serves every package from its default index, as a scan with no routing sees it."""
+    sources = MagicMock()
+    sources.packages_registry.registry_url = sources.packages_registry.registry_url_for.return_value = (
+        "https://registry.test"
+    )
+    return sources
 
 
 def make_registry(versions_by_package: dict[str, list[PackageVersion]]) -> MagicMock:
@@ -229,7 +240,7 @@ def test_empty_map_does_not_call_external_services():
 def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
     raw_cve_map = {("foo", "1.0.0"): set()}
     enriched_cve_map = {("foo", "1.0.0"): {make_cve("CVE-2024-0001")}}
-    sources = MagicMock()
+    sources = mock_sources()
     sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
@@ -302,7 +313,7 @@ def _make_package(name: str, repo_url: str) -> Package:
 def test_prefetch_scan_data_fetches_stability_signals_for_direct_deps_only():
     direct_dep = _make_dep("foo", dependency_path=None)
     transitive_dep = _make_dep("bar", dependency_path=["foo"])
-    sources = MagicMock()
+    sources = mock_sources()
     sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
@@ -339,7 +350,7 @@ def test_prefetch_scan_data_fetches_stability_signals_for_direct_deps_only():
 
 def test_prefetch_scan_data_skips_activity_when_responsiveness_disabled():
     direct_dep = _make_dep("foo", dependency_path=None)
-    sources = MagicMock()
+    sources = mock_sources()
     sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
@@ -368,7 +379,7 @@ def test_prefetch_scan_data_skips_activity_when_responsiveness_disabled():
 
 def api_mode_sources(*, stability: bool = True, locally: bool = False) -> MagicMock:
     """Sources for a scan with two direct dependencies, one of them off GitHub, and one transitive."""
-    sources = MagicMock()
+    sources = mock_sources()
     sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
@@ -616,7 +627,7 @@ def test_prefetch_scan_data_records_data_completeness_per_step():
     just vanish into an empty-looking but "successful" cve_map/repositories_info.
     """
     direct_dep = _make_dep("foo", dependency_path=None)
-    sources = MagicMock()
+    sources = mock_sources()
     sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
@@ -648,7 +659,7 @@ def test_prefetch_scan_data_records_data_completeness_per_step():
 
 def test_prefetch_scan_data_completeness_is_ok_on_a_clean_run():
     direct_dep = _make_dep("foo", dependency_path=None)
-    sources = MagicMock()
+    sources = mock_sources()
     sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
@@ -730,7 +741,7 @@ class TestApplyCutoffDatePrerelease:
 
 def test_prefetch_scan_data_leaves_out_what_the_registry_did_not_return_and_reports_it():
     kept, gone, blocked = (_make_dep(name, dependency_path=None) for name in ("kept", "gone", "blocked"))
-    sources = MagicMock()
+    sources = mock_sources()
     sources.private_names = PrivateNames()
     sources.allow_prerelease = False
     sources.allow_prerelease_packages = ()
@@ -809,16 +820,28 @@ class TestPrefetchPackagesInfoStopRule:
         with pytest.raises(RegistryAuthError) as raised:
             prefetch_packages_info(self.registry(self.REFUSED, credential=credential), ["a"])
 
-        assert "refused the token from `//npm.corp/:_authToken` in the user .npmrc" in str(raised.value.hint)
+        assert "refused the login from `//npm.corp/:_authToken` in the user .npmrc" in str(raised.value.hint)
         assert "secret" not in str(raised.value.hint)
 
-    def test_pypi_keeps_the_errors_own_hint(self):
+    def test_a_pypi_index_with_no_login_is_told_where_a_package_manager_takes_one(self):
         registry = self.registry(self.REFUSED, package_registry=ProjectPackagesRegistry.PYPI)
 
         with pytest.raises(RegistryAuthError) as raised:
             prefetch_packages_info(registry, ["a"])
 
-        assert "OSSIQ_PYPI_JSON_URL" in str(raised.value.hint)
+        hint = str(raised.value.hint)
+        assert "PIP_INDEX_URL" in hint
+        assert "UV_INDEX_<NAME>_USERNAME" in hint
+        assert "~/.netrc" in hint
+
+    def test_a_pypi_login_naming_an_unset_variable_is_told_to_set_it(self):
+        credential = RegistryCredential("your uv settings for the `acme` index", None, "UV_INDEX_ACME_PASSWORD")
+        registry = self.registry(self.REFUSED, credential=credential, package_registry=ProjectPackagesRegistry.PYPI)
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(registry, ["a"])
+
+        assert "`UV_INDEX_ACME_PASSWORD`, which is not set" in str(raised.value.hint)
 
     ACME = "https://npm.acme.example/"
 
@@ -985,3 +1008,24 @@ class TestPrivateNamesStayOffPublicServices:
         assert "https://github.com/org/foo" not in repo_urls
         assert maintenance == []
         assert osv_names == ["bar", "foo", "gl"]
+
+
+class TestUnreadRequirementReleases:
+    """Only the releases a report acts on are named; the solver asks about many more."""
+
+    def test_names_the_installed_and_the_recommended_release(self):
+        record = make_record("Idna", "3.4")
+        record.recommended_version = "3.7"
+        unread = {("idna", "3.4"), ("idna", "3.7"), ("idna", "3.5")}
+
+        assert unread_requirement_releases(unread, [record]) == ["Idna@3.4", "Idna@3.7"]
+
+    def test_a_release_nobody_picked_is_not_named(self):
+        record = make_record("six", "1.16.0")
+
+        assert unread_requirement_releases({("six", "1.17.0")}, [record]) == []
+
+    def test_a_record_without_a_recommendation_names_only_what_is_installed(self):
+        record = make_record("six", "1.16.0")
+
+        assert unread_requirement_releases({("six", "1.16.0")}, [record]) == ["six@1.16.0"]

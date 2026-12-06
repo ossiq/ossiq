@@ -23,6 +23,7 @@ def step_package(entry: UpdateEntry) -> StepPackage:
         current=entry.current_version,
         target=entry.recommended_version,
         is_security=entry.is_security,
+        is_private=entry.is_private,
         needs_ack=entry.widens_constraint or entry.carries_known_break,
     )
 

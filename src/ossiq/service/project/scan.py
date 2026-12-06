@@ -41,12 +41,13 @@ from ossiq.messages import (
     WARNING_PRIVATE_NOT_CHECKED,
     WARNING_REGISTRY_LEFT_OUT,
     WARNING_REGISTRY_MOVED,
+    WARNING_REQUIREMENTS_UNREAD,
 )
 from ossiq.service.library_scan import compute_upgrade_paths, resolve_library_constraints
 from ossiq.service.project.copies import group_nodes_by_copy, installed_copies_by_name
 from ossiq.service.project.cutoff_fixes import annotate_cutoff_held_fixes
 from ossiq.service.project.epss import populate_epss
-from ossiq.service.project.mirrors import confirm_mirrored
+from ossiq.service.project.mirrors import confirm_mirrored, with_served_routes
 from ossiq.service.project.models import (
     DependencyDescriptor,
     IgnoredDependency,
@@ -70,6 +71,7 @@ from ossiq.service.project.prefetch import (
     prefetch_source_code_repositories_info,
     prefetch_versions_since,
     registry_moves,
+    unread_requirement_releases,
     update_latest_versions_for_prerelease,
 )
 from ossiq.service.project.provenance import compute_version_blocks, populate_provenance, registry_policy
@@ -470,7 +472,8 @@ def prefetch_scan_data(
     progress.on_step_start(ScanStep.REPOSITORIES)
     provider = sources.get_source_code_provider(RepositoryProvider.PROVIDER_GITHUB)
     # A private package's repository is never asked about: its URL is its name by another route.
-    private_names = confirm_mirrored(sources.private_names, all_deps, sources.packages_registry)
+    routed = with_served_routes(sources.private_names, sources.packages_registry, packages_info)
+    private_names = confirm_mirrored(routed, all_deps, sources.packages_registry)
     kept_from_github = private_names.withheld(EgressService.GITHUB, packages_info)
     repo_urls = {
         pkg.repo_url for name, pkg in packages_info.items() if pkg.repo_url is not None and name not in kept_from_github
@@ -646,8 +649,8 @@ def warm_pypi_version_requires_cache(
             sources.allow_prerelease,
             sources.packages_registry,
             now,
-            sources.release_cutoff.cutoff_for(dep.canonical_name) if sources.release_cutoff else None,
-            exempt=sources.release_cutoff.exempt_for(dep.canonical_name) if sources.release_cutoff else (),
+            sources.release_cutoff,
+            package_name=dep.canonical_name,
         )[:10]  # FIXME: questionable solution for high-frequency released packages
     ]
     sources.packages_registry.warmup_version_requires(warmup_pairs)
@@ -1037,23 +1040,26 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
         )
         if missing:
             source_warnings.append(WARNING_INSTALLED_NOT_IN_REGISTRY.format(names=", ".join(missing)))
-        # shortcut: npm only; uv.lock and pylock record an index too, which Phase 8 reads.
-        if not isinstance(sources.packages_registry, PackageRegistryApiPypi):
-            # The walk yields what sits below the direct dependencies, so those come in by hand.
-            installed = chain(
-                project_info.dependencies.values(),
-                project_info.optional_dependencies.values(),
-                (
-                    node
-                    for node, _ in descriptors.walker.walk_all_paths(
-                        include_optional_roots=True, include_enabled_extras=True
-                    )
-                ),
-            )
-            if moved := registry_moves(installed, sources.packages_registry.registry_url_for):
-                source_warnings.append(WARNING_REGISTRY_MOVED.format(names=", ".join(moved)))
+        # The walk yields what sits below the direct dependencies, so those come in by hand.
+        installed = chain(
+            project_info.dependencies.values(),
+            project_info.optional_dependencies.values(),
+            (
+                node
+                for node, _ in descriptors.walker.walk_all_paths(
+                    include_optional_roots=True, include_enabled_extras=True
+                )
+            ),
+        )
+        if moved := registry_moves(installed, sources.packages_registry.registry_url_for):
+            source_warnings.append(WARNING_REGISTRY_MOVED.format(names=", ".join(moved)))
         if unchecked := prefetched.private_names.withheld(EgressService.OSV, prefetched.packages_info):
             source_warnings.append(WARNING_PRIVATE_NOT_CHECKED.format(names=", ".join(sorted(unchecked))))
+        if unread := unread_requirement_releases(
+            sources.packages_registry.unread_requirements(),
+            [*production_packages, *optional_packages, *transitive_packages],
+        ):
+            source_warnings.append(WARNING_REQUIREMENTS_UNREAD.format(names=", ".join(unread)))
         return ScanResult(
             project_name=project_info.name,
             project_path=project_info.project_path,

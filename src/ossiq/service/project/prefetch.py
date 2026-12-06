@@ -23,6 +23,7 @@ from ossiq.domain.common import (
     ProjectPackagesRegistry,
     RateLimitBudget,
     SourceFetch,
+    normalize_dist_name,
 )
 from ossiq.domain.cve import CVE
 from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
@@ -31,6 +32,7 @@ from ossiq.domain.project import Dependency
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.repository import Repository
 from ossiq.messages import (
+    HINT_INDEX_NO_LOGIN,
     HINT_REGISTRY_NO_TOKEN,
     HINT_REGISTRY_TOKEN_REFUSED,
     HINT_REGISTRY_TOKEN_UNSET,
@@ -39,7 +41,7 @@ from ossiq.messages import (
 )
 from ossiq.risk.stability import engagement_window_since
 from ossiq.service.common import package_versions
-from ossiq.service.project.models import DependencyDescriptor, IgnoredDependency
+from ossiq.service.project.models import DependencyDescriptor, IgnoredDependency, ScanRecord
 from ossiq.service.project.stability import RemoteMaintenance, remote_maintenance
 from ossiq.sources.core import AbstractProjectSources
 from ossiq.timeutil import age_days_from_iso
@@ -117,7 +119,7 @@ def prefetch_versions_since(
     return result
 
 
-def registry_refusal_hint(registry: AbstractPackageRegistryApi, url: str) -> str | None:
+def registry_refusal_hint(registry: AbstractPackageRegistryApi, url: str) -> str:
     """Say what to fix when the registry at *url* refused everything, from where its credential comes from.
 
     Args:
@@ -125,12 +127,12 @@ def registry_refusal_hint(registry: AbstractPackageRegistryApi, url: str) -> str
         url: The registry that refused.
 
     Returns:
-        A hint for `RegistryAuthError`, or None to leave the error's own (PyPI, which sends no login yet).
+        A hint for `RegistryAuthError`.
     """
     credential = registry.registry_credential_for(url)
     if credential is None:
         if registry.package_registry != ProjectPackagesRegistry.NPM:
-            return None
+            return HINT_INDEX_NO_LOGIN
         return HINT_REGISTRY_NO_TOKEN.format(prefix=nerf_dart(url))
     if credential.missing_variable:
         return HINT_REGISTRY_TOKEN_UNSET.format(source=credential.source, variable=credential.missing_variable)
@@ -220,6 +222,30 @@ def registry_moves(nodes: Iterable[Dependency], route: Callable[[str], str]) -> 
         if installed.hostname not in (now, NPMJS_HOST):
             moves.add(f"{node.canonical_name} ({installed.hostname} → {now})")
     return sorted(moves)
+
+
+def unread_requirement_releases(unread: Iterable[tuple[str, str]], records: Iterable[ScanRecord]) -> list[str]:
+    """The releases whose dependencies the index could not give, as `name@version`, among those a report acts on.
+
+    Only the installed release and the recommended one count: the solver asks about many more, and a
+    release it never picks costs the user nothing when its dependencies went unread.
+
+    Args:
+        unread: (name, version) pairs the registry adapter could not read (`unread_requirements`).
+        records: The scan's records, direct and transitive.
+
+    Returns:
+        `name@version`, sorted and unique.
+    """
+    unread_keys = {(normalize_dist_name(name), version) for name, version in unread}
+    return sorted(
+        {
+            f"{record.package_name}@{version}"
+            for record in records
+            for version in (record.installed_version, record.recommended_version)
+            if version is not None and (normalize_dist_name(record.package_name), version) in unread_keys
+        }
+    )
 
 
 def nearest_cve_fix_version(
