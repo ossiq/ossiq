@@ -130,9 +130,7 @@ class ProjectSources(AbstractProjectSources):
         self.packages_manager = packages_manager
         # The manager's settings also carry the registry its project config names.
         self.settings = packages_manager.settings
-        self.private_names = load_private_names(
-            config_path, self.settings.npm_scoped_registries, self.settings.npm_registry_url
-        )
+        self.private_names = load_private_names(config_path, self.settings)
         self.packages_registry = create_package_registry_api(
             packages_manager.package_manager_type.package_registry,
             self.settings,

@@ -8,6 +8,7 @@ from ossiq.domain.exceptions import InvalidPolicyFile
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.privacy import EgressService
 from ossiq.domain.provenance import SourceLevel, TrustTier
+from ossiq.settings import Settings
 from ossiq.sources.project_config import (
     CONFIG_FILE_NAME,
     UpgradeConfig,
@@ -240,9 +241,14 @@ class TestLoadUpgradeConfig:
 
 class TestLoadPrivateNames:
     DEFAULT = "https://registry.npmjs.org"
+    PYPI_DEFAULT = "https://pypi.org/simple"
 
-    def test_no_file_and_no_scoped_registry_makes_nothing_private(self):
-        names = load_private_names(None, {}, self.DEFAULT)
+    @staticmethod
+    def settings(**fields) -> Settings:
+        return Settings(**fields)
+
+    def test_no_file_and_no_routed_package_makes_nothing_private(self):
+        names = load_private_names(None, self.settings())
 
         assert names.patterns == ()
         assert names.shared_with == frozenset()
@@ -254,13 +260,13 @@ class TestLoadPrivateNames:
             "  share-private-names-with: [osv, changelog-iq]\n",
         )
 
-        names = load_private_names(path, {}, self.DEFAULT)
+        names = load_private_names(path, self.settings())
 
         assert names.patterns == ("acme-*", "@acme/*")
         assert names.shared_with == {EgressService.OSV, EgressService.CHANGELOG_IQ}
 
     def test_a_scope_routed_to_another_registry_is_private_without_being_listed(self):
-        names = load_private_names(None, {"@acme": "https://npm.acme.example"}, self.DEFAULT)
+        names = load_private_names(None, self.settings(npm_scoped_registries={"@acme": "https://npm.acme.example"}))
 
         assert names.covers("@acme/lib")
         assert names.inferred("@acme/lib")
@@ -268,20 +274,53 @@ class TestLoadPrivateNames:
         assert not names.covers("lodash")
 
     def test_a_scope_routed_to_the_default_registry_is_not_private(self):
-        assert not load_private_names(None, {"@types": self.DEFAULT}, self.DEFAULT).covers("@types/node")
+        settings = self.settings(npm_scoped_registries={"@types": self.DEFAULT})
+
+        assert not load_private_names(None, settings).covers("@types/node")
+
+    def test_a_pypi_package_pinned_to_another_index_is_private_and_only_that_name(self):
+        names = load_private_names(None, self.settings(pypi_package_indexes={"acme-lib": "https://pkgs.test/simple"}))
+
+        assert names.covers("acme-lib") and names.inferred("acme-lib")
+        assert not names.covers("acme-lib-extras")
+        assert not names.covers("requests")
+
+    def test_a_pypi_package_pinned_to_the_default_index_is_not_private(self):
+        settings = self.settings(pypi_package_indexes={"requests": self.PYPI_DEFAULT})
+
+        assert not load_private_names(None, settings).covers("requests")
+
+    def test_public_packages_clear_a_routed_name_but_never_a_listed_one(self, tmp_path):
+        path = write(
+            tmp_path,
+            "version: 1\nregistries:\n  private-packages: ['torch-internal']\n  public-packages: ['torch*']\n",
+        )
+        pins = {"torch": "https://download.pytorch.org/whl/simple", "torch-internal": "https://pkgs.test/simple"}
+
+        names = load_private_names(path, self.settings(pypi_package_indexes=pins))
+
+        assert not names.covers("torch")
+        assert not names.inferred("torch")
+        assert names.covers("torch-internal")
 
     def test_a_file_without_a_registries_block_lists_nothing(self, tmp_path):
         path = write(tmp_path, "version: 1\npolicy:\n  cooldown:\n    days: 3\n")
 
-        assert load_private_names(path, {}, self.DEFAULT).patterns == ()
+        assert load_private_names(path, self.settings()).patterns == ()
 
     @pytest.mark.parametrize(
         "block",
-        ["share-private-names-with: [pypistats]", "private-packages: ''", "private-packages: [a, a]", "unknown: 1"],
-        ids=["unknown service", "not a list", "duplicate glob", "unknown key"],
+        [
+            "share-private-names-with: [pypistats]",
+            "private-packages: ''",
+            "private-packages: [a, a]",
+            "public-packages: [a, a]",
+            "unknown: 1",
+        ],
+        ids=["unknown service", "not a list", "duplicate glob", "duplicate public glob", "unknown key"],
     )
     def test_a_registries_block_that_breaks_the_schema_is_refused(self, tmp_path, block):
         path = write(tmp_path, f"version: 1\nregistries:\n  {block}\n")
 
         with pytest.raises(InvalidPolicyFile):
-            load_private_names(path, {}, self.DEFAULT)
+            load_private_names(path, self.settings())

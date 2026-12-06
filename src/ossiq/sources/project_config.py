@@ -17,6 +17,7 @@ from ossiq.domain.exceptions import InvalidPolicyFile
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.provenance import SourceLevel, TrustTier
+from ossiq.settings import Settings
 
 CONFIG_FILE_NAME = ".ossiq.yaml"
 SUPPORTED_VERSION = 1
@@ -154,17 +155,27 @@ def load_http_pool_size(path: Path) -> int | None:
     return (read_project_config(path).get("http") or {}).get("pool-size")
 
 
-def load_private_names(path: Path | None, scoped_registries: Mapping[str, str], default_registry: str) -> PrivateNames:
-    """Decide which packages are private, from `registries` in a `.ossiq.yaml` and from how scopes are routed.
+def routed_globs(settings: Settings) -> tuple[str, ...]:
+    """Return globs over the packages the project's config sends to a registry other than the default one.
 
-    A scope routed to a registry other than the default one is private without being listed: its
-    packages live somewhere the public services have never heard of. A scan clears the ones that turn
-    out to be public mirrors (`PrivateNames.mirrored`); a listed name is never cleared.
+    That is every npm scope routed elsewhere, and every PyPI package pinned to an index other than the
+    default. Their packages live somewhere the public services have never heard of.
+    """
+    npm = (f"{scope}/*" for scope, url in settings.npm_scoped_registries.items() if url != settings.npm_registry_url)
+    pypi = (name for name, url in settings.pypi_package_indexes.items() if url != settings.pypi_simple_url)
+    return (*npm, *pypi)
+
+
+def load_private_names(path: Path | None, settings: Settings) -> PrivateNames:
+    """Decide which packages are private, from `registries` in a `.ossiq.yaml` and from how packages are routed.
+
+    A package routed to a registry other than the default one is private without being listed. A scan
+    clears the ones that turn out to be public mirrors (`PrivateNames.mirrored`), and `public-packages`
+    clears the ones the project says are public; a name under `private-packages` is never cleared.
 
     Args:
         path: The `.ossiq.yaml` to read, or None when the project has none.
-        scoped_registries: The registry each npm scope is routed to.
-        default_registry: The registry every other package is asked from.
+        settings: The run settings, with the registries the project's config routes packages to.
 
     Returns:
         The private names and the services that may still receive them.
@@ -175,7 +186,8 @@ def load_private_names(path: Path | None, scoped_registries: Mapping[str, str], 
     registries = (read_project_config(path).get("registries") or {}) if path else {}
     return PrivateNames(
         patterns=tuple(registries.get("private-packages", ())),
-        routed=tuple(f"{scope}/*" for scope, url in scoped_registries.items() if url != default_registry),
+        routed=routed_globs(settings),
+        public=tuple(registries.get("public-packages", ())),
         shared_with=frozenset(EgressService(service) for service in registries.get("share-private-names-with", ())),
     )
 

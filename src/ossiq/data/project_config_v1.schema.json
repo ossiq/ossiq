@@ -45,7 +45,13 @@
       "additionalProperties": false,
       "properties": {
         "private-packages": {
-          "description": "Globs over package names, such as @myorg/*. A package whose npm scope is routed to its own registry is private without being listed.",
+          "description": "Globs over package names, such as @myorg/* or acme-*. A package routed to a registry or index of its own (an npm scope, a PyPI package pinned to an index, or one an extra index serves) is private without being listed.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "public-packages": {
+          "description": "Globs over package names that are public although they are routed to a registry or index of their own, such as torch* from an index that mirrors it. A name that private-packages lists is never cleared.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
           "uniqueItems": true
