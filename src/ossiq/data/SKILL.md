@@ -23,6 +23,8 @@ Run OSS IQ as `{{ossiq}}`, exactly as the commands below spell it; it works from
 
 Through the MCP server, a tool result with `auth_status: PENDING_USER_ACTION` carries the same URL and code. Relay them, wait for the user, then call the same tool again. The login is kept in the system keyring (`{{ossiq}} auth status` shows it, `{{ossiq}} auth logout` removes it). Without a keyring, or in CI, set `OSSIQ_GITHUB_TOKEN` in the environment instead.
 
+**Private registries:** OSS IQ scans against the registry the project installs from, with the login its package manager sends. "Registry Refused Access" means that login is missing or wrong: tell the user what the hint says, and don't retry or change their `.npmrc` or index settings. A warning that private packages are not checked against public advisories means OSS IQ never asked OSV about them, so never report those packages as free of CVEs.
+
 OSS IQ scores dependency health: drift, CVEs, maintainer/bus-factor risk,
 typosquat signals, and a solver-recommended version. Run it **before** you
 change a project's dependencies and do what the `next_action` says.

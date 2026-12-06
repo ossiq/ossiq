@@ -16,7 +16,7 @@ the [reference](../reference.md).
 | A question about which GitHub token a scan uses | [Token precedence](#token-precedence) |
 | A scan that asks for a login, or should not | [When a scan logs in](#when-a-scan-logs-in) |
 | A firewall or proxy to configure | [Data sources](#data-sources) |
-| A mirror or private registry to scan against | [Private registries and mirrors](#private-registries-and-mirrors) |
+| A mirror or private registry to scan against | [Private registries](../private-registries/index.md) |
 
 For each setting, the first source that sets it wins:
 
@@ -76,7 +76,8 @@ The JSON Schema ships with OSS IQ as `ossiq/data/project_config_v1.schema.json`.
 | `policy.build.no-downgrade` | `true`, `false` | Refuse a version with less build evidence than an earlier version of its major line |
 | `policy.source.minimum` | `version-controlled`, `protected-history`, `reviewed` | The weakest protection a direct dependency's GitHub repository may have on its default branch |
 | `policy.exceptions` | A list | Waivers: packages and releases that a rule skips |
-| `registries.private-packages` | A list of package names or globs, such as `@myorg/*` | Packages whose names OSS IQ keeps off public services. An npm scope routed to its own registry with `@scope:registry` is private without being listed, unless the registry [only mirrors public packages](npm-and-pnpm.md#scopes-that-mirror-the-public-registry). A listed name is always private. Write PyPI names as PyPI canonicalizes them: lowercase, with hyphens |
+| `registries.private-packages` | A list of package names or globs, such as `@myorg/*` or `acme-*` | Packages whose names OSS IQ keeps off public services. A package routed to a registry or index of its own is private without being listed: an npm scope routed with `@scope:registry` (unless the registry [only mirrors public packages](../private-registries/npm-registries.md#scopes-that-mirror-the-public-registry)), a PyPI package [pinned to an index](../private-registries/python-indexes.md#indexes-beside-the-default-one), and one an extra index serves. A listed name is always private. Write PyPI names as PyPI canonicalizes them: lowercase, with hyphens |
+| `registries.public-packages` | A list of package names or globs, such as `torch*` | Routed packages that are public, such as ones an index mirrors from pypi.org. OSS IQ treats them as it treats any public package. A name that `registries.private-packages` lists stays private |
 | `registries.share-private-names-with` | A list of `osv`, `changelog-iq`, `github`, `downloads` | Public services that may still receive the names of private packages. Empty by default |
 | `upgrade.limit` | A whole number, `1` or more | Queue only this many steps in `ossiq upgrade start`. The `--limit` flag beats it |
 | `upgrade.test-command` | A non-empty string | Shell command `ossiq upgrade` runs before the first step and after every install. It runs in your shell from the project directory. The `--test-command` flag beats it |
@@ -116,10 +117,12 @@ the variable.
 | `OSSIQ_STABILITY` | `--stability` / `--no-stability` | on | Measure upstream repository stability |
 | `OSSIQ_STABILITY_RESPONSIVENESS` | `--stability-responsiveness` / `--no-stability-responsiveness` | on with a token | The GraphQL engagement-flow channel. Applies only when maintenance is measured on your machine |
 | `OSSIQ_PROBE_RUNTIME` | `--probe-runtime` / `--no-probe-runtime` | on | Detect the installed Python, Node.js and npm or pnpm versions |
-| `OSSIQ_NPM_REGISTRY_URL` | — | `https://registry.npmjs.org` | npm registry. See [Private registries and mirrors](#private-registries-and-mirrors) |
-| `OSSIQ_NPM_SCOPED_REGISTRIES` | — | none | npm registry for each scope, as JSON: `{"@acme": "https://npm.pkg.github.com"}`. See [Scoped registries](npm-and-pnpm.md#scoped-registries) |
-| `OSSIQ_PYPI_JSON_URL` | — | `https://pypi.org/pypi` | PyPI JSON API |
-| `OSSIQ_PYPI_SIMPLE_URL` | — | `https://pypi.org/simple` | PyPI Simple API |
+| `OSSIQ_NPM_REGISTRY_URL` | — | `https://registry.npmjs.org` | npm registry. See [Which registry OSS IQ asks](../private-registries/npm-registries.md#which-registry-oss-iq-asks) |
+| `OSSIQ_NPM_SCOPED_REGISTRIES` | — | none | npm registry for each scope, as JSON: `{"@acme": "https://npm.pkg.github.com"}`. See [Scoped registries](../private-registries/npm-registries.md#scoped-registries) |
+| `OSSIQ_PYPI_JSON_URL` | — | Derived from `OSSIQ_PYPI_SIMPLE_URL`: `<prefix>/pypi` for `<prefix>/simple`, none otherwise | PyPI JSON API of the default index. See [Where release data comes from](../private-registries/python-indexes.md#where-release-data-comes-from) |
+| `OSSIQ_PYPI_SIMPLE_URL` | — | `https://pypi.org/simple` | PyPI Simple API of the default index. See [Which index OSS IQ asks](../private-registries/python-indexes.md#which-index-oss-iq-asks) |
+| `OSSIQ_PYPI_PACKAGE_INDEXES` | — | none | PyPI Simple API for each package pinned to an index, as JSON: `{"acme-lib": "https://pkgs.example/acme/simple"}`. See [Indexes beside the default one](../private-registries/python-indexes.md#indexes-beside-the-default-one) |
+| `OSSIQ_PYPI_EXTRA_INDEX_URLS` | — | none | PyPI Simple APIs asked for every package before the default one, in order, as JSON: `["https://pkgs.example/acme/simple"]` |
 | `OSSIQ_OSV_API_URL` | — | `https://api.osv.dev/v1` | OSV API |
 | `OSSIQ_EPSS_API_URL` | — | `https://api.first.org/data/v1/epss` | EPSS API |
 | `OSSIQ_GITHUB_API_URL` | — | `https://api.github.com` | GitHub API. The login still uses github.com |
@@ -217,7 +220,7 @@ serves it, unless `registries.share-private-names-with` names the service:
 
 | Source | What it receives | A private package's name |
 |---|---|---|
-| Your package registry | Each package name, to read its metadata | Sent: the registry is how OSS IQ reads the package. A private package routed to the default public registry reaches that registry too |
+| Your package registry | Each package name, to read its metadata | Sent: the registry is how OSS IQ reads the package. A private package routed to the default public registry reaches that registry too. With an extra PyPI index, every name not pinned to an index is asked there before the default one, as uv asks it |
 | [OSV](https://osv.dev/) | Package name and version | Withheld unless `osv` is shared. The package then shows no CVEs, and the report warns that they weren't checked |
 | [EPSS](https://www.first.org/epss/) | CVE IDs only | Never sent: EPSS receives no package names |
 | [GitHub](https://github.com/) | The repository each package's registry entry names | Withheld unless `github` is shared. The package reads "Private, not sent to GitHub" in the signal coverage panel |
@@ -228,43 +231,6 @@ A private package also gets no registry page link in the report, because the pub
 
 ## Private registries and mirrors
 
-A scan follows the registry your package manager installs from, so a project that uses a mirror gets
-its data from that mirror. OSS IQ reads the registry from the project's own config:
-
-| Package manager | OSS IQ reads |
-|---|---|
-| npm, pnpm | `registry` and `@scope:registry` from the `npm_config_registry` variable, then the project `.npmrc`, your user `.npmrc` and the global `npmrc`. See [Which registry OSS IQ asks](npm-and-pnpm.md#which-registry-oss-iq-asks) and [Scoped registries](npm-and-pnpm.md#scoped-registries) |
-| uv | `UV_DEFAULT_INDEX`, then `UV_INDEX_URL`, then the `[[tool.uv.index]]` entry with `default = true`, then `index-url`, in the project's, your user's and the system's uv settings |
-| pip | `index-url` from `pip config list`: `PIP_INDEX_URL`, then the `[install]` section of your config, then `[global]` |
-
-A URL you set yourself wins. Set an `OSSIQ_*` variable from the [Settings](#settings) table, in the
-environment or the config file, and it replaces what the project names for that source. The other
-sources keep following the project.
-
-PyPI has two endpoints, and an index names only one. OSS IQ takes the Simple API from the index URL.
-When that URL ends in `/simple`, it also derives the JSON API: `https://mirror.example/simple` gives
-`https://mirror.example/pypi`. For any other URL, such as `https://mirror.example/root/pypi/+simple/`,
-OSS IQ changes neither PyPI setting. Set `OSSIQ_PYPI_SIMPLE_URL` and `OSSIQ_PYPI_JSON_URL` yourself.
-
-npm and pnpm log in to the registry the way npm does, from the same `.npmrc` lines. See
-[Logging in to the registry](npm-and-pnpm.md#logging-in-to-the-registry). OSS IQ asks PyPI indexes
-without logging in. The scan keeps its own setting, which is the public registry unless you set one,
-when:
-
-- the URL isn't `http` or `https`, for example a `${VAR}` that isn't set;
-- the URL is a PyPI index that holds credentials (`https://user:pass@host/`);
-- the URL is a PyPI index that doesn't end in `/simple`.
-
-`--debug` logs each registry OSS IQ skips and why.
-
-A registry can still refuse a package it serves to others. OSS IQ leaves that package out of the
-report and lists it under *Ignored Dependencies* with the cause: not found, or refused. When the
-registry does not list the installed version of a package, the report warns that your registry
-may have blocked or removed it. When the registry refuses every package, the scan stops with
-"Registry Refused Access" and names the host. See [Partial data](../recommendations/partial-data.md).
-
-These aren't supported:
-
-- `--index-url` lines inside a `requirements.txt`;
-- an index that serves only the Simple API, because OSS IQ reads package metadata from the PyPI JSON
-  API.
+A scan follows the registry your package manager installs from, with the login it sends, and never
+falls back to the public registry. The rules for each package manager, setups for common registries
+and CI, and what isn't supported are in [Private registries](../private-registries/index.md).

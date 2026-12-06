@@ -29,7 +29,8 @@ version parsing. This page lists every verdict it returns at each tier.
 
 Two words recur in the tables. A release is *CVE-clear* when none of the exploitable CVEs found
 for the installed version affects it. A release is *aged* when it is at least as old as the
-cooldown; a release with no publish date counts as aged.
+cooldown; a release with no publish date counts as aged, though a uv `exclude-newer` or a pip
+`uploaded-prior-to` still holds it back (see [Update rules](../reference/update-rules.md)).
 
 The rung says where a release sits relative to the range your manifest declares:
 

@@ -160,8 +160,10 @@ also construct `Settings(...)` directly, which reads only the environment.
 | `debug` | `False` | Enable debug logging |
 | `traceback` | `False` | Show full traceback on error instead of logging to file |
 | `npm_registry_url` | `https://registry.npmjs.org` | npm registry base URL |
-| `pypi_json_url` | `https://pypi.org/pypi` | PyPI JSON API base URL |
+| `pypi_json_url` | `https://pypi.org/pypi` | PyPI JSON API base URL, or `None` for an index that has none |
 | `pypi_simple_url` | `https://pypi.org/simple` | PyPI Simple API base URL |
+| `pypi_package_indexes` | none | PyPI Simple API URL for each package pinned to an index |
+| `pypi_extra_index_urls` | none | PyPI Simple API URLs asked for every package before the default one |
 | `osv_api_url` | `https://api.osv.dev/v1` | OSV API base URL |
 | `epss_api_url` | `https://api.first.org/data/v1/epss` | EPSS API URL |
 | `github_api_url` | `https://api.github.com` | GitHub API base URL. The login still uses github.com |

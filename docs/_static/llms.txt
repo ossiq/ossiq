@@ -7,7 +7,7 @@
 OSS IQ is a Software Composition Analysis (SCA) tool for platform engineers and development teams. It goes beyond vulnerability scanning. Before you change a dependency, it shows what the upgrade moves across the dependency graph. It also shows whether a package is worth depending on at all.
 
 - Scans project manifest files (package.json with package-lock.json; pyproject.toml with uv.lock; pylock.toml; requirements.txt)
-- Cross-references against public package registries (npm, PyPI), CVE databases, GitHub repository details and changelog IQ maintenance verdicts; `--disable-ossiq-api` keeps a scan on the registries, OSV, EPSS and GitHub and measures maintenance on your machine
+- Cross-references the registry the project installs from (npm, PyPI, or a private registry or mirror), CVE databases, GitHub repository details and changelog IQ maintenance verdicts; `--disable-ossiq-api` keeps a scan on the registries, OSV, EPSS and GitHub and measures maintenance on your machine
 - Reports a next action per package, plus a repository-stability verdict (`retain`, `patch`, `refactor` or `evict`) built from exploit probability and upstream maintenance
 - Supports JavaScript (npm, pnpm) and Python (uv, pip lock, pip) ecosystems
 - Outputs reports as terminal console, HTML, JSON, or a compact agent format
@@ -56,6 +56,12 @@ Source: the Round 3 agent benchmark of 28 September 2026, with 60 sessions acros
 - [Resolve a blocked update or a peer problem](https://ossiq.dev/how-to/resolve-blocked-updates.html): Move past a transitive constraint, fix a peer violation, or repair an unresolved peer
 - [Set a supply-chain policy](https://ossiq.dev/how-to/set-a-supply-chain-policy.html): Refuse versions that are too new or lack the build or source evidence you require, with a committed `.ossiq.yaml`
 - [Upgrade one package at a time](https://ossiq.dev/how-to/upgrade-step-by-step.html): Step through updates with `ossiq upgrade`: preview, install, test, then keep, roll back or skip each one, by hand or with a coding agent
+- [Private registries](https://ossiq.dev/private-registries/index.html): What OSS IQ follows when a project installs from Artifactory, Nexus, GitHub Packages, GitLab or another mirror, and the three rules it keeps: the same registry and login, no fallback to npmjs or pypi.org, private names kept off public services
+- [Scan a project that uses a private registry](https://ossiq.dev/private-registries/use-cases.html): One company registry, a private npm scope, a private Python index beside PyPI, a registry that blocks versions, CI logins for GitHub Actions and GitLab, and troubleshooting "Registry Refused Access" and "Unusable Registry URL"
+- [npm and pnpm registries](https://ossiq.dev/private-registries/npm-registries.html): Which registry OSS IQ asks for each package, scoped registries, mirrored scopes, `.npmrc` logins, and what a 401, a 403 or an unusable URL does
+- [Python indexes](https://ossiq.dev/private-registries/python-indexes.html): Which uv or pip index OSS IQ asks, extra and pinned indexes, where release data comes from, logins, and refusals
+- [What OSS IQ doesn't support with private registries](https://ossiq.dev/private-registries/limits.html): Package managers, options, logins and index features OSS IQ doesn't follow, which of them send names to the default registry, and what to do
+- [How OSS IQ treats a private registry](https://ossiq.dev/private-registries/how-it-works.html): Why the registry is the source of truth, why there is no fallback, how a name becomes private, and what that risks
 - [Verifying a release](https://ossiq.dev/how-to/verifying-a-release.html): Check the signed SLSA build provenance of an installed artifact with `gh attestation verify`
 - [Explanation](https://ossiq.dev/explanation/index.html): Map of the explanation pages, in the order of a run: what OSS IQ measures, how it picks an update, and what it writes
 - [The update pyramid](https://ossiq.dev/recommendations/update-pyramid.html): The five update strategy tiers, how far each one reaches, and what choosing a tier risks
@@ -64,12 +70,12 @@ Source: the Round 3 agent benchmark of 28 September 2026, with 60 sessions acros
 - [Cooldown](https://ossiq.dev/explanation/cooldown.html): Why a release must age 7 days before OSS IQ recommends it, and what skips the wait
 - [Reference](https://ossiq.dev/reference.html): Map of the reference pages, grouped by what you have in front of you: a command, a report, a rule, or code
 - [Commands](https://ossiq.dev/reference/commands.html): Every command with its arguments, options and exit codes
-- [Configuration](https://ossiq.dev/reference/configuration.html): Global flags (including `--disable-ossiq-api`), `OSSIQ_*` environment variables, the config file, GitHub token precedence, the hosts a scan calls, and private registries and mirrors
+- [Configuration](https://ossiq.dev/reference/configuration.html): Global flags (including `--disable-ossiq-api`), `OSSIQ_*` environment variables, the config file, GitHub token precedence, and the hosts a scan calls and what each receives
 - [Console and HTML reports](https://ossiq.dev/reference/reports.html): Every column, marker and sub-row of `ossiq status`, `ossiq info` and the HTML report
 - [JSON export and agent format](https://ossiq.dev/reference/export-and-agent-format.html): Every field of the `ossiq export` file, the `--format agent` decision, and the MCP tools
 - [Update rules](https://ossiq.dev/reference/update-rules.html): The five update strategy tiers, the version ladder, and the solver's cooldown, CVE, peer and override rules
 - [Constraints, overrides and aliases](https://ossiq.dev/reference/constraints.html): The five constraint types, pip and uv constraint settings, npm and pnpm `overrides` and package aliases
-- [npm and pnpm projects](https://ossiq.dev/reference/npm-and-pnpm.html): How OSS IQ tells an npm project from a pnpm one, which files and registry it reads, and what `apply` and `add` write and run
+- [npm and pnpm projects](https://ossiq.dev/reference/npm-and-pnpm.html): How OSS IQ tells an npm project from a pnpm one, which files it reads, and what `apply` and `add` write and run
 - [Python API](https://ossiq.dev/reference/python-api.html): `scan()`, `ScanResult`, `ScanRecord`, `Settings` and the other types you can import
 - [Stability guarantees](https://ossiq.dev/reference/stability.html): What stays the same across releases: the export schema, the CLI interface and repeatable scans
 - [Tutorials](https://ossiq.dev/tutorials/): Step-by-step guides for common use cases
@@ -104,6 +110,9 @@ Each documentation page is also published as plain Markdown. Replace `<page>.htm
 - [Resolve a blocked update or a peer problem](https://ossiq.dev/_sources/how-to/resolve-blocked-updates.md.txt)
 - [Set a supply-chain policy](https://ossiq.dev/_sources/how-to/set-a-supply-chain-policy.md.txt)
 - [Verifying a release](https://ossiq.dev/_sources/how-to/verifying-a-release.md.txt)
+- [Private registries](https://ossiq.dev/_sources/private-registries/index.md.txt)
+- [Scan a project that uses a private registry](https://ossiq.dev/_sources/private-registries/use-cases.md.txt)
+- [What OSS IQ doesn't support with private registries](https://ossiq.dev/_sources/private-registries/limits.md.txt)
 - [Tutorial: first analysis](https://ossiq.dev/_sources/tutorials/tutorial-first-analysis.md.txt)
 - [Tutorial: GitHub Actions](https://ossiq.dev/_sources/tutorials/tutorial-github-actions.md.txt)
 

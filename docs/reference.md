@@ -16,7 +16,7 @@ see [Explanation](explanation/index.md).
 | Page | Look here for |
 |---|---|
 | [Commands](reference/commands.md) | Every command, with its arguments, options and exit codes |
-| [Configuration](reference/configuration.md) | Global flags, `OSSIQ_*` environment variables, the config file, GitHub tokens, the hosts a scan calls, and private registries |
+| [Configuration](reference/configuration.md) | Global flags, `OSSIQ_*` environment variables, the config file, GitHub tokens, and the hosts a scan calls. Private registries have [their own section](private-registries/index.md) |
 
 ```{toctree}
 :hidden:
@@ -85,6 +85,7 @@ reference/stability
 | `--silent`, `--show-progress`, or a step list that is missing | [Progress display](reference/reports.md#progress-display) |
 | A warning that says *Run again with --verbose* | [Partial-data warning](reference/reports.md#partial-data-warning) |
 | `✗ violation` or a `missing peer` row | [Peer Constraint Status](reference/reports.md#peer-constraint-status) |
+| "Registry Refused Access" or "Unusable Registry URL" | [Troubleshoot a private registry scan](private-registries/use-cases.md#troubleshoot-a-private-registry-scan) |
 | A field that is missing from your export | [Profiles](reference/export-and-agent-format.md#profiles) |
 | A `next_action` an agent received | [Agent format](reference/export-and-agent-format.md#agent-format) |
 | A recommendation older than the latest version | [Cooldown](reference/update-rules.md#cooldown) |

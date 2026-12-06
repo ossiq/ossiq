@@ -112,16 +112,22 @@ If the agent needs a GitHub login, it shows you the code and retries after you a
 
 | Ecosystem | Supported | Not yet |
 |---|---|---|
-| JavaScript | [npm](https://docs.npmjs.com/cli/v11/commands/npm) (`package.json` + `package-lock.json`), [pnpm](https://pnpm.io/) (`package.json` + `pnpm-lock.yaml`) | — |
+| JavaScript | [npm](https://docs.npmjs.com/cli/v11/commands/npm) (`package.json` + `package-lock.json`), [pnpm](https://pnpm.io/) (`package.json` + `pnpm-lock.yaml`) | [Yarn](https://yarnpkg.com/): read as an npm project, without `yarn.lock` |
 | Python | [uv](https://docs.astral.sh/uv/) (`pyproject.toml` + `uv.lock`), [pip lock](https://pip.pypa.io/en/stable/cli/pip_lock/) (`pylock.toml`), [pip](https://pip.pypa.io/en/stable/reference/requirements-file-format/) (`requirements.txt`) | [Poetry](https://python-poetry.org/): export to `pylock.toml` instead |
 
 Data comes from [OSV](https://osv.dev/), the [npm registry](https://www.npmjs.com/),
 [PyPI](https://pypi.org/) and [GitHub](https://github.com/).
 
 OSS IQ scans a project against the mirror or private registry it installs from. It reads the
-registry where your package manager does: `.npmrc` for npm and pnpm, the default index for uv, and
-pip's `index-url`. It skips a registry that needs a login and asks the public one.
-See [Private registries and mirrors](https://ossiq.dev/reference/configuration.html#private-registries-and-mirrors).
+registry and its login where your package manager does:
+
+- `.npmrc` for npm and pnpm;
+- the indexes, `UV_INDEX_<NAME>_*` variables, `~/.netrc`, `uv auth login` store and keyring for uv;
+- pip's config, `~/.netrc` and keyring for pip.
+
+It never falls back to the public registry, and it keeps private package names off public services.
+See [Private registries](https://ossiq.dev/private-registries/index.html), and what it
+[doesn't support](https://ossiq.dev/private-registries/limits.html).
 
 ## Documentation
 
@@ -129,6 +135,8 @@ See [Private registries and mirrors](https://ossiq.dev/reference/configuration.h
 - [Log in to GitHub](https://ossiq.dev/how-to/github-login.html)
 - [Set a supply-chain policy](https://ossiq.dev/how-to/set-a-supply-chain-policy.html)
 - [Upgrade one package at a time](https://ossiq.dev/how-to/upgrade-step-by-step.html)
+- [Private registries](https://ossiq.dev/private-registries/index.html): Artifactory, Nexus, GitHub Packages,
+  GitLab and other mirrors, with CI logins and what isn't supported
 - [Reference](https://ossiq.dev/reference.html)
 - [Explanation](https://ossiq.dev/explanation/index.html), starting with
   [the update pyramid](https://ossiq.dev/recommendations/update-pyramid.html)

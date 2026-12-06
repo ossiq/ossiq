@@ -8,6 +8,7 @@ title: OSS IQ
 
 getting-started
 how-to/index
+private-registries/index
 explanation/index
 reference
 tutorials/index

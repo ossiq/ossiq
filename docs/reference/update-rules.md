@@ -130,7 +130,7 @@ old (default 7). A settled `0.9.0` is preferred over a two-day-old `0.10.0`.
 |---|---|
 | Every reachable version is younger than the cooldown | No version is recommended. `status` shows a blank *Recommended* cell and **Wait for cooldown**; `plan` lists the package under *Held for cooldown* |
 | A transitive candidate is younger than the cooldown | The solver penalizes it heavily. If it is still the pick after solving, it is withheld the same way |
-| A version has no publish date in the registry | It is never withheld |
+| A version has no publish date in the registry | The cooldown never withholds it. A uv `exclude-newer` or pip `uploaded-prior-to` still does, because both refuse a file with no upload time |
 
 See [Cooldown](../explanation/cooldown.md) for why.
 

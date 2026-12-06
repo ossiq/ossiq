@@ -92,6 +92,9 @@ Supported manifests are the ones your package manager already writes: for **npm*
 [requirements.txt](https://pip.pypa.io/en/stable/reference/requirements-file-format/).
 [npm and pnpm projects](reference/npm-and-pnpm.md) says how OSS IQ tells the two apart.
 
+A project that installs from Artifactory, Nexus, GitHub Packages, GitLab or another mirror scans
+against that registry with your package manager's login. See [Private registries](private-registries/index.md).
+
 The report gives you a project-level risk score, then breaks it down per package into security
 signals (vulnerabilities) and maintenance signals (activity, overhead, health):
 
