@@ -11,12 +11,24 @@ It reads /scenario/data.json, which qa/smoke_services.py wrote, and answers:
     /pypistats/..., /npm-downloads/...   download counts
     /changelogiq/..., /github/...        404: the scenarios name no repository, so a scan never needs them
 
+On the host `acme-pypi` it is a private index laid out the way GitLab's is: every request needs a login,
+the Simple page is PEP 503 HTML with no upload times, the wheels sit under /files (outside the index
+path) and are served by Range, and there is no JSON API. Only the packages `data.json` lists under
+`pypi_private` exist there, and none of them exists on the public host.
+
 Everything else (the wheels under /packages, /health) goes to pypiserver. It sends neither PEP 691
 nor upload times, which is the reason for the wrapper. Every request is logged to stderr.
+
+`/_received` answers a client with the names it sent to the public index and the data APIs since
+it last asked, one `service:name` a line (`osv:acme-lib`), and forgets them. A step checks with it
+that a private name never left the private registry: Docker gives each step's container its own
+address, so cases running side by side don't see each other's names.
 
 Stdlib only, apart from pypiserver in /opt/qa-services: the offline tests load this file by path.
 """
 
+import base64
+import html
 import importlib
 import json
 import os
@@ -32,6 +44,9 @@ PORT = 8080
 DATA_FILE = Path(os.environ.get("SCENARIO_DATA", "/scenario/data.json"))
 PACKAGES_DIR = Path("/scenario/packages")
 SIMPLE_JSON = "application/vnd.pypi.simple.v1+json"
+PRIVATE_HOST = "acme-pypi"
+# A throwaway login for a network that has no route out: the cases name it, so nothing is hidden.
+PRIVATE_LOGIN = "Basic " + base64.b64encode(b"ci:acme-pypi-pass").decode()
 
 WsgiApp = Callable[[Mapping[str, Any], Callable[..., Any]], Iterable[bytes]]
 
@@ -106,12 +121,44 @@ def pypi_json(name: str, project: Mapping[str, Any], base: str, version: str | N
     return body
 
 
+def private_page(project: Mapping[str, Any], base: str) -> str:
+    """The PEP 503 page of a project on the private host: one anchor per wheel, and not a word about upload times."""
+    anchors = "".join(
+        f'<a href="{base}/files/{entry["filename"]}#sha256={entry["sha256"]}" '
+        f'data-requires-python="{html.escape(project["requires_python"])}">{entry["filename"]}</a><br/>\n'
+        for entry in project["files"]
+    )
+    return f"<!DOCTYPE html>\n<html><body>\n{anchors}</body></html>\n"
+
+
+def byte_range(spec: str | None, size: int) -> tuple[int, int] | None:
+    """The (first, last) byte of a `Range: bytes=...` header, or None when there is none to honour."""
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", spec or "")
+    if not match or not any(match.groups()):
+        return None
+    first, last = match.groups()
+    if not first:
+        return max(size - int(last), 0), size - 1
+    return int(first), min(int(last) if last else size - 1, size - 1)
+
+
 def make_app(data: Mapping[str, Any], fallback: WsgiApp) -> WsgiApp:
     """Build the app over *data*, handing every route it does not own to *fallback*."""
 
-    def reply(start_response: Callable[..., Any], status: str, body: Any, content_type: str = "application/json"):
-        payload = json.dumps(body).encode()
-        start_response(status, [("Content-Type", content_type), ("Content-Length", str(len(payload)))])
+    def reply(
+        start_response: Callable[..., Any],
+        status: str,
+        body: Any,
+        content_type: str = "application/json",
+        headers: list[tuple[str, str]] | None = None,
+        *,
+        raw: bool = False,
+    ):
+        """Answer with *body*: JSON-encoded unless it is already `bytes`, or text with `raw`."""
+        payload = body if isinstance(body, bytes) else body.encode() if raw else json.dumps(body).encode()
+        start_response(
+            status, [("Content-Type", content_type), ("Content-Length", str(len(payload))), *(headers or [])]
+        )
         return [payload]
 
     def not_found(start_response: Callable[..., Any]):
@@ -130,9 +177,53 @@ def make_app(data: Mapping[str, Any], fallback: WsgiApp) -> WsgiApp:
             )
         return {"results": results}
 
+    def private(environ: Mapping[str, Any], start_response: Callable[..., Any], path: str, base: str):
+        """The `acme-pypi` host: nothing without the login, then pages, wheels and a 404 for the rest."""
+        if environ.get("HTTP_AUTHORIZATION") != PRIVATE_LOGIN:
+            start_response("401 Unauthorized", [("WWW-Authenticate", 'Basic realm="acme"'), ("Content-Length", "0")])
+            return [b""]
+        if match := re.fullmatch(r"/simple/([^/]+)/?", path):
+            project = data.get("pypi_private", {}).get(canonical(match[1]))
+            if project is None:
+                return not_found(start_response)
+            return reply(start_response, "200 OK", private_page(project, base), "text/html", raw=True)
+        if (match := re.fullmatch(r"/files/([^/]+)", path)) and (PACKAGES_DIR / match[1]).is_file():
+            body = (PACKAGES_DIR / match[1]).read_bytes()
+            if span := byte_range(environ.get("HTTP_RANGE"), len(body)):
+                first, last = span
+                headers = [("Content-Range", f"bytes {first}-{last}/{len(body)}")]
+                return reply(start_response, "206 Partial Content", body[first : last + 1], "application/zip", headers)
+            return reply(start_response, "200 OK", body, "application/zip")
+        return not_found(start_response)
+
+    # What each client asked the public stand-ins about, as `service:name`, until it reads it back.
+    received: dict[str, list[str]] = {}
+
+    def record(environ: Mapping[str, Any], service: str, names: Iterable[str]) -> None:
+        received.setdefault(environ.get("REMOTE_ADDR", ""), []).extend(f"{service}:{name}" for name in names)
+
+    def public_names(environ: Mapping[str, Any], path: str) -> None:
+        """Note a name that reached the public index or a data API, by the client that sent it."""
+        if match := re.fullmatch(r"/(?:simple|pypi)/([^/]+)(?:/.*)?", path):
+            record(environ, "pypi", [canonical(match[1])])
+        elif match := re.fullmatch(r"/pypistats/packages/([^/]+)/recent|/npm-downloads/point/last-month/(.+)", path):
+            record(environ, "downloads", [match[1] or match[2]])
+        elif match := re.fullmatch(r"/(changelogiq|github)/(.+)", path):
+            record(environ, match[1], [match[2]])
+
     def app(environ: Mapping[str, Any], start_response: Callable[..., Any]):
         path = environ["PATH_INFO"]
-        base = f"{environ['wsgi.url_scheme']}://{environ.get('HTTP_HOST', f'pypi:{PORT}')}"
+        host = environ.get("HTTP_HOST", f"pypi:{PORT}")
+        base = f"{environ['wsgi.url_scheme']}://{host}"
+
+        if host.partition(":")[0] == PRIVATE_HOST:
+            return private(environ, start_response, path, base)
+
+        if path == "/_received":
+            # Read and forget: a later container on the same address starts clean.
+            names = received.pop(environ.get("REMOTE_ADDR", ""), [])
+            return reply(start_response, "200 OK", "".join(f"{name}\n" for name in names), "text/plain", raw=True)
+        public_names(environ, path)
 
         if match := re.fullmatch(r"/simple/([^/]+)/?", path):
             project = data["pypi"].get(canonical(match[1]))
@@ -146,10 +237,11 @@ def make_app(data: Mapping[str, Any], fallback: WsgiApp) -> WsgiApp:
         if path == "/osv/v1/querybatch" and environ["REQUEST_METHOD"] == "POST":
             length = int(environ.get("CONTENT_LENGTH") or 0)
             queries = json.loads(environ["wsgi.input"].read(length))["queries"]
+            record(environ, "osv", [query["package"]["name"] for query in queries])
             return reply(start_response, "200 OK", osv_querybatch(queries))
         if match := re.fullmatch(r"/osv/v1/vulns/(.+)", path):
-            record = data["osv"]["vulns"].get(match[1])
-            return reply(start_response, "200 OK", record) if record else not_found(start_response)
+            vuln = data["osv"]["vulns"].get(match[1])
+            return reply(start_response, "200 OK", vuln) if vuln else not_found(start_response)
         if path == "/epss":
             wanted = re.search(r"(?:^|&)cve=([^&]*)", environ.get("QUERY_STRING", ""))
             ids = wanted[1].replace("%2C", ",").split(",") if wanted else []

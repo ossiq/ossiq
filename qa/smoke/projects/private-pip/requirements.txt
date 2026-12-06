@@ -1,0 +1,3 @@
+--extra-index-url http://${ACME_USER}:${ACME_PASSWORD}@acme-pypi:8080/simple
+acme-lib==1.0.0
+ossiq-fx-open==1.0.0

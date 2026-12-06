@@ -1,0 +1,10 @@
+[project]
+name = "smoke-nexus-uv"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["acme-nexus-lib>=1.0.0", "ossiq-fx-nexus>=1.0.0"]
+
+[[tool.uv.index]]
+name = "nexus"
+url = "http://nexus:8081/repository/pypi-all/simple"
+default = true

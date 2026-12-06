@@ -7,6 +7,7 @@ internal Docker network that has no route to the internet:
     verdaccio   the npm registry (Verdaccio 7.1.2, no uplinks, storage seeded from disk)
     pypi        PEP 691 / PyPI JSON / pypiserver, one container with qa/services/serve.py ...
     mocks       ... which is also OSV, EPSS, download counts, and a 404 for GitHub and changelog IQ
+    nexus       Nexus Repository Community Edition, only when a case names the `nexus` scenario
 
 Real uv, pip, npm and pnpm install from these, so a refused install is the package manager's own, and
 a request that tries to leave the network fails the case. Ages are written as `-3d` and resolved once
@@ -20,6 +21,7 @@ import io
 import json
 import logging
 import re
+import shlex
 import subprocess
 import tarfile
 import tomllib
@@ -41,6 +43,16 @@ VERDACCIO_URL = "http://verdaccio:4873"
 PYPI_URL = "http://pypi:8080"
 MOCKS_URL = "http://mocks:8080"
 HEALTH_CHECKS = (f"{VERDACCIO_URL}/-/ping", f"{PYPI_URL}/health")
+NEXUS_IMAGE = "sonatype/nexus3:3.99.0"
+NEXUS_URL = "http://nexus:8081"
+# The image's documented first login, kept by NEXUS_SECURITY_RANDOMPASSWORD=false; the network is internal.
+NEXUS_ADMIN = "admin:admin123"
+NEXUS_ENV = (
+    "NEXUS_SECURITY_RANDOMPASSWORD=false",
+    # The image sizes its heap at 2.7 GB, and the cases' containers run beside it.
+    "INSTALL4J_ADD_VM_PARAMS=-Xms512m -Xmx1g -XX:MaxDirectMemorySize=1g"
+    " -Djava.util.prefs.userRoot=/nexus-data/javaprefs",
+)
 # Verdaccio's image runs as this uid, and writes into its config and storage while it serves.
 VERDACCIO_UID = 10001
 REQUIRES_PYTHON = ">=3.9"
@@ -332,11 +344,14 @@ def seed(scenario: Scenario, root: Path, now: datetime) -> None:
     (root / "verdaccio" / "conf" / "config.yaml").write_text(VERDACCIO_CONFIG, encoding="utf-8")
     (root / "packages").mkdir()
     pypi: dict[str, Any] = {}
+    pypi_private: dict[str, Any] = {}
     for package in scenario.packages:
         write_verdaccio(package, root / "verdaccio", now)
         # A scope is an npm idea: PyPI has no name for it.
         if not package.name.startswith("@"):
-            pypi[canonicalize_name(package.name)] = write_pypi(package, root / "packages", now)
+            # `acme-*` lives on the private index only (`acme-pypi`, see qa/services/serve.py), never the public one.
+            target = pypi_private if package.name.startswith("acme-") else pypi
+            target[canonicalize_name(package.name)] = write_pypi(package, root / "packages", now)
     open_up(root / "verdaccio")
 
     affected: dict[str, dict[str, dict[str, list[str]]]] = {"npm": {}, "PyPI": {}}
@@ -349,11 +364,80 @@ def seed(scenario: Scenario, root: Path, now: datetime) -> None:
     data = {
         "now": now.isoformat(),
         "pypi": pypi,
+        "pypi_private": pypi_private,
         "osv": {"affected": affected, "vulns": {a.id: osv_record(a, scenario) for a in scenario.advisories}},
         "epss": {alias: a.epss for a in scenario.advisories for alias in a.aliases if alias.startswith("CVE-")},
         "downloads": {package.name: package.downloads for package in scenario.packages},
     }
     (root / "data.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def seed_nexus(scenario: Scenario, directory: Path) -> str:
+    """Write *scenario*'s packages under *directory* and return the script that loads them into Nexus.
+
+    The script runs on the network with *directory* at `/seed`. Each format gets a `-private` hosted
+    repository (the `@acme/` and `acme-` packages), a `-public-copy` one (the rest) and an `-all` group
+    over both. Anonymous access is off already: alice reads everything, and bob everything but
+    `@acme/nexus-secret`, which Nexus refuses him with a 403.
+    """
+    api = f"{NEXUS_URL}/service/rest/v1"
+    admin = ["curl", "-fsS", "-u", NEXUS_ADMIN]
+
+    def call(method: str, path: str, body: Any) -> str:
+        headers = ["-o", "/dev/null", "-X", method, "-H", "content-type: application/json"]
+        return shlex.join([*admin, *headers, "-d", json.dumps(body), f"{api}/{path}"])
+
+    def role(name: str, privileges: list[str]) -> str:
+        return call("POST", "security/roles", {"id": name, "name": name, "description": "", "privileges": privileges})
+
+    def reads(fmt: str) -> list[str]:
+        return [f"nx-repository-view-{fmt}-{fmt}-all-{action}" for action in ("read", "browse")]
+
+    storage = {"blobStoreName": "default", "strictContentTypeValidation": True}
+    lines = [
+        # Community Edition refuses uploads until its EULA is accepted; the project owner agreed to it for these runs.
+        f'curl -fsS -u {NEXUS_ADMIN} {api}/system/eula | sed -E \'s/"accepted" *: *false/"accepted": true/\''
+        f" | curl -fsS -u {NEXUS_ADMIN} -X POST -H 'content-type: application/json' -d @- {api}/system/eula",
+        call("PUT", "security/realms/active", ["NexusAuthenticatingRealm", "NpmToken"]),  # NpmToken: npm's Bearer login
+    ]
+    for fmt in ("npm", "pypi"):
+        for kind in ("private", "public-copy"):
+            hosted = {"name": f"{fmt}-{kind}", "online": True, "storage": {**storage, "writePolicy": "allow"}}
+            lines.append(call("POST", f"repositories/{fmt}/hosted", hosted))
+        members = {"memberNames": [f"{fmt}-private", f"{fmt}-public-copy"]}
+        group = {"name": f"{fmt}-all", "online": True, "storage": storage, "group": members}
+        lines.append(call("POST", f"repositories/{fmt}/group", group))
+    selector = {"name": "not-nexus-secret", "description": "", "expression": 'path =~ "^(?!/@acme/nexus-secret).*"'}
+    not_secret = {
+        "name": "npm-all-not-secret", "description": "", "actions": ["READ", "BROWSE"],
+        "format": "npm", "repository": "npm-all", "contentSelector": "not-nexus-secret",
+    }  # fmt: skip
+    lines += [
+        call("POST", "security/content-selectors", selector),
+        call("POST", "security/privileges/repository-content-selector", not_secret),
+        role("qa-all", reads("npm") + reads("pypi")),
+        role("qa-no-secret", ["npm-all-not-secret", *reads("pypi")]),
+    ]
+    for user, user_role in (("alice", "qa-all"), ("bob", "qa-no-secret")):
+        account = {
+            "userId": user, "firstName": user, "lastName": "qa", "emailAddress": f"{user}@example.invalid",
+            "password": f"{user}-pass-123", "status": "active", "roles": [user_role],
+        }  # fmt: skip
+        lines.append(call("POST", "security/users", account))
+    for package in scenario.packages:
+        kind = "private" if package.name.startswith(("@acme/", "acme-")) else "public-copy"
+        for release in package.releases:
+            # `%2f`: a scoped tarball and an unscoped one would otherwise share a file name.
+            tarball = f"{package.name.replace('/', '%2f')}-{release.version}.tgz"
+            uploads = [("npm", tarball, npm_tarball(package.name, release.version))]
+            if not package.name.startswith("@"):
+                wheel_name = f"{package.name.replace('-', '_')}-{release.version}-py3-none-any.whl"
+                uploads.append(("pypi", wheel_name, wheel(package.name, release.version)))
+            for fmt, filename, content in uploads:
+                (directory / filename).write_bytes(content)
+                asset = f"{fmt}.asset=@/seed/{filename}"
+                lines.append(shlex.join([*admin, "-F", asset, f"{api}/components?repository={fmt}-{kind}"]))
+    return "\n".join(lines)
 
 
 def network_name(run_id: str) -> str:
@@ -381,8 +465,8 @@ def start(
 def scenario_services(scenario: Scenario, run_dir: Path, run_id: str, image: str, now: datetime) -> Generator[str]:
     """Seed *scenario*, start its services, and yield the name of the internal network they are on.
 
-    On exit both containers' logs are saved next to the run's other logs, then the containers and the
-    network are removed, whether the run passed or not.
+    Nexus starts too when the scenario includes `nexus`. On exit every container's log is saved next to
+    the run's other logs, then the containers and the network are removed, whether the run passed or not.
 
     Args:
         scenario: The scenario every case of this run shares.
@@ -398,6 +482,13 @@ def scenario_services(scenario: Scenario, run_dir: Path, run_id: str, image: str
     seed(scenario, root, now)
     network = network_name(run_id)
     containers = {"verdaccio": f"{network}-verdaccio", "services": f"{network}-services"}
+    health_checks = HEALTH_CHECKS
+    nexus_script = None
+    if "nexus" in scenario.name.split("+"):
+        (root / "nexus").mkdir()
+        nexus_script = seed_nexus(load_scenario(SCENARIOS_DIR / "nexus.toml"), root / "nexus")
+        containers["nexus"] = f"{network}-nexus"
+        health_checks += (f"{NEXUS_URL}/service/rest/v1/status/writable",)
     docker("network", "create", "--internal", network)
     try:
         verdaccio_mounts = {
@@ -409,12 +500,46 @@ def scenario_services(scenario: Scenario, run_dir: Path, run_id: str, image: str
         start(network, containers["verdaccio"], ("verdaccio", "acme"), verdaccio_mounts, VERDACCIO_IMAGE)
         service_mounts = {root / "packages": "/scenario/packages:ro", root / "data.json": "/scenario/data.json:ro"}
         start(
-            network, containers["services"], ("pypi", "mocks"), service_mounts,
+            network, containers["services"], ("pypi", "mocks", "acme-pypi"), service_mounts,
             image, "/opt/qa-services/bin/python", "/opt/qa-services-app/serve.py",
         )  # fmt: skip
-        for url in HEALTH_CHECKS:
-            curl = ["curl", "-fsS", "--retry", "30", "--retry-delay", "1", "--retry-all-errors", "-o", "/dev/null", url]
+        if nexus_script is not None:
+            start(
+                network,
+                containers["nexus"],
+                ("nexus",),
+                {},
+                *(f for env in NEXUS_ENV for f in ("-e", env)),
+                NEXUS_IMAGE,
+            )
+        for url in health_checks:
+            # 180: Nexus starts in about 20 s on an idle machine, and far slower on a busy one.
+            curl = [
+                "curl",
+                "-fsS",
+                "--retry",
+                "180",
+                "--retry-delay",
+                "1",
+                "--retry-all-errors",
+                "-o",
+                "/dev/null",
+                url,
+            ]
             docker("run", "--rm", "--network", network, image, *curl)
+        if nexus_script is not None:
+            docker(
+                "run",
+                "--rm",
+                "--network",
+                network,
+                "-v",
+                f"{root / 'nexus'}:/seed:ro",
+                image,
+                "sh",
+                "-ec",
+                nexus_script,
+            )
         logger.info(f"scenario {scenario.name}: services up on {network}")
         yield network
     finally:

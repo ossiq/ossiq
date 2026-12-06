@@ -1,0 +1,21 @@
+# One Nexus Repository (Community Edition) group serves every package, as a company registry does.
+#
+# `nexus` (qa/smoke_services.py) has `npm-all` and `pypi-all`, each a group of a `-private` hosted
+# repository (the `@acme/` and `acme-` packages) and a `-public-copy` one (`ossiq-fx-nexus`). Nothing
+# answers without a login: alice reads everything, and bob everything but @acme/nexus-secret (a 403).
+
+[[packages]]
+name = "@acme/nexus-lib"
+releases = [{ version = "1.0.0", age = "-30d" }]
+
+[[packages]]
+name = "@acme/nexus-secret"
+releases = [{ version = "1.0.0", age = "-30d" }]
+
+[[packages]]
+name = "acme-nexus-lib"
+releases = [{ version = "1.0.0", age = "-30d" }]
+
+[[packages]]
+name = "ossiq-fx-nexus"
+releases = [{ version = "1.0.0", age = "-30d" }]

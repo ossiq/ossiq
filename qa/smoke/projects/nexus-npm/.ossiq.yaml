@@ -1,0 +1,5 @@
+# One registry serves everything, so OSS IQ can't tell the company's packages from public ones.
+version: 1
+registries:
+  private-packages:
+    - "@acme/*"

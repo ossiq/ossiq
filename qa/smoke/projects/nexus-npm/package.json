@@ -1,0 +1,10 @@
+{
+  "name": "nexus-npm",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@acme/nexus-lib": "^1.0.0",
+    "@acme/nexus-secret": "^1.0.0",
+    "ossiq-fx-nexus": "^1.0.0"
+  }
+}

@@ -9,6 +9,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import shlex
 import sys
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -57,11 +58,13 @@ def packument(root: Path, name: str = "ossiq-fx-cvefix") -> dict[str, Any]:
     return json.loads((root / "verdaccio" / "storage" / "data" / name / "package.json").read_text())
 
 
-def call(app: Any, path: str, body: Any = None, query: str = "") -> tuple[str, dict[str, str], bytes]:
-    """One request through the WSGI app: status, headers and body."""
+def call(
+    app: Any, path: str, body: Any = None, query: str = "", host: str = "pypi:8080", **headers: str
+) -> tuple[str, dict[str, str], bytes]:
+    """One request through the WSGI app: status, headers and body. *headers* are WSGI keys, `HTTP_RANGE=...`."""
     environ: dict[str, Any] = {}
     setup_testing_defaults(environ)
-    environ.update(PATH_INFO=path, QUERY_STRING=query, HTTP_HOST="pypi:8080", REQUEST_METHOD="GET")
+    environ.update(PATH_INFO=path, QUERY_STRING=query, HTTP_HOST=host, REQUEST_METHOD="GET", **headers)
     if body is not None:
         raw = json.dumps(body).encode()
         environ.update(REQUEST_METHOD="POST", CONTENT_LENGTH=str(len(raw)))
@@ -239,3 +242,119 @@ class TestServices:
         assert call(app, "/simple/not-seeded/")[0].startswith("404")
         assert call(app, "/health")[2] == b"pypiserver"
         assert call(app, "/packages/ossiq_fx_cvefix-1.0.0-py3-none-any.whl")[2] == b"pypiserver"
+
+
+class TestReceivedNames:
+    """`/_received`: what one step's container sent to the public stand-ins, to prove a name stayed private."""
+
+    A = {"REMOTE_ADDR": "10.0.0.2"}
+    B = {"REMOTE_ADDR": "10.0.0.3"}
+
+    def test_each_client_reads_back_only_its_own_names_once(self, app: Any):
+        query = {"package": {"name": "acme-lib", "ecosystem": "PyPI"}, "version": "1.0.0"}
+        call(app, "/osv/v1/querybatch", body={"queries": [query]}, **self.A)
+        call(app, "/simple/acme-lib/", **self.A)
+        call(app, "/npm-downloads/point/last-month/@acme/lib", **self.A)
+
+        assert call(app, "/_received", **self.B)[2] == b""
+        assert call(app, "/_received", **self.A)[2].decode().splitlines() == [
+            "osv:acme-lib",
+            "pypi:acme-lib",
+            "downloads:@acme/lib",
+        ]
+        assert call(app, "/_received", **self.A)[2] == b""
+
+    def test_the_private_index_is_not_a_public_service(self, app: Any):
+        call(app, "/simple/acme-lib/", host="acme-pypi:8080", **self.A)
+
+        assert call(app, "/_received", **self.A)[2] == b""
+
+
+class TestNexusSeed:
+    """`seed_nexus`: the files Nexus is loaded with, and the hosted repository each one goes to."""
+
+    def test_company_packages_go_to_the_private_repository_and_the_rest_to_the_public_copy(
+        self, services: ModuleType, tmp_path: Path
+    ):
+        script = services.seed_nexus(services.load_scenario(services.SCENARIOS_DIR / "nexus.toml"), tmp_path)
+
+        uploads = {}
+        for line in script.splitlines():
+            if "components?repository=" in line:
+                args = shlex.split(line)
+                uploads[args[args.index("-F") + 1].partition("@/seed/")[2]] = args[-1].rpartition("=")[2]
+        assert uploads == {
+            "@acme%2fnexus-lib-1.0.0.tgz": "npm-private",
+            "@acme%2fnexus-secret-1.0.0.tgz": "npm-private",
+            "acme-nexus-lib-1.0.0.tgz": "npm-private",
+            "acme_nexus_lib-1.0.0-py3-none-any.whl": "pypi-private",
+            "ossiq-fx-nexus-1.0.0.tgz": "npm-public-copy",
+            "ossiq_fx_nexus-1.0.0-py3-none-any.whl": "pypi-public-copy",
+        }
+        assert sorted(path.name for path in tmp_path.iterdir()) == sorted(uploads)
+
+
+class TestPrivateIndexHost:
+    """`acme-pypi`: a GitLab-style index that needs a login, serves HTML and ranges, and has no JSON API."""
+
+    HOST = "acme-pypi:8080"
+    LOGIN = {"HTTP_AUTHORIZATION": "Basic Y2k6YWNtZS1weXBpLXBhc3M="}  # ci:acme-pypi-pass
+
+    @pytest.fixture
+    def private(
+        self, services: ModuleType, serve: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[Any, Path]:
+        services.seed(services.load_scenario(services.SCENARIOS_DIR / "private-pypi.toml"), tmp_path, NOW)
+        # In the container the wheels are mounted at /scenario/packages.
+        monkeypatch.setattr(serve, "PACKAGES_DIR", tmp_path / "packages")
+        data = json.loads((tmp_path / "data.json").read_text())
+
+        def fallback(environ: Any, start_response: Any) -> list[bytes]:
+            start_response("200 OK", [("Content-Type", "text/plain")])
+            return [b"pypiserver"]
+
+        return serve.make_app(data, fallback), tmp_path
+
+    def test_every_request_needs_the_login(self, private: tuple[Any, Path]):
+        app, _ = private
+
+        status, headers, _ = call(app, "/simple/acme-lib/", host=self.HOST)
+
+        assert status.startswith("401")
+        assert headers["WWW-Authenticate"].startswith("Basic")
+        assert call(app, "/simple/acme-lib/", host=self.HOST, HTTP_AUTHORIZATION="Basic d3Jvbmc=")[0].startswith("401")
+
+    def test_the_page_is_html_with_files_outside_the_index_path_and_no_upload_times(self, private: tuple[Any, Path]):
+        app, _ = private
+
+        status, headers, body = call(app, "/simple/Acme_Lib/", host=self.HOST, **self.LOGIN)
+        page = body.decode()
+
+        assert status.startswith("200") and headers["Content-Type"] == "text/html"
+        assert 'href="http://acme-pypi:8080/files/acme_lib-1.0.0-py3-none-any.whl#sha256=' in page
+        assert 'data-requires-python="&gt;=3.9"' in page
+        assert "upload" not in page
+
+    def test_a_wheel_comes_whole_or_by_range(self, private: tuple[Any, Path]):
+        app, root = private
+        wheel = (root / "packages" / "acme_lib-1.0.0-py3-none-any.whl").read_bytes()
+        path = "/files/acme_lib-1.0.0-py3-none-any.whl"
+
+        whole = call(app, path, host=self.HOST, **self.LOGIN)
+        tail = call(app, path, host=self.HOST, HTTP_RANGE="bytes=-100", **self.LOGIN)
+
+        assert whole[0].startswith("200") and whole[2] == wheel
+        assert tail[0].startswith("206") and tail[2] == wheel[-100:]
+        assert tail[1]["Content-Range"] == f"bytes {len(wheel) - 100}-{len(wheel) - 1}/{len(wheel)}"
+
+    def test_it_has_no_json_api_and_only_its_own_packages(self, private: tuple[Any, Path]):
+        app, _ = private
+
+        assert call(app, "/pypi/acme-lib/json", host=self.HOST, **self.LOGIN)[0].startswith("404")
+        assert call(app, "/simple/ossiq-fx-open/", host=self.HOST, **self.LOGIN)[0].startswith("404")
+
+    def test_the_public_host_has_never_heard_of_its_packages(self, private: tuple[Any, Path]):
+        app, _ = private
+
+        assert call(app, "/simple/acme-lib/")[0].startswith("404")
+        assert call(app, "/simple/ossiq-fx-open/")[0].startswith("200")

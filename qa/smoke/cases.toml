@@ -1356,6 +1356,8 @@ steps = [
 # else goes to `verdaccio`, which does not. alice reads all of @acme, bob everything but @acme/secret.
 # The users register themselves through the registry's own API, so no token is committed.
 
+# A step that ends in `curl http://mocks:8080/_received | grep acme` fails when an `acme` name reached the
+# public index or a data API mock from that step's container (qa/services/serve.py).
 [[cases]]
 id = "scoped-npm"
 project = "scoped-npm"
@@ -1378,11 +1380,11 @@ ACME_TOKEN=$(cat "$HOME/alice.token") npm install --package-lock-only
 # Verdaccio writes its own host into every tarball URL; a lock made against `acme` would name that host.
 sed -i '/@acme\//s#http://verdaccio:4873#http://acme:4873#' package-lock.json
 '''], locked = { ossiq-fx-public = { equals = "1.0.0" }, "@acme/lib" = { equals = "1.0.0" }, "@acme/secret" = { equals = "1.0.0" } } },
-  { run = ["sh", "-c", 'ACME_TOKEN=$(cat "$HOME/alice.token") ossiq status .'], output = { has = ["Production: 3", "Private packages are not checked against public advisories", "@acme/lib, @acme/secret"], lacks = ["Registry Refused", "Not returned by the registry", "another registry", "unreachable", "partial"] } },
-  { run = ["sh", "-c", 'ACME_TOKEN=$(cat "$HOME/bob.token") ossiq status .'], output = { has = ["Production: 2", "Not returned by the registry", "@acme/secret"], lacks = ["Registry Refused"] } },
+  { run = ["sh", "-c", 'curl -s http://mocks:8080/_received > /dev/null; ACME_TOKEN=$(cat "$HOME/alice.token") ossiq status . && ! curl -s http://mocks:8080/_received | grep acme'], output = { has = ["Production: 3", "Private packages are not checked against public advisories", "@acme/lib, @acme/secret"], lacks = ["Registry Refused", "Not returned by the registry", "another registry", "unreachable", "partial"] } },
+  { run = ["sh", "-c", 'curl -s http://mocks:8080/_received > /dev/null; ACME_TOKEN=$(cat "$HOME/bob.token") ossiq status . && ! curl -s http://mocks:8080/_received | grep acme'], output = { has = ["Production: 2", "Not returned by the registry", "@acme/secret"], lacks = ["Registry Refused"] } },
   { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "acme", "ACME_TOKEN"] } },
   { run = ["sh", "-c", "sed -i 's#http://acme:4873#http://verdaccio:4873#' package-lock.json && ACME_TOKEN=$(cat \"$HOME/alice.token\") ossiq status ."], output = { has = ["Installed from another registry than your config asks now", "@acme/lib (verdaccio → acme)"] } },
-  { run = ["ossiq", "status", "."], rc = "nonzero", env = { ACME_TOKEN = "not-a-token" }, output = { has = ["Registry Refused Access", "refused the token from"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", env = { ACME_TOKEN = "not-a-token" }, output = { has = ["Registry Refused Access", "refused the login from"] } },
   { run = ["sh", "-c", 'T=$(cat "$HOME/alice.token"); ACME_TOKEN=$T ossiq --debug status . > "$HOME/debug.log" 2>&1; grep -qF "[DEBUG]" "$HOME/debug.log" && ! grep -qF "$T" "$HOME/debug.log"'] },
   { run = ["sh", "-c", "sed -i '/\"node_modules\\/ossiq-fx-public\"/,/}/s/1\\.0\\.0/1.0.1/' package-lock.json && ACME_TOKEN=$(cat \"$HOME/alice.token\") ossiq status ."], output = { has = ["The registry does not list the installed version of", "ossiq-fx-public"] } },
   { run = ["sh", "-c", "sed -i 's#^@acme:registry=.*#@acme:registry=${ACME_REGISTRY}#' .npmrc && ossiq status ."], rc = "nonzero", output = { has = ["Unusable Registry URL", "ACME_REGISTRY"], lacks = ["Traceback"] } },
@@ -1411,9 +1413,94 @@ reg alice && reg bob
 echo '//acme:4873/:_authToken=${ACME_TOKEN}' >> "$HOME/.npmrc"
 ACME_TOKEN=$(cat "$HOME/alice.token") pnpm install --lockfile-only
 '''], locked = { ossiq-fx-public = { equals = "1.0.0" }, "@acme/lib" = { equals = "1.0.0" }, "@acme/secret" = { equals = "1.0.0" } } },
-  { run = ["sh", "-c", 'ACME_TOKEN=$(cat "$HOME/alice.token") ossiq status .'], output = { has = ["Production: 3", "Private packages are not checked against public advisories", "@acme/lib, @acme/secret"], lacks = ["Registry Refused", "Not returned by the registry", "another registry", "unreachable", "partial"] } },
-  { run = ["sh", "-c", 'ACME_TOKEN=$(cat "$HOME/bob.token") ossiq status .'], output = { has = ["Production: 2", "Not returned by the registry", "@acme/secret"], lacks = ["Registry Refused"] } },
+  { run = ["sh", "-c", 'curl -s http://mocks:8080/_received > /dev/null; ACME_TOKEN=$(cat "$HOME/alice.token") ossiq status . && ! curl -s http://mocks:8080/_received | grep acme'], output = { has = ["Production: 3", "Private packages are not checked against public advisories", "@acme/lib, @acme/secret"], lacks = ["Registry Refused", "Not returned by the registry", "another registry", "unreachable", "partial"] } },
+  { run = ["sh", "-c", 'curl -s http://mocks:8080/_received > /dev/null; ACME_TOKEN=$(cat "$HOME/bob.token") ossiq status . && ! curl -s http://mocks:8080/_received | grep acme'], output = { has = ["Production: 2", "Not returned by the registry", "@acme/secret"], lacks = ["Registry Refused"] } },
   { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "acme", "ACME_TOKEN", "user .npmrc"] } },
   # A committed .npmrc could point a ${VAR} login at its own host, so pnpm's own rule applies: the line sends nothing.
   { run = ["sh", "-c", "sed -i '/_authToken/d' \"$HOME/.npmrc\" && echo '//acme:4873/:_authToken=${ACME_TOKEN}' >> .npmrc && ACME_TOKEN=$(cat \"$HOME/alice.token\") ossiq status ."], rc = "nonzero", output = { has = ["Registry Refused Access", "sets a token for this registry"] } },
+]
+
+# GH-124: private PyPI indexes. `acme-lib` exists only on `acme-pypi`, which needs a login and has neither a JSON
+# API nor upload times; everything else is on `pypi`. See qa/smoke/scenarios/private-pypi.toml.
+
+[[cases]]
+id = "private-uv"
+project = "private-uv"
+scenario = "private-pypi"
+why = "a package pinned to an explicit uv index is asked there with that index's UV_INDEX_<NAME> login or the one `uv auth login` stored: a refused index stops the scan naming the variable or the store, an unlisted package stays private until public-packages clears it"
+covers = ["GH-124"]
+steps = [
+  { run = ["uv", "lock"], env = { UV_INDEX_ACME_USERNAME = "ci", UV_INDEX_ACME_PASSWORD = "acme-pypi-pass" }, locked = { acme-lib = { equals = "1.0.0" }, ossiq-fx-open = { equals = "1.0.0" } } },
+  { run = ["sh", "-c", 'curl -s http://mocks:8080/_received > /dev/null; ossiq status . && ! curl -s http://mocks:8080/_received | grep acme'], env = { UV_INDEX_ACME_USERNAME = "ci", UV_INDEX_ACME_PASSWORD = "acme-pypi-pass" }, output = { has = ["Production: 2", "Private packages are not checked against public advisories", "acme-lib"], lacks = ["Registry Refused", "Not returned by the registry", "another registry", "unreachable", "partial"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "acme-pypi", "UV_INDEX_<NAME>_USERNAME"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", env = { UV_INDEX_ACME_USERNAME = "ci" }, output = { has = ["Registry Refused Access", "UV_INDEX_ACME_PASSWORD"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", env = { UV_INDEX_ACME_USERNAME = "ci", UV_INDEX_ACME_PASSWORD = "not-the-password" }, output = { has = ["Registry Refused Access", "refused the login from"] } },
+  { run = ["sh", "-c", 'UV_INDEX_ACME_USERNAME=ci UV_INDEX_ACME_PASSWORD=acme-pypi-pass ossiq --debug status . > "$HOME/debug.log" 2>&1; grep -qF "[DEBUG]" "$HOME/debug.log" && ! grep -qF acme-pypi-pass "$HOME/debug.log"'] },
+  { run = ["sh", "-c", '''
+# What `uv auth login` writes (it refuses plain http, so the file is written by hand), in uv's default state directory.
+mkdir -p "$HOME/.local/share/uv/credentials"
+cat > "$HOME/.local/share/uv/credentials/credentials.toml" <<'EOF'
+[[credential]]
+service = "http://acme-pypi:8080/simple"
+username = "ci"
+scheme = "basic"
+password = "acme-pypi-pass"
+EOF
+ossiq status .
+'''], output = { has = ["Production: 2", "Private packages are not checked against public advisories", "acme-lib"], lacks = ["Registry Refused", "Not returned by the registry", "another registry", "unreachable", "partial"] } },
+  { run = ["sh", "-c", 'ossiq --debug status . > "$HOME/debug.log" 2>&1; grep -qF "[DEBUG]" "$HOME/debug.log" && ! grep -qF acme-pypi-pass "$HOME/debug.log"'] },
+  { run = ["sh", "-c", 'sed -i s/acme-pypi-pass/not-the-password/ "$HOME/.local/share/uv/credentials/credentials.toml" && ossiq status .'], rc = "nonzero", output = { has = ["Registry Refused Access", "refused the login from the uv credentials store"] } },
+  { run = ["sh", "-c", "printf 'version: 1\\nregistries:\\n  public-packages: [acme-lib]\\n' > .ossiq.yaml && curl -s http://mocks:8080/_received > /dev/null; ossiq status . && curl -s http://mocks:8080/_received | grep -x osv:acme-lib"], env = { UV_INDEX_ACME_USERNAME = "ci", UV_INDEX_ACME_PASSWORD = "acme-pypi-pass" }, output = { has = ["Production: 2"], lacks = ["Private packages are not checked", "Registry Refused"] } },
+]
+
+[[cases]]
+id = "private-pip"
+project = "private-pip"
+scenario = "private-pypi"
+why = "pip's --extra-index-url in requirements.txt is asked before the default index, with the login its ${VAR} userinfo expands to: a package only the extra index has is private from the scan on"
+covers = ["GH-124"]
+steps = [
+  { run = ["sh", "-c", 'curl -s http://mocks:8080/_received > /dev/null; ossiq status . && ! curl -s http://mocks:8080/_received | grep acme'], env = { ACME_USER = "ci", ACME_PASSWORD = "acme-pypi-pass" }, output = { has = ["Production: 2", "Private packages are not checked against public advisories", "acme-lib"], lacks = ["Registry Refused", "Not returned by the registry", "unreachable", "partial"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "acme-pypi", "ACME_USER"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", env = { ACME_USER = "ci", ACME_PASSWORD = "not-the-password" }, output = { has = ["Registry Refused Access", "refused the login from the userinfo of `--extra-index-url` in requirements.txt"] } },
+  { run = ["sh", "-c", 'ACME_USER=ci ACME_PASSWORD=acme-pypi-pass ossiq --debug status . > "$HOME/debug.log" 2>&1; grep -qF "[DEBUG]" "$HOME/debug.log" && ! grep -qF acme-pypi-pass "$HOME/debug.log"'] },
+]
+
+# GH-124: one Nexus Repository group serves every package, the "company registry" layout. Nexus needs a
+# login for every request, so `.ossiq.yaml` names the company's packages private. See
+# qa/smoke/scenarios/nexus.toml.
+
+[[cases]]
+id = "nexus-npm"
+project = "nexus-npm"
+scenario = "nexus"
+why = "an npm project on one Nexus group logs in with an npm token from Nexus's NpmToken realm: a package the login can't read (403) is left out, a refused login stops the scan, and private-packages keeps the company's names off public services"
+covers = ["GH-124"]
+steps = [
+  { run = ["sh", "-c", '''
+for user in alice bob; do
+  curl -sS -X PUT -H 'content-type: application/json' -d "{\"name\":\"$user\",\"password\":\"$user-pass-123\"}" "http://nexus:8081/repository/npm-all/-/user/org.couchdb.user:$user" | tr -d '\n ' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' > "$HOME/$user.token"
+  [ -s "$HOME/$user.token" ] || exit 1
+done
+NEXUS_TOKEN=$(cat "$HOME/alice.token") npm install --package-lock-only
+'''], locked = { ossiq-fx-nexus = { equals = "1.0.0" }, "@acme/nexus-lib" = { equals = "1.0.0" }, "@acme/nexus-secret" = { equals = "1.0.0" } } },
+  { run = ["sh", "-c", 'curl -s http://mocks:8080/_received > /dev/null; NEXUS_TOKEN=$(cat "$HOME/alice.token") ossiq status . && ! curl -s http://mocks:8080/_received | grep acme'], output = { has = ["Production: 3", "Private packages are not checked against public advisories", "@acme/nexus-lib, @acme/nexus-secret"], lacks = ["Registry Refused", "Not returned by the registry", "another registry", "unreachable", "partial"] } },
+  { run = ["sh", "-c", 'curl -s http://mocks:8080/_received > /dev/null; NEXUS_TOKEN=$(cat "$HOME/bob.token") ossiq status . && ! curl -s http://mocks:8080/_received | grep acme'], output = { has = ["Production: 2", "Not returned by the registry", "@acme/nexus-secret"], lacks = ["Registry Refused"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "nexus", "NEXUS_TOKEN"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", env = { NEXUS_TOKEN = "NpmToken.not-a-token" }, output = { has = ["Registry Refused Access", "refused the login from"] } },
+  { run = ["sh", "-c", 'T=$(cat "$HOME/alice.token"); NEXUS_TOKEN=$T ossiq --debug status . > "$HOME/debug.log" 2>&1; grep -qF "[DEBUG]" "$HOME/debug.log" && ! grep -qF "$T" "$HOME/debug.log"'] },
+]
+
+[[cases]]
+id = "nexus-uv"
+project = "nexus-uv"
+scenario = "nexus"
+why = "a uv project whose default index is one Nexus group logs in with UV_INDEX_NEXUS_*: Nexus has no JSON API, so a release's requirements come from its .metadata file, and a refused login stops the scan"
+covers = ["GH-124"]
+steps = [
+  { run = ["uv", "lock"], env = { UV_INDEX_NEXUS_USERNAME = "alice", UV_INDEX_NEXUS_PASSWORD = "alice-pass-123" }, locked = { acme-nexus-lib = { equals = "1.0.0" }, ossiq-fx-nexus = { equals = "1.0.0" } } },
+  { run = ["sh", "-c", 'curl -s http://mocks:8080/_received > /dev/null; ossiq status . && ! curl -s http://mocks:8080/_received | grep acme'], env = { UV_INDEX_NEXUS_USERNAME = "alice", UV_INDEX_NEXUS_PASSWORD = "alice-pass-123" }, output = { has = ["Production: 2", "Private packages are not checked against public advisories", "acme-nexus-lib"], lacks = ["Registry Refused", "Not returned by the registry", "gave no dependencies", "no upload time", "another registry", "unreachable", "partial"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "nexus", "UV_INDEX_<NAME>_USERNAME"] } },
+  { run = ["ossiq", "status", "."], rc = "nonzero", env = { UV_INDEX_NEXUS_USERNAME = "alice", UV_INDEX_NEXUS_PASSWORD = "not-the-password" }, output = { has = ["Registry Refused Access", "refused the login from"] } },
+  { run = ["sh", "-c", 'UV_INDEX_NEXUS_USERNAME=alice UV_INDEX_NEXUS_PASSWORD=alice-pass-123 ossiq --debug status . > "$HOME/debug.log" 2>&1; grep -qF "[DEBUG]" "$HOME/debug.log" && ! grep -qF alice-pass-123 "$HOME/debug.log"'] },
 ]

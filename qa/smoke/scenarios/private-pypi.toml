@@ -1,0 +1,14 @@
+# A project whose `acme-*` packages live on a private index that needs a login, beside a public index that does not.
+#
+# `acme-pypi` is a GitLab-style index (qa/services/serve.py): every request needs the login `ci` /
+# `acme-pypi-pass`, its Simple page is HTML with no upload times, its wheels sit outside the index path
+# and are read by Range request, and it has no JSON API. `acme-lib` exists there only. The public index
+# (`pypi`) has `ossiq-fx-open`, which the private one does not.
+
+[[packages]]
+name = "acme-lib"
+releases = [{ version = "1.0.0", age = "-30d" }]
+
+[[packages]]
+name = "ossiq-fx-open"
+releases = [{ version = "1.0.0", age = "-30d" }]

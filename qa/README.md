@@ -15,6 +15,7 @@ Pre-release validation process for ossiq. One person, under 45 minutes.
 | [07-update-command.md](manual/07-update-command.md) | `update plan`/`execute`, `--pin-all`, `--rewrite-versions`, `--ignore`, UV specifier rewrite, NPM helpers | TC-U01–U21 |
 | [10-llm-integration.md](manual/10-llm-integration.md) | `install skills`, the MCP server, the agent JSON contract, the MCP login challenge | TC-L01–L10 |
 | [11-github-login.md](manual/11-github-login.md) | `auth login`/`status`/`logout`, the scan's login prompt, opt-outs, no secret store | TC-O01–O11 |
+| [12-private-registries.md](manual/12-private-registries.md) | Scans against Artifactory, GitHub Packages and GitLab.com: logins, refusals, private names, the CI snippets in the docs | TC-R01–R06 |
 | [release-checklist.md](manual/release-checklist.md) | Abbreviated checklist for GitHub Issues | — |
 
 ## Release Process
@@ -244,6 +245,8 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `pnpm-overridden` | `pnpm-semver` plus `overrides: semver: 5.7.1` in `pnpm-workspace.yaml` (recorded in the lockfile) | a user override the plan must hold back |
 | `cvefix-uv`, `cvefix-npm`, `cvefix-pnpm`, `cvefix-pip` | `ossiq-fx-cvefix`, with the package manager's own cutoff and the registry in its own config (`pyproject.toml`, `.npmrc`, pip's environment). No lockfile: the case's first step locks | the [`cvefix` scenario](#scenarios-private-registries-and-mock-services) |
 | `scoped-npm`, `scoped-pnpm` | `@acme/lib`, `@acme/secret` and `ossiq-fx-public`; `.npmrc` routes the `@acme` scope to the host `acme` and everything else to `verdaccio`, and names no token (the case adds it). No lockfile | the [`scoped` scenario](#scenarios-private-registries-and-mock-services) |
+| `private-uv` | `pyproject.toml` with `acme-lib>=1.0.0` pinned to an explicit uv index named `acme`, and `ossiq-fx-open>=1.0.0` | a package pinned to a private index, with its `UV_INDEX_ACME_*` login |
+| `private-pip` | `requirements.txt` with an `--extra-index-url` whose login is `${ACME_USER}:${ACME_PASSWORD}`, `acme-lib==1.0.0` and `ossiq-fx-open==1.0.0` | an extra index asked before the default one |
 | `pip-classic` | `requirements.txt` with `idna==3.4` | pip detection |
 | `pip-pinned` | `requirements.txt` with `idna==3.4`, `urllib3==1.26.5` | pip scan, `add`, and `apply` into a venv |
 | `pip-constrained` | `requirements.txt` with `-c constraints.txt` and `idna>=3.4`; `constraints.txt` caps `idna<3.8` | pip intersects a `-c` range with every requirement: the scan takes 3.7 as installed and recommends nothing past the cap |
@@ -307,16 +310,18 @@ whose only fix is 3 days old, behind the package manager's 7-day cutoff. The sce
 | `[[advisories]]` | `id`, `aliases` (the CVE ids), `packages`, `fixed` (every earlier release is affected) and `epss` |
 
 Name every package `ossiq-fx-*`. No real registry has one, so a request that escaped the network
-can't be answered by accident. The `@acme/*` packages of the `scoped` scenario are the exception: the run's network is what keeps them off the real registry. An age counts back from the start of the run. `run.json` records
+can't be answered by accident. The `@acme/*` packages of the `scoped` scenario and the `acme-*` ones of `private-pypi` are the exception: the run's network is what keeps them off the real registry. An age counts back from the start of the run. `run.json` records
 that instant as `scenario_seeded_at`, because a cutoff is relative to the day the installer runs.
 
 The matrix creates one Docker network per run with `--internal`, which has no route to the internet,
-and starts two containers on it:
+and starts two containers on it, three when a selected case names the `nexus` scenario:
 
 | Name on the network | What it is |
 |---|---|
 | `verdaccio` and `acme` | The npm registry: Verdaccio 7.1.2 with no uplinks, over storage the host wrote, with each release published at its age. `acme` is the same server under a second host, so a scope routed there gets its own token. `@acme/*` needs a login, and `@acme/secret` needs alice (the cases register alice and bob through the registry's own API, so no token is committed) |
 | `pypi` and `mocks` | One container running `qa/services/serve.py`. For `pypi`: PEP 691 index pages with upload times and PyPI's JSON API, over wheels that pypiserver serves. For `mocks`: OSV, EPSS, pypistats and npm download counts, and a 404 for GitHub and changelog IQ, since the scenarios name no repository |
+| `acme-pypi` | The same container, as a private index laid out the way GitLab's is: every request needs the login `ci` / `acme-pypi-pass`, the Simple page is HTML with no upload times, the wheels sit outside the index path and are read by Range request, and there is no JSON API. It holds the `acme-*` packages, which the public host has never heard of |
+| `nexus` | Nexus Repository Community Edition 3.99.0, loaded through its REST API once it answers (about 20 s): `npm-all` and `pypi-all`, each a group of a `-private` hosted repository (`@acme/*`, `acme-*`) and a `-public-copy` one, behind npm's token realm with anonymous access off. alice reads everything; a content selector refuses bob `@acme/nexus-secret` with a 403. The setup accepts the Community Edition EULA in each run's container, which Nexus requires before any upload |
 
 Each step of a scenario case joins that network. The case gets no GitHub token and
 `OSSIQ_GITHUB_AUTH=off`. Its steps get the mock endpoints in `OSSIQ_*_API_URL` variables, and the
@@ -324,6 +329,11 @@ case keeps its own HTTP cache in its HOME instead of the shared `ossiq-qa-cache`
 them where a user's project names them: `.npmrc` for npm and pnpm, `[[tool.uv.index]]` for uv and
 `PIP_INDEX_URL` for pip. A call to any other host can't connect, so the scan reports that source as
 missing, and the case's checks fail.
+
+`mocks` also records each package name a client sends to a public service: OSV, pypistats, npm
+download counts, GitHub, changelog IQ and the `pypi` host. `GET http://mocks:8080/_received` returns
+the names the calling container sent, one `service:name` per line, and forgets them. A step that
+must not leak a name empties the list, scans, then fails when `grep acme` finds the name in it.
 
 A project can't carry a lockfile: `uv.lock` records upload times, and every time here moves with the
 run. The case's first step locks with the package manager inside the network. It pins the version it
@@ -336,7 +346,7 @@ give. The cases run the `--override` command it prints, which is what a yes beco
 `tests/commands/test_upgrade.py` covers the prompt itself.
 
 The services of a run seed the scenarios of every selected case, merged, so two scenarios can't define one package or advisory. When the run ends,
-the matrix saves each container's log as `service-verdaccio.log` and `service-services.log` next to
+the matrix saves each container's log as `service-verdaccio.log`, `service-services.log` and `service-nexus.log` next to
 `summary.log`, with one line per request, and the seeded files are in `scenario/`. Both containers
 and the network are then removed.
 
@@ -346,7 +356,11 @@ and the network are then removed.
 | `cvefix-pip` | pip has no exception, so no fix is held out; `apply --override` warns that the package manager will refuse, real pip does, and the venv stays at `1.0.0` |
 | `cvefix-lowepss-uv` | A CVE with an EPSS of 0.001 holds out no fix |
 | `cvefix-nocutoff-uv`, `-pnpm`, `-npm` | With the cutoff off nothing is held, and `1.3.0` is recommended |
-| `scoped-npm`, `scoped-pnpm` | A scope is asked at its own registry with its own token (npm reads it from the project `.npmrc`, pnpm from the user's, since it ignores a `${VAR}` credential in a project file). alice reads all three packages and the private ones are named as not checked against public advisories; bob is refused `@acme/secret` (a 403), which is left out of the report; an unset token or a wrong one stops the scan with "Registry Refused Access" and a hint naming the cause. All steps share one HTTP cache, so a response is never replayed to another login. npm also checks that a lockfile made against another host is named, that `--debug` never prints the token, and that an installed version the registry doesn't list is reported |
+| `scoped-npm`, `scoped-pnpm` | A scope is asked at its own registry with its own token (npm reads it from the project `.npmrc`, pnpm from the user's, since it ignores a `${VAR}` credential in a project file). alice reads all three packages and the private ones are named as not checked against public advisories; bob is refused `@acme/secret` (a 403), which is left out of the report; an unset token or a wrong one stops the scan with "Registry Refused Access" and a hint naming the cause. No `@acme/*` name reaches a public service. All steps share one HTTP cache, so a response is never replayed to another login. npm also checks that a lockfile made against another host is named, that `--debug` never prints the token, and that an installed version the registry doesn't list is reported |
+| `private-uv` | A package pinned to an explicit uv index is asked at `acme-pypi` with `UV_INDEX_ACME_USERNAME` and `_PASSWORD`, and named as not checked against public advisories. No login, a username without its password, or a wrong password stops the scan with "Registry Refused Access" and a hint naming the cause. `--debug` never prints the password, and `acme-lib` reaches no public service until `registries.public-packages` clears it; then OSV receives it |
+| `nexus-npm` | One Nexus group serves every package, and `.ossiq.yaml` names `@acme/*` private. The token comes from Nexus's npm login. alice reads all three packages, no `@acme/*` name reaches a public service, bob's 403 on `@acme/nexus-secret` leaves it out, a missing or wrong token stops the scan, and `--debug` never prints the token |
+| `nexus-uv` | Nexus's `pypi-all` group as uv's default index, with `UV_INDEX_NEXUS_*`. Nexus has no JSON API, so requirements come from `.metadata` files with no "gave no dependencies" line; no `acme-*` name reaches a public service, and a missing or wrong login stops the scan |
+| `private-pip` | `--extra-index-url` in `requirements.txt`, with `${ACME_USER}` and `${ACME_PASSWORD}` in its login, is asked before the default index: `acme-lib` is served there and is private, `ossiq-fx-open` falls through to the public index. An unset variable or a wrong password stops the scan naming the cause, `--debug` never prints the password, and `acme-lib` reaches no public service |
 
 ### Adding a case
 
@@ -382,7 +396,8 @@ changing `src/`.
 
 Not automatable here: everything in a browser (TC-H02, H03, H07-H13), a live agent (TC-L09, the
 `*-upgrade-agent-loop` cases replay the contract but no model runs), the GitHub device flow and
-keyring (TC-L10, O02-O05, O07, O09, O11), the published npm package (TC-L12), constraint widening
+keyring (TC-L10, O02-O05, O07, O09, O11), hosted registries (TC-R01 to R06; the `scoped-*`,
+`private-*` and `nexus-*` cases check the same rules against Verdaccio, Nexus and a GitLab-style mock), the published npm package (TC-L12), constraint widening
 that needs a major release that doesn't exist yet (TC-C11), a release appearing between two upgrade
 commands (`npm-peer-pair-resync` reaches the same "versions to install changed since the preview"
 refusal by editing the session instead), the `w` key
