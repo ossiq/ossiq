@@ -7,7 +7,7 @@ from __future__ import annotations
 import abc
 import copy
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from ossiq.clients.batch import BatchRunSummary
 from ossiq.domain.common import (
@@ -114,6 +114,14 @@ class AbstractPackageRegistryApi(RegistryReader, abc.ABC):
     def registry_credential_for(self, url: str) -> RegistryCredential | None:  # noqa: ARG002
         """Return what the package manager's config sends to registry *url*, so an error can name its source."""
         return None
+
+    def unread_requirements(self) -> frozenset[tuple[str, str]]:
+        """Return the (name, version) releases whose dependencies the registry could not give.
+
+        Empty where every release carries them, as npm's packument does. An unreadable release looks
+        like one with no dependencies, so callers that report on dependencies name these instead.
+        """
+        return frozenset()
 
     def is_public_release(self, name: str, version: str, integrity: str) -> bool:  # noqa: ARG002
         """Say whether the public registry published the tarball with hash *integrity* as *name* at *version*.
@@ -223,11 +231,21 @@ class AbstractPackageManagerApi(abc.ABC):
 
     @staticmethod
     def registry_scopes(project_path: str) -> Mapping[str, str]:
-        """Return the registry this project's config routes each package scope to, such as `@acme`, or nothing.
+        """Return the registry this project's config sends each package scope (npm) or package (PyPI) to.
 
-        Static for the same reason as `registry_url`.
+        A key is an npm scope such as `@acme`, or a canonical PyPI project name. Static for the same
+        reason as `registry_url`.
         """
         return {}
+
+    @staticmethod
+    def extra_index_urls(project_path: str) -> Sequence[str]:
+        """Return the extra indexes this project's config adds to the default one, in the order they are asked.
+
+        An extra index is asked for every package before the default one, and the first that has it
+        serves it. Static for the same reason as `registry_url`.
+        """
+        return ()
 
     def registry_credentials(self) -> Mapping[str, RegistryCredential]:
         """Return what this package manager's config sends to a registry, by `//host[:port]/path/` prefix.

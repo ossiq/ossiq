@@ -6,16 +6,29 @@ import logging
 from collections.abc import Iterable, Mapping
 
 import requests
+from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion
 from packaging.version import Version as PackagingVersion
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.adapters.detectors import is_repository_root_url
-from ossiq.adapters.package_managers.api_pypi import batch_fetch_requires_dist
-from ossiq.clients.batch import BatchClient
-from ossiq.clients.client_pypi import PypiBatchStrategy, PypiSimpleIndexBatchStrategy
-from ossiq.clients.common import make_session
-from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RegistryStatus, SourceFetch
+from ossiq.adapters.package_managers.api_pypi import batch_fetch_info, json_api_root, run_info_batch
+from ossiq.clients.batch import BatchClient, BatchRunSummary
+from ossiq.clients.client_pypi import (
+    MetadataSource,
+    PypiMetadataFileBatchStrategy,
+    PypiSimpleIndexBatchStrategy,
+    PypiWheelMetadataBatchStrategy,
+    metadata_source,
+)
+from ossiq.clients.common import PrefixAuth, credential_for, make_session
+from ossiq.domain.common import (
+    ConstraintType,
+    ProjectPackagesRegistry,
+    RegistryCredential,
+    RegistryStatus,
+    SourceFetch,
+)
 from ossiq.domain.package import Package
 from ossiq.domain.provenance import TrustTier
 from ossiq.domain.requirement_scope import RequirementScope
@@ -183,6 +196,23 @@ def pypi_trust_tier(release_files: list[dict], provenance: Mapping[str, str | No
     return TrustTier.TRUSTED_PUBLISHER if all(attested) else TrustTier.NONE
 
 
+def latest_release(releases: dict[str, list[dict]]) -> str | None:
+    """Return the version a scan treats as latest, from the releases a Simple page lists.
+
+    That is the highest release not fully yanked (any release, when all are), stepped back from a
+    prerelease by `latest_stable_version`.
+
+    Returns:
+        The version as the page spells it, or None when it lists no usable release.
+    """
+    published = {version: files for version, files in releases.items() if files and is_valid_pep440_version(version)}
+    live = {version: files for version, files in published.items() if not all(f.get("yanked") for f in files)}
+    candidates = live or published
+    if not candidates:
+        return None
+    return PackageRegistryApiPypi.latest_stable_version(max(candidates, key=PackagingVersion), releases)
+
+
 class PackageRegistryApiPypi(AbstractPackageRegistryApi):
     """Package registry API client for PyPI."""
 
@@ -311,28 +341,49 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
 
         return VersionsDifference(str(v1), str(v2), diff_index, diff_name=VERSION_INVERSED_DIFF_TYPES_MAP[diff_index])
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, credentials: Mapping[str, RegistryCredential] | None = None):
+        """Build the registry client.
+
+        Args:
+            settings: Run settings, with the index URLs to ask.
+            credentials: What the package manager's config sends to an index, by URL prefix. Attached to a
+                request only when its URL sits under a prefix, so pypistats never sees an index's login.
+        """
         self.settings = settings
         self.session = make_session(settings.http_pool_size)
+        self.credentials = credentials or {}
+        # Only with something to send: a session's `auth` turns `.netrc` off for it.
+        if self.credentials:
+            self.session.auth = PrefixAuth(self.credentials)
         self.packages = {}
         self.releases = {}
         self.unavailable = {}
-        self.registry_url = settings.pypi_json_url
+        # The Simple API is the one a scan cannot do without: it lists the releases the installer sees.
+        self.registry_url = settings.pypi_simple_url
         # Raw requires_dist per release, as published; what applies is decided per read, under the
         # scope in force, so a scope set after a warm-up still takes effect.
         self._version_requires_raw: dict[tuple[str, str], list[str]] = {}
         self._version_requires_cache: dict[tuple[str, str], dict[str, str]] = {}
-        self._strategy = PypiBatchStrategy(self.session, self.registry_url)
-        self._batch_client = BatchClient(self._strategy)
-        # PEP 792 status per package, from the Simple API. A name missing here means the request
-        # failed, which is not the same as the index saying nothing (that is an empty dict).
+        # PEP 792 status per package, from the Simple API page.
         self._project_status: dict[str, dict[str, str]] = {}
         # PEP 740 provenance URL per file name, from the same page; a package missing here has no verdict.
         self._release_provenance: dict[str, dict[str, str | None]] = {}
-        self._index_batch_client = BatchClient(PypiSimpleIndexBatchStrategy(self.session, settings.pypi_simple_url))
+        self._index_strategy = PypiSimpleIndexBatchStrategy(
+            self.session, self.registry_url, settings.pypi_extra_index_urls, settings.pypi_package_indexes
+        )
+        self._index_batch_client = BatchClient(self._index_strategy)
+        # Where a release's metadata can be read from when the JSON API has none, from the same page.
+        self._metadata_sources: dict[tuple[str, str], MetadataSource] = {}
+        # Packages whose Simple page this adapter has read, so that `release_infos` need not read it again.
+        self._paged: set[str] = set()
+        # Releases asked for whose requirements no source could give, so that an empty list is not read as "none".
+        self.unread_requires: set[tuple[str, str]] = set()
 
     def __repr__(self):
         return "<PackageRegistryApiPypi instance>"
+
+    def registry_credential_for(self, url: str) -> RegistryCredential | None:
+        return credential_for(url, self.credentials)
 
     @staticmethod
     def all_releases_yanked(releases: dict) -> bool:
@@ -417,41 +468,109 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         return None
 
     def packages_info_batch(self, names: list[str]) -> SourceFetch[dict[str, Package]]:
-        """
-        Fetch PyPI info for a list of packages in parallel.
-        Packages already stored, or already known to be unavailable, cost no network request.
-        """
-        names_to_fetch = [n for n in names if n not in self.packages and n not in self.unavailable]
+        """Fetch each package's Simple page and its latest release's `info`; stored or unavailable names cost nothing.
 
-        # The Simple page goes first: a release's trust tier needs its provenance when the JSON
-        # document is turned into versions, and that lets each document be dropped as it arrives.
-        self.fetch_simple_indexes(names_to_fetch)
-        for chunk_data in self._batch_client.run_batch(names_to_fetch):
-            for name, data in chunk_data.items():
-                self.store_project(name, data)
-        return self.fetch_result(names, self._batch_client.last_summary)
+        A package no index serves is reported unavailable; a latest release with no readable metadata is stored bare.
+        """
+        to_fetch = [n for n in names if n not in self.packages and n not in self.unavailable]
+        if not to_fetch:
+            return self.fetch_result(names, BatchRunSummary())
+        pages = {name: page for chunk in self._index_batch_client.run_batch(to_fetch) for name, page in chunk.items()}
+        summary = self._index_batch_client.last_summary
+        latest = {name: latest_release(page.releases) for name, page in pages.items()}
+        for name, page in pages.items():
+            self.remember_sources(name, page.releases)
+        infos = self.release_infos([(name, version) for name, version in latest.items() if version])
+        for name, page in pages.items():
+            if (version := latest[name]) is None:
+                continue
+            self._project_status[name] = page.status
+            self._release_provenance[name] = page.provenance
+            info = infos.get((name, version), {})
+            self.store_project(name, {"info": {**info, "version": version}, "releases": page.releases})
+        return self.fetch_result(names, summary)
+
+    def registry_url_for(self, name: str) -> str:
+        pin = self.settings.pypi_package_indexes.get(canonicalize_name(name))
+        return self._index_strategy.asked_at.get(name) or pin or self.registry_url
+
+    def json_root_for(self, name: str) -> str | None:
+        """The JSON API root of the index serving *name*: the setting, if set, for the default index, else a guess.
+
+        The guess is what keeps `OSSIQ_PYPI_SIMPLE_URL` set alone from being paired with pypi.org's JSON API.
+        """
+        url = self.registry_url_for(name)
+        if url == self.registry_url and "pypi_json_url" in self.settings.model_fields_set:
+            return self.settings.pypi_json_url
+        return json_api_root(url)
+
+    def remember_sources(self, name: str, releases: dict[str, list[dict]]) -> None:
+        """Note where each release of *name* can have its metadata read from, for `release_infos`."""
+        self._paged.add(name)
+        for version, files in releases.items():
+            if (source := metadata_source(files)) is not None:
+                self._metadata_sources[(name, version)] = source
+
+    def release_infos(self, pairs: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
+        """Return `info` per release from the JSON API, else `.metadata`, else the wheel.
+
+        A release none of them describes is left out and added to `unread_requires`.
+
+        Args:
+            pairs: The releases to look up.
+        """
+        roots: dict[str | None, list[tuple[str, str]]] = {}
+        for pair in pairs:
+            roots.setdefault(self.json_root_for(pair[0]), []).append(pair)
+        infos: dict[tuple[str, str], dict] = {}
+        for root, group in roots.items():
+            infos.update(batch_fetch_info(group, self.session, root))
+        missing = [pair for pair in pairs if pair not in infos]
+        unread = sorted({name for name, _ in missing if name not in self._paged and name not in self.unavailable})
+        if unread:
+            for chunk in self._index_batch_client.run_batch(unread):
+                for name, page in chunk.items():
+                    self.remember_sources(name, page.releases)
+            self.unavailable.update(self._index_batch_client.last_summary.failed_items)
+        infos.update(self.infos_from_files(missing))
+        # Reported, so "unread" is not taken for "no dependencies".
+        self.unread_requires |= set(pairs) - infos.keys()
+        self.unread_requires -= infos.keys()
+        return infos
+
+    def infos_from_files(self, pairs: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
+        """Read each release's metadata from its `.metadata` file (PEP 658), else from its wheel's zip directory."""
+        sources = {pair: source for pair in pairs if (source := self._metadata_sources.get(pair)) is not None}
+        infos = run_info_batch(
+            PypiMetadataFileBatchStrategy(self.session),
+            [(*pair, source.metadata_url) for pair, source in sources.items() if source.metadata_url],
+        )
+        wheels = [
+            (*pair, source.wheel_url) for pair, source in sources.items() if source.wheel_url and pair not in infos
+        ]
+        infos.update(run_info_batch(PypiWheelMetadataBatchStrategy(self.session), wheels))
+        for pair in pairs:
+            if pair not in infos:
+                logger.debug(
+                    "No requirements for %s %s: %s",
+                    *pair,
+                    "its files offer no .metadata file or wheel to read"
+                    if pair not in sources
+                    else "its wheel could not be read and the index serves no .metadata file",
+                )
+        return infos
+
+    def fetch_requires_dist(self, pairs: list[tuple[str, str]]) -> dict[tuple[str, str], list[str]]:
+        """The raw `requires_dist` of each (name, version); a release whose metadata could not be read is left out."""
+        return {pair: info.get("requires_dist") or [] for pair, info in self.release_infos(pairs).items()}
+
+    def unread_requirements(self) -> frozenset[tuple[str, str]]:
+        return frozenset(self.unread_requires)
 
     def store_project(self, name: str, data: dict) -> None:
         """Turn one registry document into its Package and releases, then let the document go."""
         self.packages[name] = self.map_raw_to_package(name, data, self._project_status.get(name))
         self.releases[name] = list(self.build_package_versions(name, data))
-
-    def fetch_simple_indexes(self, names: list[str]) -> None:
-        """Fetch the Simple API page (PEP 792 status, PEP 740 provenance) for packages about to load.
-
-        The legacy JSON API the rest of this adapter reads has neither, so it costs one more
-        request per package. A failure is not fatal: the package keeps no status and its releases
-        no trust tier, which read as "the registry did not say" rather than "active" or "unattested".
-        """
-        if not names:
-            return
-        for chunk_data in self._index_batch_client.run_batch(names):
-            for name, index in chunk_data.items():
-                self._project_status[name] = index.status
-                self._release_provenance[name] = index.provenance
-        unavailable = [name for name in names if name not in self._project_status]
-        if unavailable:
-            logger.debug("PyPI Simple API page unavailable for %s", ", ".join(unavailable))
 
     def package_versions(self, package_name: str) -> list[PackageVersion]:
         """
@@ -530,9 +649,7 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         key = (package_name, version)
         if key not in self._version_requires_cache:
             if key not in self._version_requires_raw:
-                self._version_requires_raw[key] = batch_fetch_requires_dist(
-                    [key], self.session, self.settings.pypi_json_url
-                ).get(key, [])
+                self._version_requires_raw[key] = self.fetch_requires_dist([key]).get(key, [])
             self._version_requires_cache[key] = self.applicable_requires(key)
         return self._version_requires_cache[key]
 
@@ -582,7 +699,7 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         missing = [p for p in pairs if p not in self._version_requires_raw]
         if not missing:
             return
-        raw = batch_fetch_requires_dist(missing, self.session, self.settings.pypi_json_url)
+        raw = self.fetch_requires_dist(missing)
         for key in missing:
             self._version_requires_raw[key] = raw.get(key, [])
 

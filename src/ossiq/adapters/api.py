@@ -36,14 +36,13 @@ def create_package_registry_api(
     Args:
         package_registry: The ecosystem.
         settings: Run settings.
-        credentials: What the package manager's config sends to a registry, by URL prefix. Only npm
-            takes them so far.
+        credentials: What the package manager's config sends to a registry, by URL prefix.
     """
 
     if package_registry == ProjectPackagesRegistry.NPM:
         return PackageRegistryApiNpm(settings, credentials)
     elif package_registry == ProjectPackagesRegistry.PYPI:
-        return PackageRegistryApiPypi(settings)
+        return PackageRegistryApiPypi(settings, credentials)
     else:
         raise ValueError(f"Unknown package registry: {package_registry}")
 

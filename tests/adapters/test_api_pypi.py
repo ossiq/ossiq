@@ -8,7 +8,11 @@ Tests focus on:
 3. Yanked packages handling
 """
 
+import base64
+from contextlib import contextmanager
+from dataclasses import dataclass
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import pytest
 from packaging.version import InvalidVersion
@@ -18,13 +22,21 @@ from ossiq.adapters.api_pypi import (
     earliest_upload_iso,
     get_repo_url,
     is_valid_pep440_version,
+    latest_release,
     pypi_registry_status,
     pypi_trust_tier,
 )
-from ossiq.clients.batch import BatchClient
-from ossiq.clients.client_pypi import SimpleIndex
-from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RegistryStatus
-from ossiq.domain.exceptions import UnableLoadPackage
+from ossiq.adapters.package_managers.api_pypi import pypi_credentials
+from ossiq.clients.client_pypi import WHEEL_TAIL_BYTES, SimpleIndex
+from ossiq.domain.common import (
+    ConstraintType,
+    DataSourceStatus,
+    DegradeReason,
+    ProjectPackagesRegistry,
+    PypiIndex,
+    RegistryStatus,
+)
+from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage
 from ossiq.domain.provenance import TrustTier
 from ossiq.domain.requirement_scope import RequirementScope
 from ossiq.domain.version import (
@@ -36,7 +48,9 @@ from ossiq.domain.version import (
     VERSION_LATEST,
     VERSION_NO_DIFF,
 )
+from ossiq.service.project.prefetch import prefetch_packages_info
 from ossiq.settings import Settings
+from tests.clients.wheels import METADATA, build_wheel, serve_file
 
 # ============================================================================
 # Fixtures
@@ -69,6 +83,28 @@ def mock_pypi_response(pypi_api):
             pypi_api.releases.clear()
 
     return MockHelper()
+
+
+@contextmanager
+def serve(pypi_api, *documents: dict, status: dict | None = None, provenance: dict | None = None):
+    """Make the Simple API list these legacy-shaped documents' releases, and the JSON API return their `info`."""
+    names = {document["info"]["name"]: document for document in documents}
+    pages = {
+        name: SimpleIndex(status=status or {}, provenance=provenance or {}, releases=document["releases"])
+        for name, document in names.items()
+    }
+    with (
+        patch.object(
+            pypi_api._index_batch_client,
+            "run_batch",
+            side_effect=lambda wanted: iter([{n: pages[n] for n in wanted if n in pages}]),
+        ) as index_batch,
+        patch(
+            "ossiq.adapters.api_pypi.batch_fetch_info",
+            side_effect=lambda pairs, *_: {(n, v): names[n]["info"] for n, v in pairs},
+        ),
+    ):
+        yield index_batch
 
 
 # ============================================================================
@@ -264,10 +300,10 @@ class TestPackageInfosBatch:
                     "package_url": "https://pypi.org/project/requests/",
                     "license": "Apache 2.0",
                 },
-                "releases": {},
+                "releases": {"2.31.0": [{}]},
             }
         }
-        with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
+        with serve(pypi_api, raw["requests"]):
             result = pypi_api.packages_info_batch(["requests"]).data
 
         assert "requests" in result
@@ -275,18 +311,16 @@ class TestPackageInfosBatch:
         assert result["requests"].latest_version == "2.31.0"
 
     def test_a_package_the_registry_did_not_return_is_reported_not_raised(self, pypi_api):
-        with patch.object(BatchClient, "run_batch", return_value=iter([])):
-            fetch = pypi_api.packages_info_batch(["missing-pkg"])
+        fetch = pypi_api.packages_info_batch(["missing-pkg"])
         assert fetch.data == {}
         assert list(fetch.failed) == ["missing-pkg"]
 
     def test_package_info_still_raises_for_a_package_the_registry_did_not_return(self, pypi_api):
-        with patch.object(BatchClient, "run_batch", return_value=iter([])):
-            with pytest.raises(UnableLoadPackage):
-                pypi_api.package_info("missing-pkg")
+        with pytest.raises(UnableLoadPackage):
+            pypi_api.package_info("missing-pkg")
 
     def test_a_stored_package_is_not_refetched(self, pypi_api):
-        """Names already stored are not passed to run_batch."""
+        """Names already stored are not asked for again."""
         pypi_api.store_project(
             "cached-pkg",
             {
@@ -303,10 +337,10 @@ class TestPackageInfosBatch:
                 "releases": {},
             },
         )
-        with patch.object(BatchClient, "run_batch", return_value=iter([])) as mock_run:
+        with patch.object(pypi_api._index_batch_client, "run_batch", return_value=iter([])) as mock_run:
             result = pypi_api.packages_info_batch(["cached-pkg"]).data
 
-        mock_run.assert_called_once_with([])
+        mock_run.assert_not_called()
         assert result["cached-pkg"].latest_version == "1.0.0"
 
     def test_latest_version_corrected_away_from_a_prerelease(self, pypi_api):
@@ -334,7 +368,7 @@ class TestPackageInfosBatch:
                 },
             }
         }
-        with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
+        with serve(pypi_api, raw["pydantic"]):
             result = pypi_api.packages_info_batch(["pydantic"]).data
 
         assert result["pydantic"].latest_version == "2.13.5"
@@ -355,7 +389,7 @@ class TestPackageInfosBatch:
                 "releases": {"2.30.0": [{}], "2.31.0": [{}]},
             }
         }
-        with patch.object(BatchClient, "run_batch", return_value=iter([raw])):
+        with serve(pypi_api, raw["requests"]):
             result = pypi_api.packages_info_batch(["requests"]).data
 
         assert result["requests"].latest_version == "2.31.0"
@@ -369,80 +403,58 @@ def raw_project(name: str = "demo") -> dict:
 
 
 class TestRegistryStatus:
-    """PEP 792 project status: the legacy JSON API has none, so it is a second request per package."""
+    """PEP 792 project status: the legacy JSON API has none, so it comes from the Simple API page."""
 
     @staticmethod
-    def load(pypi_api, name: str, status_chunks: list[dict]):
-        """Run packages_info_batch with the JSON and Simple API batches patched on this instance."""
-        index_chunks = [
-            {package: SimpleIndex(status=status, provenance={}) for package, status in chunk.items()}
-            for chunk in status_chunks
-        ]
-        with (
-            patch.object(pypi_api._batch_client, "run_batch", return_value=iter([{name: raw_project(name)}])),
-            patch.object(pypi_api._index_batch_client, "run_batch", return_value=iter(index_chunks)) as status_batch,
-        ):
+    def load(pypi_api, name: str, status: dict):
+        """Run packages_info_batch against a Simple page that declares *status*."""
+        with serve(pypi_api, raw_project(name), status=status) as index_batch:
             package = pypi_api.packages_info_batch([name]).data[name]
-        return package, status_batch
+        return package, index_batch
 
     def test_an_archived_project_is_archived_and_counts_as_deprecated(self, pypi_api):
-        package, _ = self.load(pypi_api, "typed-ast", [{"typed-ast": {"status": "archived"}}])
+        package, _ = self.load(pypi_api, "typed-ast", {"status": "archived"})
 
         assert package.registry_status == RegistryStatus.ARCHIVED
         assert package.is_deprecated is True
 
     def test_a_deprecated_project_carries_the_indexs_reason(self, pypi_api):
-        package, _ = self.load(
-            pypi_api, "old-lib", [{"old-lib": {"status": "deprecated", "reason": "Use new-lib instead"}}]
-        )
+        package, _ = self.load(pypi_api, "old-lib", {"status": "deprecated", "reason": "Use new-lib instead"})
 
         assert package.registry_status == RegistryStatus.DEPRECATED
         assert package.deprecation_message == "Use new-lib instead"
 
     def test_a_quarantined_project_is_not_deprecated(self, pypi_api):
-        package, _ = self.load(pypi_api, "evil", [{"evil": {"status": "quarantined"}}])
+        package, _ = self.load(pypi_api, "evil", {"status": "quarantined"})
 
         assert package.registry_status == RegistryStatus.QUARANTINED
         assert package.is_deprecated is False
 
     def test_a_page_with_no_status_means_active(self, pypi_api):
         # PEP 792 lets the index omit the status for an active project.
-        package, _ = self.load(pypi_api, "demo", [{"demo": {}}])
+        package, _ = self.load(pypi_api, "demo", {})
 
         assert package.registry_status == RegistryStatus.ACTIVE
         assert package.deprecation_message is None
 
     def test_a_status_this_code_does_not_know_is_unjudged_not_active(self, pypi_api):
-        package, _ = self.load(pypi_api, "demo", [{"demo": {"status": "frozen"}}])
+        package, _ = self.load(pypi_api, "demo", {"status": "frozen"})
 
         assert package.registry_status is None
-
-    def test_a_failed_status_request_leaves_the_package_unjudged_not_active(self, pypi_api):
-        # The JSON metadata loaded fine; only the extra request was dropped.
-        package, _ = self.load(pypi_api, "demo", [])
-
-        assert package.registry_status is None
-        assert package.is_deprecated is False
-        assert package.latest_version == "1.0.0"
 
     def test_only_newly_fetched_packages_are_asked_for_their_status(self, pypi_api):
-        _, status_batch = self.load(pypi_api, "demo", [{"demo": {"status": "active"}}])
+        _, status_batch = self.load(pypi_api, "demo", {"status": "active"})
         status_batch.assert_called_once_with(["demo"])
 
-        with (
-            patch.object(pypi_api._batch_client, "run_batch", return_value=iter([])),
-            patch.object(pypi_api._index_batch_client, "run_batch") as again,
-        ):
+        with patch.object(pypi_api._index_batch_client, "run_batch", return_value=iter([])) as again:
             package = pypi_api.packages_info_batch(["demo"]).data["demo"]
 
         again.assert_not_called()
         # The first answer is remembered, not asked for again.
         assert package.registry_status == RegistryStatus.ACTIVE
 
-    def test_a_package_that_failed_to_load_is_reported_and_is_not_stored(self, pypi_api):
-        # The Simple page is asked for first, so a name whose JSON fails still costs that one request.
-        with patch.object(pypi_api._batch_client, "run_batch", return_value=iter([])):
-            fetch = pypi_api.packages_info_batch(["missing"])
+    def test_a_package_the_index_did_not_return_is_reported_and_is_not_stored(self, pypi_api):
+        fetch = pypi_api.packages_info_batch(["missing"])
 
         assert list(fetch.failed) == ["missing"]
 
@@ -484,28 +496,27 @@ class TestReleaseTrustTier:
     """The tier reaches PackageVersion through the Simple API page fetched next to the JSON metadata."""
 
     @staticmethod
-    def releases(pypi_api, index: SimpleIndex | None):
+    def releases(pypi_api, provenance: dict | None):
         raw = raw_project("demo")
         raw["releases"] = {"1.0.0": [{"filename": "demo-1.0.0.tar.gz", "yanked": False}]}
-        chunks = [] if index is None else [{"demo": index}]
-        with (
-            patch.object(pypi_api._batch_client, "run_batch", return_value=iter([{"demo": raw}])),
-            patch.object(pypi_api._index_batch_client, "run_batch", return_value=iter(chunks)),
-        ):
-            pypi_api.packages_info_batch(["demo"])
+        if provenance is None:
+            pypi_api.store_project("demo", raw)  # stored without its page: nothing says anything about attestations
+        else:
+            with serve(pypi_api, raw, provenance=provenance):
+                pypi_api.packages_info_batch(["demo"])
         return {pv.version: pv for pv in pypi_api.package_versions("demo")}
 
     def test_an_attested_release_is_a_trusted_publisher_release(self, pypi_api):
-        index = SimpleIndex(status={}, provenance={"demo-1.0.0.tar.gz": "https://x/provenance"})
+        provenance = {"demo-1.0.0.tar.gz": "https://x/provenance"}
 
-        assert self.releases(pypi_api, index)["1.0.0"].trust_tier == TrustTier.TRUSTED_PUBLISHER
+        assert self.releases(pypi_api, provenance)["1.0.0"].trust_tier == TrustTier.TRUSTED_PUBLISHER
 
     def test_an_unattested_release_is_none(self, pypi_api):
-        index = SimpleIndex(status={}, provenance={"demo-1.0.0.tar.gz": None})
+        provenance = {"demo-1.0.0.tar.gz": None}
 
-        assert self.releases(pypi_api, index)["1.0.0"].trust_tier == TrustTier.NONE
+        assert self.releases(pypi_api, provenance)["1.0.0"].trust_tier == TrustTier.NONE
 
-    def test_a_failed_page_request_leaves_the_tier_unknown_not_none(self, pypi_api):
+    def test_a_package_stored_without_its_page_leaves_the_tier_unknown_not_none(self, pypi_api):
         assert self.releases(pypi_api, None)["1.0.0"].trust_tier is None
 
 
@@ -524,6 +535,400 @@ class TestPypiRegistryStatus:
     )
     def test_maps_the_parsed_status(self, project_status, expected):
         assert pypi_registry_status(project_status) == expected
+
+
+class TestLatestRelease:
+    """The Simple API names no `info.version`, so the latest release is derived from the files it lists."""
+
+    def test_is_the_highest_release_that_is_not_yanked(self):
+        releases = {"1.0": [{}], "1.5": [{}], "2.0": [{"yanked": True}]}
+
+        assert latest_release(releases) == "1.5"
+
+    def test_falls_back_from_a_prerelease_to_the_newest_stable_one(self):
+        assert latest_release({"1.0": [{}], "2.0rc1": [{}]}) == "1.0"
+
+    def test_still_names_a_release_when_every_one_is_yanked(self):
+        assert latest_release({"1.0": [{"yanked": True}], "2.0": [{"yanked": True}]}) == "2.0"
+
+    def test_skips_a_version_that_is_not_pep_440_and_one_without_files(self):
+        assert latest_release({"1.0": [{}], "2.0": [], "banana": [{}]}) == "1.0"
+
+    def test_is_none_without_a_usable_release(self):
+        assert latest_release({"1.0": []}) is None
+
+
+class TestJsonApiRoot:
+    """The JSON API asked about a package; never pypi.org's for a private index set on its own."""
+
+    @pytest.mark.parametrize(
+        ("simple_url", "root"),
+        [
+            ("https://pypi.org/simple", "https://pypi.org/pypi"),
+            ("https://nexus.test/repository/pypi-group/simple", "https://nexus.test/repository/pypi-group/pypi"),
+            ("http://devpi.test/root/pypi/+simple", None),
+        ],
+    )
+    def test_a_simple_url_set_alone_implies_its_own_json_api(self, simple_url, root):
+        assert PackageRegistryApiPypi(Settings(pypi_simple_url=simple_url)).json_root_for("demo") == root
+
+    def test_an_explicit_json_url_wins_for_the_default_index(self):
+        settings = Settings(pypi_simple_url="http://devpi.test/root/+simple", pypi_json_url="http://json.test/pypi")
+
+        assert PackageRegistryApiPypi(settings).json_root_for("demo") == "http://json.test/pypi"
+
+
+class TestIndexWithoutJsonApi:
+    def test_releases_and_latest_come_from_the_simple_page_alone(self):
+        api = PackageRegistryApiPypi(Settings(pypi_json_url=None))
+        files = {"1.0.0": [{"filename": "demo-1.0.0.tar.gz", "upload_time_iso_8601": None, "requires_python": ">=3.9"}]}
+        page = SimpleIndex(status={}, provenance={}, releases=files)
+
+        with patch.object(api._index_batch_client, "run_batch", return_value=iter([{"demo": page}])):
+            package = api.packages_info_batch(["demo"]).data["demo"]
+
+        assert (package.latest_version, package.repo_url) == ("1.0.0", None)
+        (release,) = api.package_versions("demo")
+        assert (release.version, release.published_date_iso) == ("1.0.0", None)
+        assert release.runtime_requirements == {"python": ">=3.9"}
+
+
+class TestMetadataFromTheIndexItself:
+    """What a release depends on, for an index with no JSON API, against real HTTP.
+
+    Three layouts: a JSON page whose files have `.metadata` beside them (Nexus 3.93+, Artifactory with PEP 658
+    on), an HTML page with nothing but wheels (GitLab), and an index that has a JSON API too.
+    """
+
+    WHEEL = "demo-1.0.0-py3-none-any.whl"
+
+    @staticmethod
+    def registry(httpserver, *, json_api: bool = False) -> PackageRegistryApiPypi:
+        return PackageRegistryApiPypi(
+            Settings(
+                pypi_simple_url=httpserver.url_for("/simple"),
+                pypi_json_url=httpserver.url_for("/pypi") if json_api else None,
+            )
+        )
+
+    def json_page(self, httpserver, *, core_metadata: bool) -> None:
+        page = {
+            "meta": {"api-version": "1.1"},
+            "name": "demo",
+            "versions": ["1.0.0"],
+            "files": [
+                {
+                    "filename": self.WHEEL,
+                    "url": httpserver.url_for(f"/files/{self.WHEEL}"),
+                    "hashes": {},
+                    "core-metadata": core_metadata,
+                    "upload-time": "2026-01-01T00:00:00Z",
+                }
+            ],
+        }
+        httpserver.expect_request("/simple/demo/").respond_with_json(
+            page, content_type="application/vnd.pypi.simple.v1+json"
+        )
+
+    @staticmethod
+    def requested(httpserver) -> list[str]:
+        return [request.path for request, _ in httpserver.log]
+
+    def test_dependencies_come_from_the_metadata_file_the_page_advertises(self, httpserver):
+        self.json_page(httpserver, core_metadata=True)
+        httpserver.expect_request(f"/files/{self.WHEEL}.metadata").respond_with_data(METADATA)
+        api = self.registry(httpserver)
+
+        package = api.packages_info_batch(["demo"]).data["demo"]
+
+        assert package.repo_url == "https://github.com/acme/demo"
+        assert api.package_version_requires("demo", "1.0.0")["idna"] == ">=2"
+        assert f"/files/{self.WHEEL}" not in self.requested(httpserver)
+
+    def test_dependencies_come_from_the_wheel_when_the_index_has_no_metadata_files(self, httpserver):
+        url = httpserver.url_for(f"/files/{self.WHEEL}")
+        html = f'<html><body><a href="{url}#sha256=00">{self.WHEEL}</a></body></html>'
+        httpserver.expect_request("/simple/demo/").respond_with_data(html, content_type="text/html")
+        serve_file(httpserver, f"/files/{self.WHEEL}", build_wheel())
+        api = self.registry(httpserver)
+
+        package = api.packages_info_batch(["demo"]).data["demo"]
+
+        assert package.repo_url == "https://github.com/acme/demo"
+        assert api.package_version_requires("demo", "1.0.0")["idna"] == ">=2"
+
+    def test_the_json_api_goes_first_and_the_files_are_left_alone(self, httpserver):
+        self.json_page(httpserver, core_metadata=True)
+        httpserver.expect_request("/pypi/demo/1.0.0/json").respond_with_json({"info": {"requires_dist": ["six>=1"]}})
+        api = self.registry(httpserver, json_api=True)
+
+        api.packages_info_batch(["demo"])
+
+        assert api.package_version_requires("demo", "1.0.0") == {"six": ">=1"}
+        assert not any(path.startswith("/files/") for path in self.requested(httpserver))
+
+    def test_a_release_the_json_api_does_not_know_falls_back_to_its_files(self, httpserver):
+        self.json_page(httpserver, core_metadata=True)
+        httpserver.expect_request("/pypi/demo/1.0.0/json").respond_with_data("Not Found", status=404)
+        httpserver.expect_request(f"/files/{self.WHEEL}.metadata").respond_with_data(METADATA)
+        api = self.registry(httpserver, json_api=True)
+
+        assert api.fetch_requires_dist([("demo", "1.0.0")])[("demo", "1.0.0")][0] == "idna>=2"
+
+    def test_a_package_never_listed_has_its_page_read_for_the_files(self, httpserver):
+        self.json_page(httpserver, core_metadata=True)
+        httpserver.expect_request(f"/files/{self.WHEEL}.metadata").respond_with_data(METADATA)
+        api = self.registry(httpserver)
+
+        assert ("demo", "1.0.0") in api.fetch_requires_dist([("demo", "1.0.0")])
+
+    def test_a_release_with_nothing_to_read_it_from_has_no_dependencies_but_is_still_listed(self, httpserver):
+        page = {"meta": {"api-version": "1.1"}, "files": [{"filename": "demo-1.0.0.tar.gz", "url": "/f/demo.tgz"}]}
+        httpserver.expect_request("/simple/demo/").respond_with_json(
+            page, content_type="application/vnd.pypi.simple.v1+json"
+        )
+        api = self.registry(httpserver)
+
+        package = api.packages_info_batch(["demo"]).data["demo"]
+
+        assert package.latest_version == "1.0.0"
+        assert api.package_version_requires("demo", "1.0.0") == {}
+        assert api.unread_requirements() == {("demo", "1.0.0")}
+
+    def test_a_release_whose_dependencies_were_read_is_not_reported_unread(self, httpserver):
+        self.json_page(httpserver, core_metadata=True)
+        httpserver.expect_request(f"/files/{self.WHEEL}.metadata").respond_with_data(METADATA)
+        api = self.registry(httpserver)
+
+        api.package_version_requires("demo", "1.0.0")
+
+        assert api.unread_requirements() == frozenset()
+
+    def test_a_large_wheel_on_a_server_that_ignores_range_is_reported_unread(self, httpserver):
+        url = httpserver.url_for(f"/files/{self.WHEEL}")
+        html = f'<html><body><a href="{url}">{self.WHEEL}</a></body></html>'
+        httpserver.expect_request("/simple/demo/").respond_with_data(html, content_type="text/html")
+        serve_file(httpserver, f"/files/{self.WHEEL}", build_wheel(padding=3 * WHEEL_TAIL_BYTES), honour_range=False)
+        api = self.registry(httpserver)
+
+        assert api.package_version_requires("demo", "1.0.0") == {}
+        assert api.unread_requirements() == {("demo", "1.0.0")}
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where a private index puts its pages and files."""
+
+    simple: str
+    files: str
+    json_page: bool
+    """PEP 691 JSON with `.metadata` files (Nexus 3.93+); else PEP 503 HTML and wheels read by Range."""
+
+
+LAYOUTS = {
+    # Artifactory's files live beside the repository, outside `/api/pypi/<repo>`, so the page's path doesn't cover them.
+    "artifactory": Layout("/artifactory/api/pypi/py/simple", "/artifactory/py/packages", json_page=False),
+    "nexus": Layout("/repository/pypi-group/simple", "/repository/pypi-group/packages", json_page=True),
+    "gitlab": Layout("/api/v4/projects/7/packages/pypi/simple", "/api/v4/projects/7/packages/pypi/files/abc", False),
+}
+
+
+@pytest.mark.parametrize("layout", LAYOUTS.values(), ids=LAYOUTS.keys())
+class TestPrivateIndexWithALogin:
+    """An index that answers 401 to a request without its login, laid out the way each product lays it out."""
+
+    WHEEL = "demo-1.0.0-py3-none-any.whl"
+    LOGIN = "Basic " + base64.b64encode(b"ci:tok").decode()
+
+    def serve(self, httpserver, layout: Layout) -> str:
+        """Serve the project to the one login; returns the index URL as a project's config writes it."""
+        httpserver.no_handler_status_code = 401
+        host = urlsplit(httpserver.url_for("/")).netloc
+        needs = {"Authorization": self.LOGIN}
+        wheel = f"{layout.files}/{self.WHEEL}"
+        url = httpserver.url_for(wheel)
+        if layout.json_page:
+            page = {
+                "meta": {"api-version": "1.1"},
+                "versions": ["1.0.0"],
+                "files": [{"filename": self.WHEEL, "url": url, "hashes": {}, "core-metadata": True}],
+            }
+            httpserver.expect_request(f"{layout.simple}/demo/", headers=needs).respond_with_json(
+                page, content_type="application/vnd.pypi.simple.v1+json"
+            )
+            httpserver.expect_request(f"{wheel}.metadata", headers=needs).respond_with_data(METADATA)
+        else:
+            html = f'<html><body><a href="{url}#sha256=00">{self.WHEEL}</a></body></html>'
+            httpserver.expect_request(f"{layout.simple}/demo/", headers=needs).respond_with_data(
+                html, content_type="text/html"
+            )
+            serve_file(httpserver, wheel, build_wheel(), headers=needs)
+        return f"http://ci:tok@{host}{layout.simple}"
+
+    @staticmethod
+    def registry(httpserver, layout: Layout, index: str, *, login: bool) -> PackageRegistryApiPypi:
+        credentials = pypi_credentials([PypiIndex(index, "`PIP_INDEX_URL`")], {}, lambda url: None) if login else {}
+        settings = Settings(pypi_simple_url=httpserver.url_for(layout.simple), pypi_json_url=None)
+        return PackageRegistryApiPypi(settings, credentials)
+
+    def test_a_scan_with_the_login_reads_the_package_and_what_it_depends_on(self, httpserver, layout):
+        index = self.serve(httpserver, layout)
+        api = self.registry(httpserver, layout, index, login=True)
+
+        package = api.packages_info_batch(["demo"]).data["demo"]
+
+        assert package.latest_version == "1.0.0"
+        assert api.package_version_requires("demo", "1.0.0")["idna"] == ">=2"
+
+    def test_a_scan_without_it_stops_naming_the_host_and_where_to_put_a_login(self, httpserver, layout):
+        index = self.serve(httpserver, layout)
+        api = self.registry(httpserver, layout, index, login=False)
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(api, ["demo"])
+
+        assert raised.value.host == urlsplit(httpserver.url_for("/")).hostname
+        assert "PIP_INDEX_URL" in str(raised.value.hint)
+
+    def test_a_login_the_index_refuses_names_where_it_came_from(self, httpserver, layout):
+        index = self.serve(httpserver, layout).replace("ci:tok", "ci:wrong")
+        api = self.registry(httpserver, layout, index, login=True)
+
+        with pytest.raises(RegistryAuthError) as raised:
+            prefetch_packages_info(api, ["demo"])
+
+        assert "refused the login from the userinfo of `PIP_INDEX_URL`" in str(raised.value.hint)
+        assert "wrong" not in str(raised.value.hint)
+
+
+class TestIndexRouting:
+    """Which index serves a package: its pin alone, else the extra indexes in order and then the default."""
+
+    @staticmethod
+    def page(name: str = "demo", version: str = "1.0.0") -> dict:
+        return {
+            "meta": {"api-version": "1.1"},
+            "versions": [version],
+            "files": [{"filename": f"{name}-{version}.tar.gz", "url": f"/files/{name}-{version}.tar.gz"}],
+        }
+
+    def serve(self, httpserver, prefix: str, *names: str, status: int = 200) -> None:
+        # What a real index answers for an endpoint it does not have, which the derived JSON API root may be.
+        httpserver.no_handler_status_code = 404
+        for name in names:
+            handler = httpserver.expect_request(f"{prefix}/simple/{name}/")
+            if status == 200:
+                handler.respond_with_json(self.page(name), content_type="application/vnd.pypi.simple.v1+json")
+            else:
+                handler.respond_with_data("no", status=status)
+
+    @staticmethod
+    def registry(httpserver, *, extras: tuple[str, ...] = (), pins: dict[str, str] | None = None):
+        return PackageRegistryApiPypi(
+            Settings(
+                pypi_simple_url=httpserver.url_for("/main/simple"),
+                pypi_json_url=None,
+                pypi_extra_index_urls=[httpserver.url_for(f"/{extra}/simple") for extra in extras],
+                pypi_package_indexes={n: httpserver.url_for(f"/{p}/simple") for n, p in (pins or {}).items()},
+            )
+        )
+
+    @staticmethod
+    def asked(httpserver) -> list[str]:
+        """The Simple pages requested; the JSON API guesses that 404 beside them are not the point."""
+        return [request.path for request, _ in httpserver.log if "/simple/" in request.path]
+
+    def test_an_extra_index_that_has_the_package_serves_it_and_the_default_is_not_asked(self, httpserver):
+        self.serve(httpserver, "/extra", "demo")
+        api = self.registry(httpserver, extras=("extra",))
+
+        fetch = api.packages_info_batch(["demo"])
+
+        assert list(fetch.data) == ["demo"]
+        assert api.registry_url_for("demo") == httpserver.url_for("/extra/simple")
+        assert self.asked(httpserver) == ["/extra/simple/demo/"]
+
+    def test_a_package_the_extra_index_lacks_falls_through_to_the_default(self, httpserver):
+        self.serve(httpserver, "/extra", "demo", status=404)
+        self.serve(httpserver, "/main", "demo")
+        api = self.registry(httpserver, extras=("extra",))
+
+        fetch = api.packages_info_batch(["demo"])
+
+        assert list(fetch.data) == ["demo"] and not fetch.failed
+        assert fetch.status == DataSourceStatus.OK
+        assert api.registry_url_for("demo") == httpserver.url_for("/main/simple")
+
+    def test_extras_are_asked_in_order(self, httpserver):
+        self.serve(httpserver, "/one", "demo", status=404)
+        self.serve(httpserver, "/two", "demo")
+        self.serve(httpserver, "/main", "demo")
+        api = self.registry(httpserver, extras=("one", "two"))
+
+        api.packages_info_batch(["demo"])
+
+        assert self.asked(httpserver) == ["/one/simple/demo/", "/two/simple/demo/"]
+
+    def test_a_refusal_does_not_fall_through_to_another_index(self, httpserver):
+        # Asking the default would read whatever another publisher put under the same name.
+        self.serve(httpserver, "/extra", "demo", status=401)
+        self.serve(httpserver, "/main", "demo")
+        api = self.registry(httpserver, extras=("extra",))
+
+        fetch = api.packages_info_batch(["demo"])
+
+        assert fetch.failed == {"demo": DegradeReason.UNAUTHORIZED}
+        assert api.registry_url_for("demo") == httpserver.url_for("/extra/simple")
+        assert "/main/simple/demo/" not in self.asked(httpserver)
+
+    def test_a_pinned_package_is_asked_at_its_index_alone(self, httpserver):
+        self.serve(httpserver, "/pinned", "demo")
+        self.serve(httpserver, "/extra", "demo")
+        api = self.registry(httpserver, extras=("extra",), pins={"demo": "pinned"})
+
+        api.packages_info_batch(["demo"])
+
+        assert self.asked(httpserver) == ["/pinned/simple/demo/"]
+
+    def test_a_pinned_package_the_index_lacks_is_reported_not_taken_from_the_default(self, httpserver):
+        self.serve(httpserver, "/pinned", "demo", status=404)
+        self.serve(httpserver, "/main", "demo")
+        api = self.registry(httpserver, pins={"demo": "pinned"})
+
+        fetch = api.packages_info_batch(["demo"])
+
+        assert fetch.failed == {"demo": DegradeReason.NOT_FOUND}
+        assert fetch.status == DataSourceStatus.UNREACHABLE
+
+    def test_packages_are_routed_one_by_one_and_the_run_counts_each_once(self, httpserver):
+        self.serve(httpserver, "/extra", "private-lib")
+        self.serve(httpserver, "/extra", "public-lib", status=404)
+        self.serve(httpserver, "/main", "public-lib")
+        api = self.registry(httpserver, extras=("extra",))
+
+        fetch = api.packages_info_batch(["private-lib", "public-lib"])
+
+        assert sorted(fetch.data) == ["private-lib", "public-lib"]
+        assert fetch.status == DataSourceStatus.OK
+        assert api.registry_url_for("private-lib") != api.registry_url_for("public-lib")
+
+    def test_the_json_api_of_a_package_is_the_one_under_the_index_that_served_it(self, httpserver):
+        self.serve(httpserver, "/extra", "demo")
+        httpserver.expect_request("/extra/pypi/demo/1.0.0/json").respond_with_json(
+            {"info": {"summary": "from the extra index"}}
+        )
+        api = PackageRegistryApiPypi(
+            Settings(
+                pypi_simple_url=httpserver.url_for("/main/simple"),
+                pypi_json_url=httpserver.url_for("/main/pypi"),
+                pypi_extra_index_urls=[httpserver.url_for("/extra/simple")],
+            )
+        )
+
+        package = api.packages_info_batch(["demo"]).data["demo"]
+
+        assert package.description == "from the extra index"
+        assert not any(request.path.startswith("/main/") for request, _ in httpserver.log)
 
 
 class TestLatestStableVersion:
@@ -958,8 +1363,8 @@ class TestPackageVersionRequiresPypi:
             "extra-dep; extra == 'security'",
         ]
         with patch(
-            "ossiq.adapters.api_pypi.batch_fetch_requires_dist",
-            return_value={("requests", "2.32.3"): requires},
+            "ossiq.adapters.api_pypi.batch_fetch_info",
+            return_value={("requests", "2.32.3"): {"requires_dist": requires}},
         ):
             result = pypi_api.package_version_requires("requests", "2.32.3")
         assert set(result.keys()) == {"urllib3", "certifi", "charset-normalizer", "idna"}
@@ -972,8 +1377,8 @@ class TestPackageVersionRequiresPypi:
     def test_caches_result_avoids_second_http_call(self, pypi_api):
         requires = ["certifi>=2017.4.17"]
         with patch(
-            "ossiq.adapters.api_pypi.batch_fetch_requires_dist",
-            return_value={("requests", "2.32.3"): requires},
+            "ossiq.adapters.api_pypi.batch_fetch_info",
+            return_value={("requests", "2.32.3"): {"requires_dist": requires}},
         ) as mock_fetch:
             pypi_api.package_version_requires("requests", "2.32.3")
             pypi_api.package_version_requires("requests", "2.32.3")
@@ -981,7 +1386,7 @@ class TestPackageVersionRequiresPypi:
 
     def test_returns_empty_dict_for_unknown_version(self, pypi_api):
         with patch(
-            "ossiq.adapters.api_pypi.batch_fetch_requires_dist",
+            "ossiq.adapters.api_pypi.batch_fetch_info",
             return_value={},
         ):
             result = pypi_api.package_version_requires("requests", "0.0.0")
@@ -997,8 +1402,8 @@ class TestPackageVersionRequiresPypi:
     def test_a_requirement_gated_on_an_extra_the_package_enables_is_returned(self, pypi_api):
         pypi_api.use_requirement_scope(RequirementScope({"django-allauth": frozenset({"socialaccount"})}))
         with patch(
-            "ossiq.adapters.api_pypi.batch_fetch_requires_dist",
-            return_value={("django-allauth", "65.19.4"): self.ALLAUTH},
+            "ossiq.adapters.api_pypi.batch_fetch_info",
+            return_value={("django-allauth", "65.19.4"): {"requires_dist": self.ALLAUTH}},
         ):
             result = pypi_api.package_version_requires("django-allauth", "65.19.4")
 
@@ -1007,8 +1412,8 @@ class TestPackageVersionRequiresPypi:
 
     def test_a_requirement_gated_on_an_extra_that_is_off_is_left_out(self, pypi_api):
         with patch(
-            "ossiq.adapters.api_pypi.batch_fetch_requires_dist",
-            return_value={("django-allauth", "65.19.4"): self.ALLAUTH},
+            "ossiq.adapters.api_pypi.batch_fetch_info",
+            return_value={("django-allauth", "65.19.4"): {"requires_dist": self.ALLAUTH}},
         ):
             result = pypi_api.package_version_requires("django-allauth", "65.19.4")
 
@@ -1017,8 +1422,8 @@ class TestPackageVersionRequiresPypi:
     def test_the_python_floor_drops_a_requirement_for_older_pythons(self, pypi_api):
         pypi_api.use_requirement_scope(RequirementScope(python_floor="3.12"))
         with patch(
-            "ossiq.adapters.api_pypi.batch_fetch_requires_dist",
-            return_value={("pylint", "4.0.9"): self.ALLAUTH},
+            "ossiq.adapters.api_pypi.batch_fetch_info",
+            return_value={("pylint", "4.0.9"): {"requires_dist": self.ALLAUTH}},
         ):
             result = pypi_api.package_version_requires("pylint", "4.0.9")
 
@@ -1026,8 +1431,8 @@ class TestPackageVersionRequiresPypi:
 
     def test_a_scope_set_after_the_fetch_re_filters_without_fetching_again(self, pypi_api):
         with patch(
-            "ossiq.adapters.api_pypi.batch_fetch_requires_dist",
-            return_value={("django-allauth", "65.19.4"): self.ALLAUTH},
+            "ossiq.adapters.api_pypi.batch_fetch_info",
+            return_value={("django-allauth", "65.19.4"): {"requires_dist": self.ALLAUTH}},
         ) as mock_fetch:
             before = pypi_api.package_version_requires("django-allauth", "65.19.4")
             pypi_api.use_requirement_scope(RequirementScope({"django-allauth": frozenset({"socialaccount"})}))
@@ -1039,8 +1444,8 @@ class TestPackageVersionRequiresPypi:
 
     def test_a_warm_up_stores_the_raw_requirements_for_the_scope_to_judge_later(self, pypi_api):
         with patch(
-            "ossiq.adapters.api_pypi.batch_fetch_requires_dist",
-            return_value={("django-allauth", "65.19.4"): self.ALLAUTH},
+            "ossiq.adapters.api_pypi.batch_fetch_info",
+            return_value={("django-allauth", "65.19.4"): {"requires_dist": self.ALLAUTH}},
         ) as mock_fetch:
             pypi_api.warmup_version_requires([("django-allauth", "65.19.4")])
             pypi_api.use_requirement_scope(RequirementScope({"django-allauth": frozenset({"socialaccount"})}))
@@ -1051,8 +1456,8 @@ class TestPackageVersionRequiresPypi:
 
     def test_a_warm_up_skips_pairs_already_fetched(self, pypi_api):
         with patch(
-            "ossiq.adapters.api_pypi.batch_fetch_requires_dist",
-            return_value={("requests", "2.32.3"): ["certifi>=2017.4.17"]},
+            "ossiq.adapters.api_pypi.batch_fetch_info",
+            return_value={("requests", "2.32.3"): {"requires_dist": ["certifi>=2017.4.17"]}},
         ) as mock_fetch:
             pypi_api.package_version_requires("requests", "2.32.3")
             pypi_api.warmup_version_requires([("requests", "2.32.3")])

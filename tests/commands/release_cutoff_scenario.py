@@ -79,6 +79,26 @@ def pypi_document(now: datetime) -> dict[str, Any]:
     }
 
 
+def simple_page(document: dict[str, Any]) -> dict[str, Any]:
+    """The PEP 691 page uv and OSS IQ list `certifi`'s releases from, with the files of `pypi_document`."""
+    return {
+        "meta": {"api-version": "1.1"},
+        "name": document["info"]["name"],
+        "versions": list(document["releases"]),
+        "files": [
+            {
+                "filename": entry["filename"],
+                "url": f"/files/{entry['filename']}",
+                "upload-time": entry["upload_time_iso_8601"],
+                "yanked": False,
+                "hashes": {},
+            }
+            for files in document["releases"].values()
+            for entry in files
+        ],
+    }
+
+
 def npm_packument(now: datetime) -> dict[str, Any]:
     """The npm packument for `minimist`, with no repository and no maintainers."""
     return {
@@ -135,7 +155,11 @@ def serve_scenario(httpserver: HTTPServer, monkeypatch: MonkeyPatch, *, epss: fl
     ):
         monkeypatch.setenv(f"OSSIQ_{setting}", base + path)
 
-    httpserver.expect_request("/pypi/certifi/json").respond_with_json(pypi_document(now))
+    document = pypi_document(now)
+    httpserver.expect_request("/simple/certifi/").respond_with_json(
+        simple_page(document), content_type="application/vnd.pypi.simple.v1+json"
+    )
+    httpserver.expect_request(f"/pypi/certifi/{NEWEST}/json").respond_with_json({"info": document["info"]})
     httpserver.expect_request("/npm/minimist").respond_with_json(npm_packument(now))
     httpserver.expect_request("/osv/querybatch", method="POST").respond_with_handler(querybatch)
     httpserver.expect_request(f"/osv/vulns/{ADVISORY}").respond_with_json(advisory())
