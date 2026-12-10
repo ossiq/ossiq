@@ -107,6 +107,8 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         super().__init__()
         self.settings = settings
         self.project_path = project_path
+        # What the last lockfile read found: the overrides OSS IQ wrote that no installed copy needs.
+        self.unneeded_overrides: tuple[str, ...] = ()
 
     def get_lockfile_parser(self, lockfile_version: int | None) -> Callable[..., Dependency]:
         """
@@ -152,6 +154,7 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         """
         builder = NPMTreeBuilderV3(lockfile_data, overrides)
         dependency_tree = builder.build_graph(lockfile_data["name"], ossiq_overrides)
+        self.unneeded_overrides = builder.unneeded_overrides
 
         # No dependencies - no analysis, something wrong
         if not dependency_tree or (not dependency_tree.dependencies and not dependency_tree.optional_dependencies):
@@ -186,6 +189,7 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
             engine_constraints=declared_engine_floors(project_data.get("engines"), self.package_manager_type.name),
             has_lockfile=lockfile is not None,
             declares_esm=project_data.get("type") == "module",
+            unneeded_overrides=self.unneeded_overrides,
         )
 
     def release_cutoff(self) -> ReleaseCutoff | None:

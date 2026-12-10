@@ -5,7 +5,7 @@ recommendations persisted as overrides with a record of what OSS IQ wrote.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from ossiq.adapters.package_managers.npm.constants import DEP_SECTIONS
@@ -97,16 +97,18 @@ def write_transitive_overrides(
     rule of theirs that already governs the same copy, is left as it is. A rule written for one copy
     is never retired by another copy's entry in the same plan.
 
-    Returns:
-        Whether any override was written.
-    """
-    entries = [entry for entry in plan.all_entries if not entry.is_direct]
-    if not entries:
-        return False
+    Also drops the overrides in `plan.unneeded_overrides`, under the same ownership rule, and
+    leaves no empty `overrides` or `ossiq:metadata` block behind.
 
+    Returns:
+        Whether any override was written or dropped.
+    """
     overrides: dict[str, Any] = pkg.get("overrides", {})
     metadata: dict[str, Any] = pkg.get("ossiq:metadata", {})
     tool_overrides: dict[str, Any] = metadata.get("overrides", {})
+
+    dropped = drop_ossiq_overrides(overrides, tool_overrides, plan.unneeded_overrides)
+    entries = [entry for entry in plan.all_entries if not entry.is_direct]
 
     written: set[str] = set()
     for entry in entries:
@@ -125,8 +127,41 @@ def write_transitive_overrides(
         tool_overrides[key] = entry.recommended_version
         written.add(key)
 
-    if written:
-        pkg["overrides"] = overrides
-        metadata["overrides"] = tool_overrides
+    if not (written or dropped):
+        return False
+    for holder, name, value in ((metadata, "overrides", tool_overrides), (pkg, "overrides", overrides)):
+        if value:
+            holder[name] = value
+        else:
+            holder.pop(name, None)
+    if metadata:
         pkg["ossiq:metadata"] = metadata
-    return bool(written)
+    else:
+        pkg.pop("ossiq:metadata", None)
+    return True
+
+
+def drop_ossiq_overrides(overrides: dict[str, Any], tool_overrides: dict[str, Any], keys: Iterable[str]) -> bool:
+    """Remove the overrides OSS IQ wrote under *keys*, and its record of them.
+
+    A key OSS IQ never recorded, or one whose value the user edited since, is theirs and stays. A
+    recorded key the user already deleted only loses its record.
+
+    Args:
+        overrides: The manifest's `overrides` block; edited in place.
+        tool_overrides: What OSS IQ last wrote (`ossiq:metadata.overrides`); edited in place.
+        keys: Keys as written in `overrides`.
+
+    Returns:
+        Whether any key was dropped.
+    """
+    dropped = False
+    for key in keys:
+        if key not in tool_overrides:
+            continue
+        if overrides.get(key) is not None and not holds_recorded_value(overrides, tool_overrides, key):
+            continue
+        overrides.pop(key, None)
+        del tool_overrides[key]
+        dropped = True
+    return dropped

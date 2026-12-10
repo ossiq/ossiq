@@ -334,6 +334,31 @@ class TestOverrides:
         assert (zoo.constraint_info.scope_path, zoo.constraint_info.is_ossiq_authored) == (["qar"], False)
 
 
+class TestUnneededOverrides:
+    @staticmethod
+    def unneeded(ranges: dict | None) -> tuple[str, ...]:
+        importer = {
+            "dependencies": {
+                "qar": {"specifier": "^1", "version": "1.0.0"},
+                "lodash": {"specifier": "^4.17.0", "version": "4.17.21"},
+            }
+        }
+        lock = pnpm_lock(
+            importer,
+            snapshots={"qar@1.0.0": {"dependencies": {"zoo": "2.0.0"}}, "zoo@2.0.0": {}, "lodash@4.17.21": {}},
+            overrides={"lodash": "4.17.21"},
+        )
+        builder = PnpmTreeBuilderV9(lock, ROOT, ranges)
+        builder.build_graph(ROOT[0], {"lodash": "4.17.21"})
+        return builder.unneeded_overrides
+
+    def test_a_rule_the_ranges_no_longer_need_is_listed_once_every_range_is_known(self):
+        assert self.unneeded({("qar", "1.0.0"): {"zoo": "^2"}}) == ("lodash",)
+
+    def test_nothing_is_judged_while_the_registry_left_a_range_out(self):
+        assert self.unneeded(None) == ()
+
+
 class TestRegistryParents:
     def test_only_registry_packages_that_require_others_are_listed_once(self):
         lock = pnpm_lock(

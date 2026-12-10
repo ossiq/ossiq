@@ -227,6 +227,71 @@ class TestWriteTransitiveOverridesChainedBump:
         assert pkg["ossiq:metadata"]["overrides"] == expected
 
 
+class TestDropUnneededOverrides:
+    """The cleanup half of write_transitive_overrides: what leaves package.json, and what must stay."""
+
+    @staticmethod
+    def cleanup(*keys: str):
+        return make_npm_update_plan().overrides_cleanup(keys)
+
+    def test_a_recorded_key_goes_with_its_record_and_empty_blocks_go_too(self):
+        pkg: dict[str, Any] = {
+            "name": "app",
+            "overrides": {"ms@2.1.2": "2.1.3"},
+            "ossiq:metadata": {"overrides": {"ms@2.1.2": "2.1.3"}},
+        }
+
+        assert write_transitive_overrides(pkg, self.cleanup("ms@2.1.2")) is True
+
+        assert pkg == {"name": "app"}
+
+    def test_the_users_own_keys_and_other_metadata_stay(self):
+        pkg: dict[str, Any] = {
+            "overrides": {"ms@2.1.2": "2.1.3", "mine": "1.0.0"},
+            "ossiq:metadata": {"overrides": {"ms@2.1.2": "2.1.3"}, "other": 1},
+        }
+
+        write_transitive_overrides(pkg, self.cleanup("ms@2.1.2"))
+
+        assert pkg == {"overrides": {"mine": "1.0.0"}, "ossiq:metadata": {"other": 1}}
+
+    def test_a_key_the_user_edited_since_the_scan_is_left_alone(self):
+        pkg = {"overrides": {"ms@2.1.2": "2.1.9"}, "ossiq:metadata": {"overrides": {"ms@2.1.2": "2.1.3"}}}
+
+        assert write_transitive_overrides(pkg, self.cleanup("ms@2.1.2")) is False
+
+        assert pkg["overrides"] == {"ms@2.1.2": "2.1.9"}
+
+    def test_a_key_oss_iq_never_recorded_is_left_alone(self):
+        pkg = {"overrides": {"ms@2.1.2": "2.1.3"}}
+
+        assert write_transitive_overrides(pkg, self.cleanup("ms@2.1.2")) is False
+
+        assert pkg == {"overrides": {"ms@2.1.2": "2.1.3"}}
+
+    def test_a_recorded_key_the_user_already_deleted_only_loses_its_record(self):
+        pkg = {"overrides": {"mine": "1.0.0"}, "ossiq:metadata": {"overrides": {"ms@2.1.2": "2.1.3"}}}
+
+        write_transitive_overrides(pkg, self.cleanup("ms@2.1.2"))
+
+        assert pkg == {"overrides": {"mine": "1.0.0"}}
+
+    def test_a_plan_that_moves_packages_drops_them_in_the_same_write(self):
+        pkg: dict[str, Any] = {
+            "overrides": {"old@1.0.0": "1.0.5"},
+            "ossiq:metadata": {"overrides": {"old@1.0.0": "1.0.5"}},
+        }
+        plan = dataclasses.replace(
+            make_npm_update_plan(transitive=[make_npm_update_entry("ms", "2.1.2", "2.1.5", is_direct=False)]),
+            unneeded_overrides=("old@1.0.0",),
+        )
+
+        write_transitive_overrides(pkg, plan)
+
+        assert pkg["overrides"] == {"ms@2.1.2": "2.1.5"}
+        assert pkg["ossiq:metadata"]["overrides"] == {"ms@2.1.2": "2.1.5"}
+
+
 class TestAddPeerRepairs:
     """A peer installed out of reach is declared, so npm places it where its requirers load it."""
 

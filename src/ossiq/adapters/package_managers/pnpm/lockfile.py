@@ -200,6 +200,24 @@ class PnpmTreeBuilderV9(NpmRegistryTreeBuilder):
     def get_all_packages(self) -> Iterable[dict]:
         return self.entries
 
+    def every_edge_has_range(self) -> bool:
+        """Whether the registry gave a range for each dependency of every installed package.
+
+        pnpm's lockfile records no ranges, so one the registry could not supply (a private package,
+        a failed request) leaves its edge unjudged.
+        """
+        for entry in self.entries:
+            if entry["importer"]:
+                continue
+            info = entry["info"]
+            peers = info.get("peerDependencies") or {}
+            ranges = self.declared_ranges.get(entry["package"], {})
+            wanted = [name for name in info.get("dependencies") or {} if name not in peers]
+            wanted.extend(info.get("optionalDependencies") or {})
+            if any(ranges.get(name) is None for name in wanted):
+                return False
+        return True
+
     def extract_package_identity(self, pkg_data: dict) -> tuple[str, str]:
         return pkg_data["name"], pkg_data["version"]
 

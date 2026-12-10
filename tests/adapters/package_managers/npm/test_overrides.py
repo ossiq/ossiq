@@ -12,6 +12,7 @@ import pytest
 
 from ossiq.adapters.package_managers.api_npm import PackageManagerJsNpm
 from ossiq.adapters.package_managers.npm.constants import CATEGORIES_OVERRIDDEN
+from ossiq.adapters.package_managers.npm.lockfile import NPMTreeBuilderV3
 from ossiq.adapters.package_managers.npm.overrides import (
     OverrideRule,
     override_rule_matches_version,
@@ -295,6 +296,43 @@ class TestOssiqMetadataOwnership:
         assert ms is not None
         assert ms.constraint_info.is_ossiq_authored is False
 
+    def test_project_info_reports_the_overrides_no_installed_copy_needs(self, npm, temp_project_dir):
+        write_package_json(
+            temp_project_dir,
+            {
+                "name": "app",
+                "version": "1.0.0",
+                "dependencies": {"express": "^4.18.0"},
+                "overrides": {"ms@2.1.2": "2.1.3", "ghost@1.0.0": "1.0.1"},
+                "ossiq:metadata": {"overrides": {"ms@2.1.2": "2.1.3", "ghost@1.0.0": "1.0.1"}},
+            },
+        )
+        write_lockfile_with_override(temp_project_dir, "ms", "2.1.3")
+
+        assert npm.project_info().unneeded_overrides == ("ms@2.1.2", "ghost@1.0.0")
+
+    def test_dropping_them_through_execute_update_leaves_a_manifest_without_the_blocks(self, npm, temp_project_dir):
+        write_package_json(
+            temp_project_dir,
+            {
+                "name": "app",
+                "version": "1.0.0",
+                "dependencies": {"express": "^4.18.0"},
+                "overrides": {"ms@2.1.2": "2.1.3"},
+                "ossiq:metadata": {"overrides": {"ms@2.1.2": "2.1.3"}},
+            },
+        )
+        plan = make_npm_update_plan(project_path=temp_project_dir).overrides_cleanup(("ms@2.1.2",))
+
+        with patch("ossiq.adapters.package_managers.api_npm.subprocess.run"):
+            npm.execute_update(plan)
+
+        assert read_package_json(temp_project_dir) == {
+            "name": "app",
+            "version": "1.0.0",
+            "dependencies": {"express": "^4.18.0"},
+        }
+
     def test_second_update_never_clobbers_hand_edited_override(self, npm, temp_project_dir):
         write_package_json(
             temp_project_dir, {"name": "app", "version": "1.0.0", "dependencies": {"express": "^4.18.0"}}
@@ -321,3 +359,56 @@ class TestOssiqMetadataOwnership:
 
         pkg = read_package_json(temp_project_dir)
         assert pkg["overrides"]["ms@2.1.2"] == "2.1.9"
+
+
+class TestUnneededOssiqOverrides:
+    """Which of OSS IQ's own overrides a lockfile no longer needs, read from the builder that parsed it."""
+
+    @staticmethod
+    def lock(foo_version: str, requirer: dict | None = None) -> dict:
+        return {
+            "name": "p",
+            "lockfileVersion": 3,
+            "packages": {
+                "": {"name": "p", "version": "1.0.0", "dependencies": {"a": "^1.0.0"}},
+                "node_modules/a": {"version": "1.0.0", "dependencies": {"foo": "^1.0.0"}, **(requirer or {})},
+                "node_modules/foo": {"version": foo_version},
+            },
+        }
+
+    @staticmethod
+    def unneeded(lock: dict, overrides: dict, written: dict[str, str]) -> tuple[str, ...]:
+        builder = NPMTreeBuilderV3(lock, overrides)
+        builder.build_graph("p", written)
+        return builder.unneeded_overrides
+
+    def test_a_rule_whose_target_every_range_already_admits_is_redundant(self):
+        written = {"foo@1.0.0": "1.0.5"}
+        assert self.unneeded(self.lock("1.0.5"), dict(written), written) == ("foo@1.0.0",)
+
+    def test_a_rule_for_a_package_nothing_installs_is_an_orphan(self):
+        written = {"ghost@1.0.0": "1.0.1"}
+        assert self.unneeded(self.lock("1.0.5"), dict(written), written) == ("ghost@1.0.0",)
+
+    def test_a_rule_holding_a_copy_outside_its_requirers_range_is_needed(self):
+        written = {"foo@^1": "2.0.0"}
+        assert self.unneeded(self.lock("2.0.0"), dict(written), written) == ()
+
+    def test_a_peer_range_the_copy_falls_outside_keeps_the_rule(self):
+        lock = self.lock("1.0.5", {"peerDependencies": {"foo": "^2.0.0"}})
+        written = {"foo@1.0.0": "1.0.5"}
+        assert self.unneeded(lock, dict(written), written) == ()
+
+    def test_a_range_that_cannot_be_read_keeps_the_rule(self):
+        lock = self.lock("1.0.5")
+        lock["packages"]["node_modules/a"]["dependencies"]["foo"] = "github:someone/foo#main"
+        written = {"foo@1.0.0": "1.0.5"}
+        assert self.unneeded(lock, dict(written), written) == ()
+
+    def test_a_rule_the_user_wrote_or_edited_is_never_listed(self):
+        assert self.unneeded(self.lock("1.0.5"), {"ghost@1.0.0": "1.0.1"}, {}) == ()
+        assert self.unneeded(self.lock("1.0.5"), {"ghost@1.0.0": "1.0.9"}, {"ghost@1.0.0": "1.0.1"}) == ()
+
+    def test_a_scoped_rule_is_never_listed(self):
+        overrides = {"a": {"ghost": "1.0.1"}}
+        assert self.unneeded(self.lock("1.0.5"), overrides, {"ghost": "1.0.1"}) == ()

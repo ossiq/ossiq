@@ -164,17 +164,23 @@ def write_workspace_overrides(pkg: dict[str, Any], workspace: CommentedMap, plan
         raise PackageManagerExecutionError("`overrides` in pnpm-workspace.yaml is not a mapping")
 
     # The shared writer works on plain dicts; the result is synced back onto the YAML below.
-    holder = {"overrides": dict(existing or {}), "ossiq:metadata": pkg.get("ossiq:metadata", {})}
+    holder: dict[str, Any] = {"overrides": dict(existing or {}), "ossiq:metadata": pkg.get("ossiq:metadata", {})}
     if not write_transitive_overrides(holder, plan, parse=parse_pnpm_override_rules):
         return
 
-    pkg["ossiq:metadata"] = holder["ossiq:metadata"]
-    if isinstance(existing, dict):
-        sync_mapping(existing, holder["overrides"])
-    elif "overrides" in workspace:
-        workspace["overrides"] = CommentedMap(holder["overrides"])
+    if holder.get("ossiq:metadata"):
+        pkg["ossiq:metadata"] = holder["ossiq:metadata"]
     else:
-        append_entry(workspace, "overrides", CommentedMap(holder["overrides"]))
+        pkg.pop("ossiq:metadata", None)
+    desired = holder.get("overrides")
+    if not desired:
+        workspace.pop("overrides", None)
+    elif isinstance(existing, dict):
+        sync_mapping(existing, desired)
+    elif "overrides" in workspace:
+        workspace["overrides"] = CommentedMap(desired)
+    else:
+        append_entry(workspace, "overrides", CommentedMap(desired))
 
 
 def write_release_age_exclusions(workspace: CommentedMap, entries: Sequence[str]) -> None:

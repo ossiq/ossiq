@@ -5,11 +5,13 @@ copy of a package, and telling the rules OSS IQ wrote apart from the ones the us
 Pure: no I/O, so the same rules serve the lockfile read side and the manifest write side.
 """
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 from ossiq.domain.common import ProjectPackagesRegistry
-from ossiq.solver.version_matchers import version_satisfies_constraint
+from ossiq.domain.project import Dependency
+from ossiq.solver.npm_range import parse_loose_semver, parse_npm_range
+from ossiq.solver.version_matchers import strip_npm_alias, version_satisfies_constraint
 
 
 @dataclass(frozen=True)
@@ -158,3 +160,64 @@ def superseded_override_keys(
         and not rule.scope_path
         and holds_recorded_value(overrides, tool_overrides, rule.raw_key)
     ]
+
+
+def is_ossiq_rule(rule: OverrideRule, tool_overrides: Mapping[str, object]) -> bool:
+    """Whether *rule* is one OSS IQ wrote and nobody has edited since.
+
+    OSS IQ only writes root rules, so a scoped one is the user's by construction.
+
+    Args:
+        rule: A rule of the manifest's `overrides` block.
+        tool_overrides: What OSS IQ last wrote (`ossiq:metadata.overrides`).
+    """
+    return not rule.scope_path and tool_overrides.get(rule.raw_key) == rule.value
+
+
+def holds_declared_ranges(version: str, specs: Iterable[str]) -> bool:
+    """Whether *version* satisfies every range in *specs*, as npm checks an installed edge.
+
+    Unlike `version_satisfies_constraint`, a version or range this cannot read counts as not
+    satisfied: the caller keeps an override on the strength of this answer, so doubt must keep it.
+
+    Args:
+        version: The installed version of a copy.
+        specs: The ranges its requirers declare for it.
+    """
+    try:
+        candidate = parse_loose_semver(version)
+        return all(parse_npm_range(strip_npm_alias(spec)).satisfied_by(candidate) for spec in specs)
+    except ValueError:
+        return False
+
+
+def unneeded_ossiq_overrides(
+    rules: Iterable[OverrideRule], tool_overrides: Mapping[str, object], copies: Iterable[Dependency]
+) -> tuple[str, ...]:
+    """Keys of the overrides OSS IQ wrote that no installed copy needs any longer.
+
+    An override is needed while it is the rule governing some copy that sits outside a range one
+    of its requirers declares: take the override away and npm would move that copy. Every other
+    OSS IQ rule governs no copy at all (its target is gone from the tree) or governs only copies
+    the declared ranges already admit, so dropping it leaves the lockfile as it is.
+
+    Args:
+        rules: Every rule of the manifest's `overrides` block.
+        tool_overrides: What OSS IQ last wrote (`ossiq:metadata.overrides`).
+        copies: Every installed copy except the project itself, with its requirers' ranges.
+
+    Returns:
+        The raw keys, in manifest order. Rules the user wrote or edited are never among them.
+    """
+    rules = list(rules)
+    needed = {
+        rule.raw_key
+        for copy in copies
+        if (rule := select_governing_rule(rules, copy.name, copy.version_installed)) is not None
+        and not holds_declared_ranges(copy.version_installed, copy.parent_constraints)
+    }
+    return tuple(
+        dict.fromkeys(
+            rule.raw_key for rule in rules if is_ossiq_rule(rule, tool_overrides) and rule.raw_key not in needed
+        )
+    )

@@ -14,7 +14,13 @@ from ossiq.adapters.package_managers.npm.constants import (
     SECTION_CATEGORY,
 )
 from ossiq.adapters.package_managers.npm.engines import parse_node_engine
-from ossiq.adapters.package_managers.npm.overrides import OverrideRule, parse_override_rules, select_governing_rule
+from ossiq.adapters.package_managers.npm.overrides import (
+    OverrideRule,
+    is_ossiq_rule,
+    parse_override_rules,
+    select_governing_rule,
+    unneeded_ossiq_overrides,
+)
 from ossiq.domain.common import ConstraintType
 from ossiq.domain.project import ConstraintSource, Dependency
 from ossiq.domain.version import classify_npm_specifier
@@ -59,6 +65,16 @@ class NpmRegistryTreeBuilder(LockfileTreeBuilder):
         """
         super().__init__(raw_data)
         self.override_rules = override_rules
+        # Set by build_graph: the keys of OSS IQ's own rules that no installed copy needs.
+        self.unneeded_overrides: tuple[str, ...] = ()
+
+    def every_edge_has_range(self) -> bool:
+        """Whether each requirement edge carries the range its requirer declared.
+
+        An override is judged unneeded by those ranges, so a lockfile that leaves some out cannot
+        say. npm's always records them; a subclass whose format does not overrides this.
+        """
+        return True
 
     def classify_constraint(self, spec: str | None) -> ConstraintType:
         return classify_npm_specifier(spec)
@@ -103,10 +119,13 @@ class NpmRegistryTreeBuilder(LockfileTreeBuilder):
                 type=ConstraintType.OVERRIDE,
                 source_file=self.overrides_file,
                 scope_path=list(rule.scope_path) or None,
-                # OSS IQ only ever writes root rules, so a scoped one is the user's by construction.
-                is_ossiq_authored=not rule.scope_path and ossiq_overrides.get(rule.raw_key) == rule.value,
+                is_ossiq_authored=is_ossiq_rule(rule, ossiq_overrides),
                 override_key=rule.key,
                 override_value=rule.value,
+            )
+        if self.every_edge_has_range():
+            self.unneeded_overrides = unneeded_ossiq_overrides(
+                self.override_rules, ossiq_overrides, (node for node in self.registry.values() if node is not root)
             )
         return root
 

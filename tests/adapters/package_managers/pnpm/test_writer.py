@@ -203,6 +203,23 @@ class TestWriteWorkspaceOverrides:
         assert text == "overrides:\n  lodash: 4.17.0\n"
         assert pkg == {"name": "app"}
 
+    def test_a_cleanup_drops_the_rule_its_record_and_the_empty_block(self):
+        pkg = {"name": "app", "ossiq:metadata": {"overrides": {"ms@2.1.2": "2.1.3"}}}
+        cleanup = make_npm_update_plan().overrides_cleanup(("ms@2.1.2",))
+
+        pkg, text = self.write("packages:\n  - a\noverrides:\n  ms@2.1.2: 2.1.3\n", cleanup, pkg)
+
+        assert text == "packages:\n  - a\n"
+        assert pkg == {"name": "app"}
+
+    def test_a_cleanup_keeps_the_users_rules_and_their_comments(self):
+        pkg = {"ossiq:metadata": {"overrides": {"ms@2.1.2": "2.1.3"}}}
+        cleanup = make_npm_update_plan().overrides_cleanup(("ms@2.1.2",))
+
+        _, text = self.write("overrides:\n  lodash: 4.17.0 # pinned\n  ms@2.1.2: 2.1.3\n", cleanup, pkg)
+
+        assert text == "overrides:\n  lodash: 4.17.0 # pinned\n"
+
 
 class TestEditWorkspace:
     def test_a_plan_that_changes_nothing_there_yields_no_text(self):
