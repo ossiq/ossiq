@@ -519,6 +519,10 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         Args:
             pairs: The releases to look up.
         """
+        if self.settings.pypi_extra_index_urls:
+            # With extras, only a package's page says which index serves it: read it before any JSON API is
+            # asked, or a name only an extra index serves would be asked about at the default index's.
+            self.read_pages([name for name, _ in pairs])
         roots: dict[str | None, list[tuple[str, str]]] = {}
         for pair in pairs:
             roots.setdefault(self.json_root_for(pair[0]), []).append(pair)
@@ -526,17 +530,22 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         for root, group in roots.items():
             infos.update(batch_fetch_info(group, self.session, root))
         missing = [pair for pair in pairs if pair not in infos]
-        unread = sorted({name for name, _ in missing if name not in self._paged and name not in self.unavailable})
-        if unread:
-            for chunk in self._index_batch_client.run_batch(unread):
-                for name, page in chunk.items():
-                    self.remember_sources(name, page.releases)
-            self.unavailable.update(self._index_batch_client.last_summary.failed_items)
+        self.read_pages([name for name, _ in missing])
         infos.update(self.infos_from_files(missing))
         # Reported, so "unread" is not taken for "no dependencies".
         self.unread_requires |= set(pairs) - infos.keys()
         self.unread_requires -= infos.keys()
         return infos
+
+    def read_pages(self, names: list[str]) -> None:
+        """Read the Simple page of each name not read yet, noting where its metadata lives and which index serves it."""
+        unread = sorted({name for name in names if name not in self._paged and name not in self.unavailable})
+        if not unread:
+            return
+        for chunk in self._index_batch_client.run_batch(unread):
+            for name, page in chunk.items():
+                self.remember_sources(name, page.releases)
+        self.unavailable.update(self._index_batch_client.last_summary.failed_items)
 
     def infos_from_files(self, pairs: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
         """Read each release's metadata from its `.metadata` file (PEP 658), else from its wheel's zip directory."""

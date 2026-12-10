@@ -930,6 +930,21 @@ class TestIndexRouting:
         assert package.description == "from the extra index"
         assert not any(request.path.startswith("/main/") for request, _ in httpserver.log)
 
+    def test_requirements_read_before_any_page_are_not_asked_about_at_the_default(self, httpserver):
+        # What pip's adapter does first on a fresh registry: a name only the extra serves must not reach the default.
+        self.serve(httpserver, "/extra", "demo")
+        httpserver.expect_request("/extra/pypi/demo/1.0.0/json").respond_with_json({"info": {"requires_dist": ["six"]}})
+        api = PackageRegistryApiPypi(
+            Settings(
+                pypi_simple_url=httpserver.url_for("/main/simple"),
+                pypi_json_url=httpserver.url_for("/main/pypi"),
+                pypi_extra_index_urls=[httpserver.url_for("/extra/simple")],
+            )
+        )
+
+        assert api.fetch_requires_dist([("demo", "1.0.0")]) == {("demo", "1.0.0"): ["six"]}
+        assert not any(request.path.startswith("/main/") for request, _ in httpserver.log)
+
 
 class TestLatestStableVersion:
     """Unit tests for the pure helper behind the fix above."""

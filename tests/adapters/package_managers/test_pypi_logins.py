@@ -3,6 +3,7 @@
 import base64
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -118,6 +119,7 @@ def keyring_on_path(tmp_path, monkeypatch):
     return write
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake keyring is a POSIX shell script")
 class TestKeyringCredential:
     def test_with_a_username_it_asks_for_the_password_of_that_user(self, keyring_on_path):
         log = keyring_on_path('echo "s3cret"')
