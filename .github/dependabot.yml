@@ -27,6 +27,7 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    exclude-paths:
       - "testdata/"
       - "qa/"
       - "docs/"
