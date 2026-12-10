@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 from ossiq.domain.common import UpdateStrategy
 from ossiq.domain.update_plan import UpdatePlan
 
@@ -35,3 +37,12 @@ def test_higher_tier_counts_keep_only_tiers_above_the_run_lowest_first() -> None
 
 def test_a_plan_with_nothing_withheld_has_no_higher_tiers() -> None:
     assert plan_at(UpdateStrategy.SECURITY, {}).higher_tier_counts == []
+
+
+def test_only_leaves_the_overrides_cleanup_out_and_a_cleanup_plan_moves_nothing() -> None:
+    plan = dataclasses.replace(plan_at(UpdateStrategy.STANDARD, {}), unneeded_overrides=("ms@2.1.2",))
+
+    assert plan.only({"anything"}).unneeded_overrides == ()
+    cleanup = plan.overrides_cleanup(["ms@2.1.2"])
+    assert cleanup.unneeded_overrides == ("ms@2.1.2",)
+    assert (cleanup.all_entries, cleanup.peer_repairs, cleanup.pass_count) == ([], [], 1)

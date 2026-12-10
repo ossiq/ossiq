@@ -174,6 +174,7 @@ class Project:
         manifest_lock_divergent: list[str] | None = None,
         has_lockfile: bool = True,
         declares_esm: bool = False,
+        unneeded_overrides: tuple[str, ...] = (),
     ):
         self.package_manager_type = package_manager_type
         self.name = name
@@ -183,6 +184,8 @@ class Project:
         self.manifest_lock_divergent: list[str] = manifest_lock_divergent or []
         self.has_lockfile = has_lockfile
         self.declares_esm = declares_esm
+        # Keys of the overrides OSS IQ wrote that no installed copy needs any longer (npm and pnpm).
+        self.unneeded_overrides = unneeded_overrides
 
     def __repr__(self):
         return f"""{self.package_manager_type.name} Package(

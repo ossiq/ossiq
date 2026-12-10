@@ -261,6 +261,9 @@ class UpdatePlan:
     # (requirer, peer) move keys a step must not split: the requirer's target peer-requires a range
     # the peer's installed version falls outside, so npm refuses the requirer without it.
     install_together: list[tuple[str, str]] = field(default_factory=list)
+    # Keys of the overrides OSS IQ wrote that no installed copy needs any longer. Applying a whole plan
+    # drops them; `only` leaves them out, so a step that moves packages never does.
+    unneeded_overrides: tuple[str, ...] = ()
 
     @property
     def all_entries(self) -> list[UpdateEntry]:
@@ -320,4 +323,16 @@ class UpdatePlan:
             transitive_entries=pick(self.transitive_entries),
             peer_repairs=[r for r in self.peer_repairs if r.package in repairs],
             pass_orderings=[],
+            unneeded_overrides=(),
+        )
+
+    def overrides_cleanup(self, keys: Collection[str]) -> UpdatePlan:
+        """A plan that moves nothing and only drops the overrides named in *keys*."""
+        return dataclasses.replace(
+            self,
+            direct_entries=[],
+            transitive_entries=[],
+            peer_repairs=[],
+            pass_orderings=[],
+            unneeded_overrides=tuple(keys),
         )

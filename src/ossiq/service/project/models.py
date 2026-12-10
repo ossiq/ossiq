@@ -337,6 +337,8 @@ class ScanResult:
     optional_packages: list[ScanRecord]
     transitive_packages: list[ScanRecord] = field(default_factory=list)
     manifest_lock_divergent: list[str] = field(default_factory=list)
+    unneeded_overrides: tuple[str, ...] = ()
+    """Keys of the `overrides` OSS IQ wrote that no installed copy needs any longer (npm and pnpm)."""
     upgrade_paths: list[UpgradePath] = field(default_factory=list)
     ignored_packages: list[IgnoredDependency] = field(default_factory=list)
     project_epss: ProjectEpss | None = None

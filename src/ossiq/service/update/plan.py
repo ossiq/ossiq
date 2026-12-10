@@ -129,6 +129,7 @@ def build_update_plan(
         held_by_peers=peer_holds(direct_records),
         held_by_policy=policy_holds(direct_records),
         peer_repairs=list(scan_result.peer_repairs),
+        unneeded_overrides=scan_result.unneeded_overrides,
         # A package this plan forces is already being exempted; offering it again would repeat the question.
         held_cve_fixes=[
             r.cutoff_held_fix
