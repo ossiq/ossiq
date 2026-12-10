@@ -343,6 +343,20 @@ steps = [
   { run = ["ossiq", "apply", "--ignore", "requests", "--yes", "."], locked = { mkdocs-material = { at_least = "9.7.7", below = "9.8.0" }, requests = { below = "2.33.0" } }, declared = { requests = { equals = "~=2.32.5" } } },
 ]
 
+# A sibling's cap. flake8 6.0.0 is the only 6.0 release and needs pycodestyle<2.11, so while flake8
+# stays on ~=6.0.0 nothing newer than pycodestyle 2.10.0 can be installed.
+
+[[cases]]
+id = "uv-sibling-cap"
+project = "uv-sibling-cap"
+why = "a direct dependency that stays put caps another: no release past the cap is recommended, the export says why, and apply and upgrade are never refused"
+covers = ["TC-S03"]
+steps = [
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { pycodestyle = { recommended_version = { missing = true } } }, files = { "workspace/export.json" = { has = ["flake8 requires pycodestyle"] } } },
+  { run = ["ossiq", "apply", "--yes", "."], output = { lacks = ["Update Failed"] }, locked = { flake8 = { equals = "6.0.0" }, pycodestyle = { equals = "2.10.0" } } },
+  { run = ["ossiq", "upgrade", "start", "."], stdout = { lacks = ["pycodestyle 2.10.0 →"] }, locked = { pycodestyle = { equals = "2.10.0" } } },
+]
+
 # [tool.uv] constraint-dependencies caps. uv applies them to every lock, so a plan past one is a plan
 # `uv lock` refuses, and every tier has to stay under them. uv-constrained caps urllib3 (transitive,
 # via requests) below 2, packaging (direct, >=21.3) below 22 and requests (direct, ~=2.31.0) below
@@ -781,7 +795,7 @@ project = "uv-ranges"
 why = "when uv cannot lock, apply says so and restores pyproject.toml and uv.lock"
 covers = ["TC-U21"]
 steps = [
-  { run = ["ossiq", "apply", "--yes", "."], env = { UV_INDEX_URL = "http://127.0.0.1:9" }, rc = 1, output = { has = ["Update Failed"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } }, declared = { idna = { equals = ">=3.0" }, urllib3 = { equals = "~=1.26.5" } } },
+  { run = ["ossiq", "apply", "--yes", "."], env = { UV_OFFLINE = "1" }, rc = 1, output = { has = ["Update Failed"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } }, declared = { idna = { equals = ">=3.0" }, urllib3 = { equals = "~=1.26.5" } } },
 ]
 
 # ---------------------------------------------------------------------------

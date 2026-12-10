@@ -187,8 +187,11 @@ def make_app(data: Mapping[str, Any], fallback: WsgiApp) -> WsgiApp:
             if project is None:
                 return not_found(start_response)
             return reply(start_response, "200 OK", private_page(project, base), "text/html", raw=True)
-        if (match := re.fullmatch(r"/files/([^/]+)", path)) and (PACKAGES_DIR / match[1]).is_file():
-            body = (PACKAGES_DIR / match[1]).read_bytes()
+        # Look the name up in the folder's listing rather than join it on, so a request can't name a path.
+        if (match := re.fullmatch(r"/files/([^/]+)", path)) and (
+            wheel := next((file for file in PACKAGES_DIR.iterdir() if file.name == match[1] and file.is_file()), None)
+        ):
+            body = wheel.read_bytes()
             if span := byte_range(environ.get("HTTP_RANGE"), len(body)):
                 first, last = span
                 headers = [("Content-Range", f"bytes {first}-{last}/{len(body)}")]

@@ -235,6 +235,7 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `npm-lockstep` | `vue ^3.5.30` (3.5.30), with its exact-pinned `@vue/*` family | `@vue/server-renderer` peer-pins vue back; only vue owns its copy, so the old copy must not hold vue below the renderer's CVE fix |
 | `npm-peer-pair` | dev `oxlint ^1.80.0` and `eslint-plugin-oxlint ^1.80.0` (both 1.80.0) | every plugin release peer-requires `oxlint ~<its own minor>`, so two direct packages that npm installs only together |
 | `uv-ranges` | `idna>=3.0` (3.4), `urllib3~=1.26.5` (1.26.5) | a bare `>=` is lockfile-only, a `~=` is rewritten |
+| `uv-sibling-cap` | `flake8~=6.0.0` (6.0.0), `pycodestyle>=2.10.0` (2.10.0) | flake8 6.0.0 needs `pycodestyle<2.11` and has no other release in its range, so pycodestyle 2.15 must not be recommended |
 | `uv-pinned` | `attrs==23.1.0` | `==` pins and `--rewrite-versions` |
 | `uv-yanked` | `attrs==21.1.0` | a yanked release |
 | `uv-no-lock` | `idna>=3.0`, no lockfile | a PEP 621 project before its first lock |
