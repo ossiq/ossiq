@@ -540,6 +540,7 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
                 is_unpublished=True,
             )
             for version in unpublished_response.get("versions", [])
+            if semver.Version.is_valid(version)
         ]
 
     def versions_for_deleted(
@@ -577,6 +578,10 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
 
         result = []
         for version, details in versions.items():
+            # A version no semver parser reads can't be ordered, and one such entry would stop the scan.
+            if not semver.Version.is_valid(version):
+                logger.debug("%s: skipped release %r, not a semver version npm accepts", package_name, version)
+                continue
             runs_code_at_install, install_exec_reason = detect_npm_install_execution(details)
             result.append(
                 PackageVersion(

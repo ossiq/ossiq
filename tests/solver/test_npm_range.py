@@ -12,10 +12,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import semver
 from lark import Token, Tree
 from lark.exceptions import UnexpectedInput
 
-from ossiq.solver.npm_range import LOOSE_RANGE_PARSER, RANGE_PARSER, desugar, parse_loose_semver, parse_npm_range
+from ossiq.solver.npm_range import (
+    LOOSE_RANGE_PARSER,
+    MAX_VERSION_LENGTH,
+    RANGE_PARSER,
+    desugar,
+    parse_loose_semver,
+    parse_npm_range,
+)
 
 CONFORMANCE: dict[str, Any] = json.loads((Path(__file__).parent / "node_semver_conformance.json").read_text())
 
@@ -109,6 +117,15 @@ def test_version_parse_matches_node_semver(raw: str, expected: str | None) -> No
     except ValueError:
         parsed = None
     assert parsed == expected
+
+
+def test_version_length_limit_is_node_semvers() -> None:
+    # tailwind-merge publishes these; at 51 characters they are past python-semver 3.1.3's cap of 50.
+    dev_build = "1.10.0-dev.b00af3ce242ce9d355f9a19b0a83836c52157df4"
+    assert str(parse_loose_semver(dev_build)) == dev_build
+    assert semver.Version.parse(dev_build) < semver.Version.parse("1.10.0")
+    with pytest.raises(ValueError):
+        parse_loose_semver("1.0.0-" + "a" * MAX_VERSION_LENGTH)
 
 
 # The rules the conformance data covers, spelled out where a reader can see them.

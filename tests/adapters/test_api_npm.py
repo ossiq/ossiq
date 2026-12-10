@@ -1084,6 +1084,28 @@ class TestNpmPeerDependencies:
         assert npm_api.package_version_requires("plugin", "1.0.0") == {"dep": "^1"}
 
 
+class TestBuildPackageVersionsSkipsUnreadableVersions:
+    DEV_BUILD = (
+        "1.10.0-dev.b00af3ce242ce9d355f9a19b0a83836c52157df4"  # 51 characters; python-semver 3.1.3 stopped at 50
+    )
+
+    def test_a_version_past_python_semvers_cap_is_kept(self, npm_api, mock_npm_response):
+        mock_npm_response.set_response("tailwind-merge", {"versions": {self.DEV_BUILD: {}, "1.10.0": {}}})
+        assert {pv.version for pv in npm_api.package_versions("tailwind-merge")} == {self.DEV_BUILD, "1.10.0"}
+
+    def test_a_version_no_parser_reads_is_dropped_so_it_cannot_stop_the_scan(self, npm_api, mock_npm_response):
+        too_long = f"1.0.0-{'a' * 300}"
+        mock_npm_response.set_response("pkg", {"versions": {"1.0.0": {}, too_long: {}, "latest": {}}})
+        assert [pv.version for pv in npm_api.package_versions("pkg")] == ["1.0.0"]
+        assert npm_api.newest_version(npm_api.package_versions("pkg")).version == "1.0.0"
+
+    def test_an_unpublished_package_drops_them_too(self, npm_api, mock_npm_response):
+        mock_npm_response.set_response(
+            "gone", {"time": {"unpublished": {"time": "2024-01-01T00:00:00Z", "versions": ["1.0.0", "not-a-version"]}}}
+        )
+        assert [pv.version for pv in npm_api.package_versions("gone")] == ["1.0.0"]
+
+
 class TestRewriteSpecifier:
     @pytest.mark.parametrize(
         "specifier, new_version, expected",
