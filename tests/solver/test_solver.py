@@ -287,6 +287,20 @@ class TestSolveDirectRequiresConsistency:
         assert result.recommendations.get("scikit-learn") == "1.8.0"
         assert result.recommendations.get("numpy") == "1.26.4"
 
+    def test_the_installed_releases_requirements_bind_the_solve(self) -> None:
+        """wagtail stays at 8.1 and caps django-taggit, though the version list carries no requirements for it."""
+        deps = [
+            _FakeDep("wagtail", "8.1", constraint=">=8.1,<8.2"),
+            _FakeDep("django-taggit", "6.1.0", constraint=">=6.1.0"),
+        ]
+        registry = _make_registry(
+            {"wagtail": [_pv("8.1")], "django-taggit": [_pv("6.1.0"), _pv("7.0.0")]},
+            requires={("wagtail", "8.1"): {"django-taggit": "<7,>=5.0"}},
+        )
+        result = solve_direct(deps, registry, {})
+        assert result.recommendations == {"wagtail": "8.1", "django-taggit": "6.1.0"}
+        assert result.rejected == {}
+
     def test_requirement_satisfied_by_co_recommendation_keeps_pick(self) -> None:
         deps = [_FakeDep("a", "1.0.0"), _FakeDep("b", "2.0.0")]
         registry = _make_registry(
@@ -632,6 +646,37 @@ class TestBuildRequiresReason:
         reason_for = build_requires_reason(problem, registry, {}, {"django-allauth": "65.19.4"})
 
         assert reason_for("oauthlib", "4.0.0") == "django-allauth 65.19.4 needs oauthlib<4,>=3.3.0"
+        assert reason_for("oauthlib", "3.3.1") is None
+
+    def test_names_a_package_left_at_its_installed_version_that_caps_the_candidate(self) -> None:
+        registry = _make_registry({}, requires={("wagtail", "8.1"): {"django-taggit": "<7"}})
+
+        def reason_for(installed_taggit: str, candidate: str) -> str | None:
+            problem = SolverProblem(
+                constraints=tuple(
+                    PackageConstraint(name, None, ConstraintType.DECLARED, version)
+                    for name, version in (("wagtail", "8.1"), ("django-taggit", installed_taggit))
+                ),
+                candidates={},
+                engine_context={},
+            )
+            return build_requires_reason(problem, registry, {}, {})("django-taggit", candidate)
+
+        assert reason_for("6.1.0", "7.0.0") == "wagtail 8.1 needs django-taggit<7"
+        # The installed release already misses the range: the project stands like that today.
+        assert reason_for("8.0.0", "9.0.0") is None
+
+    def test_an_external_targets_raised_floor_binds_though_the_installed_release_misses_it(self) -> None:
+        registry = _make_registry({}, requires={("django-allauth", "65.19.4"): {"oauthlib": "<4,>=3.3.0"}})
+        problem = SolverProblem(
+            constraints=(PackageConstraint("oauthlib", None, ConstraintType.DECLARED, "3.2.0"),),
+            candidates={},
+            engine_context={},
+        )
+
+        reason_for = build_requires_reason(problem, registry, {}, {"django-allauth": "65.19.4"})
+
+        assert reason_for("oauthlib", "3.2.2") == "django-allauth 65.19.4 needs oauthlib<4,>=3.3.0"
         assert reason_for("oauthlib", "3.3.1") is None
 
     def test_an_external_target_that_does_not_mention_the_candidate_is_no_obstacle(self) -> None:

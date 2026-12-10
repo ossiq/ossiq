@@ -653,7 +653,9 @@ def warm_pypi_version_requires_cache(
             package_name=dep.canonical_name,
         )[:10]  # FIXME: questionable solution for high-frequency released packages
     ]
-    sources.packages_registry.warmup_version_requires(warmup_pairs)
+    # The installed releases bind too, and sit past that slice once ten newer ones exist.
+    warmup_pairs += [(dep.canonical_name, dep.version) for dep in solvable_direct_deps]
+    sources.packages_registry.warmup_version_requires(list(dict.fromkeys(warmup_pairs)))
 
 
 def solve_direct_phase(
@@ -817,7 +819,8 @@ def solve_transitive_phase(
     if isinstance(sources.packages_registry, PackageRegistryApiPypi):
         # The solver reads what each direct dep requires of a transitive pick; one parallel batch
         # instead of a sequential fetch per direct dep that is not being updated.
-        sources.packages_registry.warmup_version_requires(list(external_targets.items()))
+        installed = [(r.package_name, r.installed_version) for r in records_to_solve]
+        sources.packages_registry.warmup_version_requires(list(dict.fromkeys([*external_targets.items(), *installed])))
     t3 = time.perf_counter()
     transitive_output = dependencies_solver.solve_transitive(
         records_to_solve,
@@ -1068,6 +1071,7 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
             optional_packages=optional_packages,
             transitive_packages=transitive_packages,
             manifest_lock_divergent=list(project_info.manifest_lock_divergent),
+            unneeded_overrides=project_info.unneeded_overrides,
             upgrade_paths=upgrade_paths,
             ignored_packages=descriptors.ignored_packages,
             project_epss=project_epss,

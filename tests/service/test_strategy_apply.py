@@ -1767,6 +1767,36 @@ class TestRequirementReconciliation:
         assert app.recommended_version == "1.1.0"
         assert app.rejected_candidates == []
 
+    def test_a_sibling_left_in_place_caps_the_pick(self) -> None:
+        """More releases past the cap than there are reconciliation rounds: all are refused together."""
+        lib = make_record("lib", "2.0.0")
+
+        self.apply(
+            [lib],
+            {"app": [pv("1.0.0")], "lib": [pv("2.0.0"), pv("2.1.0"), *[pv(f"3.{n}.0") for n in range(12)]]},
+            {("app", "1.0.0"): {"lib": "<3"}},
+            fixed_versions={"app": "1.0.0"},
+            declared_ranges={"app": "~=1.0.0", "lib": ">=2"},
+        )
+
+        assert lib.recommended_version == "2.1.0"
+        (refused,) = lib.rejected_candidates
+        assert (refused.version, refused.reason) == ("3.11.0", "app requires lib")
+        assert refused.held_by_peer is None
+
+    def test_a_sibling_that_can_move_to_a_release_admitting_the_pick_does_not_cap_it(self) -> None:
+        lib = make_record("lib", "2.0.0")
+
+        self.apply(
+            [lib],
+            {"app": [pv("1.0.0"), pv("1.0.5")], "lib": [pv("2.0.0"), pv("3.0.0")]},
+            {("app", "1.0.0"): {"lib": "<3"}, ("app", "1.0.5"): {"lib": "<4"}},
+            fixed_versions={"app": "1.0.0"},
+            declared_ranges={"app": "~=1.0", "lib": ">=2"},
+        )
+
+        assert lib.recommended_version == "3.0.0"
+
     def test_a_sibling_the_plan_moves_is_held_to_its_pick(self) -> None:
         app, lib = make_record("app", "1.0.0"), make_record("lib", "2.0.0")
 

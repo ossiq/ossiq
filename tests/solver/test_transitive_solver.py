@@ -342,6 +342,30 @@ class TestSolveTransitiveExternalTargets:
 
         assert result.recommendations.get("oauthlib") == "3.3.1"
 
+    def test_a_direct_dep_that_raises_the_floor_lifts_the_pick_past_the_cooldown(self) -> None:
+        """The cooldown steers the pick to 3.2.2; django-allauth 65.19.4 needs >=3.3.0, so 3.3.1 is taken."""
+        records = [_rec("oauthlib", "3.2.0")]
+        registry = _make_registry(
+            {
+                "oauthlib": [
+                    _pv("3.2.0", published="2025-01-01T00:00:00Z"),
+                    _pv("3.2.2", published="2025-01-01T00:00:00Z"),
+                    _pv("3.3.1", published="2026-12-08T00:00:00Z"),
+                ]
+            },
+            requires={("django-allauth", "65.19.4"): {"oauthlib": "<4,>=3.3.0"}},
+        )
+
+        result = solve_transitive(
+            records,
+            registry,
+            {},
+            now=datetime(2026, 12, 10, tzinfo=UTC),
+            external_targets={"django-allauth": "65.19.4"},
+        )
+
+        assert result.recommendations.get("oauthlib") == "3.3.1"
+
     def test_a_cap_with_no_acceptable_version_left_drops_the_pick_and_says_why(self) -> None:
         """The CVE's only fix is past the cap: nothing is recommended, and the reason names the capping parent."""
         records = [_rec("oauthlib", "3.3.1", constraint=">=3.3.0", cve_affected=["3.3.1"])]

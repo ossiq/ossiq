@@ -880,7 +880,7 @@ class TestTransitivePhaseWarmsTheDirectRequirements:
                 None,
             )
 
-        assert calls == ["warm [('django', '6.0.7'), ('wagtail', '8.0')]", "solve"]
+        assert calls == ["warm [('django', '6.0.7'), ('wagtail', '8.0'), ('oauthlib', '1.0.0')]", "solve"]
 
 
 class TestTransitivePhaseFollowsEachPackagesTier:

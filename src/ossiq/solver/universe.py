@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from dataclasses import replace
 from datetime import datetime
 from functools import cmp_to_key
 from itertools import islice
@@ -248,6 +249,24 @@ def requirements_with_peers(pv: PackageVersion) -> dict[str, str]:
     return {**peers, **pv.declared_dependencies}
 
 
+def with_installed_requirements(
+    pvs: list[PackageVersion], installed_version: str, package: str, registry: RegistryReader
+) -> list[PackageVersion]:
+    """Fill in the installed release's requirements where the version list carries none.
+
+    PyPI lists them for a package's latest release only, and the release a package may stay at has
+    to bind its dependencies as hard as one it may move to.
+    """
+    if not installed_version:
+        return pvs
+    return [
+        replace(pv, declared_dependencies=registry.package_version_requires(package, installed_version))
+        if not pv.declared_dependencies and registry.compare_versions(pv.version, installed_version) == 0
+        else pv
+        for pv in pvs
+    ]
+
+
 def make_candidate_versions(
     pvs: list[PackageVersion],
     cves: tuple[CVE, ...],
@@ -332,17 +351,22 @@ class SolvablePool:
 
         candidates: dict[str, tuple[CandidateVersion, ...]] = {
             name: make_candidate_versions(
-                filter_eligible_versions(
-                    list(registry.package_versions(name)),
+                with_installed_requirements(
+                    filter_eligible_versions(
+                        list(registry.package_versions(name)),
+                        dep.version,
+                        allow_prerelease,
+                        registry,
+                        _now,
+                        release_cutoff,
+                        package_name=name,
+                        allow_deprecated=allow_deprecated,
+                        blocked=(version_blocks or {}).get(name, {}),
+                        within=constraints[name].hard_specs,
+                    ),
                     dep.version,
-                    allow_prerelease,
+                    name,
                     registry,
-                    _now,
-                    release_cutoff,
-                    package_name=name,
-                    allow_deprecated=allow_deprecated,
-                    blocked=(version_blocks or {}).get(name, {}),
-                    within=constraints[name].hard_specs,
                 ),
                 (cves_by_package or {}).get(name, ()),
                 _now,

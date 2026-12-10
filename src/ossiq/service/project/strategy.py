@@ -483,12 +483,13 @@ def find_requirement_conflict(
     declared_ranges: Mapping[str, str | None],
     fits: Callable[[str, list[str]], PackageVersion | None],
 ) -> PeerConflict | None:
-    """The first requirement *name* at *version* places on another direct package the plan cannot meet.
+    """The first requirement between *name* at *version* and another direct package the plan cannot meet.
 
     Only for a package manager that installs one copy per name, where an ordinary requirement binds
     that copy as a peer does. A package the plan moves is pinned at its pick. One it leaves can still
     move inside its declared range when the lock is rebuilt, so it conflicts only when no release in
-    that range meets the requirement. Transitive packages are `simulate_single`'s to judge.
+    that range meets the requirement, or, for a requirement *on* *name*, when the newest one there
+    does not admit *version*. Transitive packages are `simulate_single`'s to judge.
 
     Args:
         name: The package whose pick is being checked.
@@ -500,8 +501,12 @@ def find_requirement_conflict(
         fits: The newest release of a package meeting every given range, or None.
 
     Returns:
-        The conflict, or None when every direct package can meet what *version* requires of it.
+        The conflict, or None when *version* and every direct package can meet each other's requirements.
     """
+
+    def satisfies(candidate: str, spec: str) -> bool:
+        return version_satisfies_constraint(candidate, spec, registry.package_registry)
+
     for dep, spec in registry.package_version_requires(name, version).items():
         if dep == name or not spec or dep not in declared_ranges or dep not in finals:
             continue
@@ -513,6 +518,21 @@ def find_requirement_conflict(
         declared = declared_ranges[dep]
         if declared and fits(dep, [declared, spec]) is None:
             return PeerConflict(requirer=name, package=dep, spec=spec, held_at=declared, is_peer=False)
+    # An override on `name` replaces whatever its siblings require of it.
+    if name not in declared_ranges:
+        return None
+    for requirer, declared in declared_ranges.items():
+        # A sibling the plan moves is judged by its own pick, above.
+        if requirer == name or requirer not in finals or finals[requirer] != installed.get(requirer):
+            continue
+        spec = registry.package_version_requires(requirer, finals[requirer]).get(name)
+        if not spec or satisfies(version, spec) or not satisfies(installed[name], spec):
+            continue
+        # shortcut: only the newest release in the sibling's range is asked, search older ones if that holds too much.
+        newest = fits(requirer, [declared] if declared else [])
+        if newest and satisfies(version, registry.package_version_requires(requirer, newest.version).get(name, "")):
+            continue
+        return PeerConflict(requirer=requirer, package=name, spec=spec, held_at=version, is_peer=False)
     return None
 
 
@@ -530,12 +550,15 @@ def record_peer_refusal(record: ScanRecord, version: str, conflict: PeerConflict
             version=version,
             reason=f"{conflict.requirer} {verb} {record.package_name}",
             detail=RejectionDetail(f"{version} violates", (conflict.spec,)),
+            # The plan lists these under "Held by peer dependencies", which a plain requirement is not.
             held_by_peer=PeerHold(
                 package=record.package_name,
                 blocked_version=version,
                 requirer=conflict.requirer,
                 spec=conflict.spec,
-            ),
+            )
+            if conflict.is_peer
+            else None,
         )
     installed_major = major_key(record.installed_version, registry.package_registry)
     by_rung = {classify_rung(rc.version, record, installed_major, registry): rc for rc in record.rejected_candidates}
@@ -659,6 +682,12 @@ def reconcile_peer_targets(
             if conflict is None:
                 continue
             decision.refused[pick] = conflict
+            if requirement_conflict is not None and conflict.requirer != record.package_name:
+                # A sibling that stays put rules out every release past its range at once, not one per round.
+                for candidate in decision.built.candidates:
+                    other = requirement_conflict(record.package_name, candidate.version, finals, installed)
+                    if other is not None and other.requirer != record.package_name:
+                        decision.refused[candidate.version] = other
             remaining = tuple(c for c in decision.built.candidates if c.version not in decision.refused)
             selection = reselect(decision, remaining)
             record.strategy_selection = selection

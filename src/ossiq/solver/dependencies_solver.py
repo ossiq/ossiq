@@ -139,10 +139,10 @@ def build_requires_reason(
     external target (e.g. direct-dep versions when solving transitives). Dependencies outside
     the solution are skipped — the package manager resolves them freely.
 
-    The check also runs the other way, against the external targets: a candidate must satisfy what
-    each of them requires of it at the version it is held at. An external target is never a
-    candidate here, so without this a direct dep upgraded to a release that caps this package
-    would go unnoticed until the package manager refused the plan.
+    The check also runs the other way, against every other package at the version it ends up at
+    (its pick, an external target, or the installed one): a candidate must satisfy what each of
+    them requires of it, so a cap on a package that stays put is not missed. A range the installed
+    release already misses is no obstacle, unless an external target requires it.
 
     Where the package manager nests copies (npm) a requirement binds far less: a dependent whose
     range the target cannot satisfy gets a copy of its own. The one thing that still binds it is a
@@ -172,7 +172,7 @@ def build_requires_reason(
         return current is not None and version_satisfies_constraint(current, spec, problem.registry)
 
     def reason_for(pkg: str, version: str) -> str | None:
-        for dep, spec in registry.package_version_requires(pkg, version).items():
+        for dep, spec in requires_of(pkg, version).items():
             if not spec or dep == pkg:
                 continue
             target = recommendations.get(dep) or external_targets.get(dep)
@@ -183,19 +183,24 @@ def build_requires_reason(
             if not version_satisfies_constraint(target, spec, problem.registry):
                 logger.debug("requires check: %s==%s needs %s%s, held at %s", pkg, version, dep, spec, target)
                 return f"{dep} needs {spec}, held at {target}"
-        for parent, parent_version in external_targets.items():
-            if parent == pkg:
+        current = installed.get(pkg)
+        for parent in names:
+            parent_version = held(parent)
+            if parent == pkg or parent_version is None:
                 continue
-            spec = registry.package_version_requires(parent, parent_version).get(pkg)
-            if spec and binds(pkg, spec) and not version_satisfies_constraint(version, spec, problem.registry):
-                logger.debug(
-                    "requires check: %s==%s needed by %s==%s as %s", pkg, version, parent, parent_version, spec
-                )
-                return f"{parent} {parent_version} needs {pkg}{spec}"
+            spec = requires_of(parent, parent_version).get(pkg)
+            if not spec or not binds(pkg, spec) or satisfies(version, spec):
+                continue
+            # An external target may have raised its floor, and no check of its own pick will catch that here.
+            if current is not None and parent not in external_targets and not satisfies(current, spec):
+                continue
+            logger.debug("requires check: %s==%s needed by %s==%s as %s", pkg, version, parent, parent_version, spec)
+            return f"{parent} {parent_version} needs {pkg}{spec}"
         return peer_reason(pkg, version)
 
     peers_of = cache(registry.package_version_peers)
-    names = installed.keys() | external_targets.keys() | recommendations.keys()
+    requires_of = cache(registry.package_version_requires)
+    names = sorted(installed.keys() | external_targets.keys() | recommendations.keys())
 
     def satisfies(version: str, spec: str) -> bool:
         return version_satisfies_constraint(version, spec, problem.registry)
