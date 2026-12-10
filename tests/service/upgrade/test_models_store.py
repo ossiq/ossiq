@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
@@ -50,6 +51,19 @@ def test_a_session_survives_a_round_trip_through_json() -> None:
     original = session(StepStatus.COMPLETED, StepStatus.PENDING)
 
     assert session_from_json(session_to_json(original)) == original
+
+
+def test_an_override_step_survives_a_round_trip_and_older_files_load_without_it() -> None:
+    original = session(StepStatus.PENDING)
+    original = dataclasses.replace(
+        original,
+        steps=(UpgradeStep(number=1, status=StepStatus.PENDING, packages=(), removes_overrides=("ms@2.1.2",)),),
+    )
+    data = json.loads(session_to_json(original))
+
+    assert session_from_json(json.dumps(data)) == original
+    del data["steps"][0]["removes_overrides"]
+    assert session_from_json(json.dumps(data)).steps[0].removes_overrides == ()
 
 
 def test_a_session_file_written_by_0_1_15_still_loads() -> None:
@@ -127,3 +141,24 @@ def test_end_leaves_a_directory_that_holds_something_else(tmp_path) -> None:
     store.end(tmp_path)
 
     assert [p.name for p in (tmp_path / ".ossiq").iterdir()] == ["mine.txt"]
+
+
+class TestChangelogPackages:
+    @staticmethod
+    def step(*packages: StepPackage) -> UpgradeStep:
+        return UpgradeStep(number=1, status=StepStatus.PENDING, packages=packages)
+
+    def test_a_step_with_a_direct_package_is_read_by_it_alone(self):
+        direct, rider = package("vite"), dataclasses.replace(package("esbuild"), is_direct=False)
+
+        assert self.step(direct, rider).changelog_packages == (direct,)
+
+    def test_a_step_of_transitive_moves_alone_is_read_by_them(self):
+        transitive = dataclasses.replace(package("charset-normalizer"), is_direct=False)
+
+        assert self.step(transitive).changelog_packages == (transitive,)
+
+    def test_a_peer_repair_is_never_read_for_its_target_is_a_range(self):
+        repair = dataclasses.replace(package("react"), is_direct=False, is_repair=True, current="", target="^18")
+
+        assert self.step(repair).changelog_packages == ()

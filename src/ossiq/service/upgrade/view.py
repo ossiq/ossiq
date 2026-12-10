@@ -56,7 +56,7 @@ class UpgradeView:
     """The subcommands that make sense next."""
     message: str | None = None
     changelogs: tuple[tuple[StepPackage, RangeChangelog], ...] = ()
-    """Set by `changelog`: the full range changelog of each direct package of the step."""
+    """Set by `changelog`: the full range changelog of each package in `UpgradeStep.changelog_packages`."""
     attention: bool = False
     """The step needs the user: tests failed, the install was refused, or the target moved."""
     plan: UpdatePlan | None = None

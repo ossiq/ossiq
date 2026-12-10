@@ -99,6 +99,11 @@ def sync_step(step: UpgradeStep, plan: UpdatePlan) -> UpgradeStep:
     nothing is left in it. A peer repair stays while the plan still repairs that package, and takes
     the range the plan now writes for it.
     """
+    if step.removes_overrides:
+        still = tuple(key for key in step.removes_overrides if key in plan.unneeded_overrides)
+        if not still:
+            return dataclasses.replace(step, status=StepStatus.SKIPPED, note="no longer needed")
+        return dataclasses.replace(step, removes_overrides=still)
     fresh = step_packages(plan, plan.all_entries)
     kept = [fresh[package.move_key] for package in step.packages if package.move_key in fresh]
     if not kept:
@@ -116,7 +121,9 @@ def sync_step(step: UpgradeStep, plan: UpdatePlan) -> UpgradeStep:
 
 def moves_of(step: UpgradeStep) -> list[tuple[str, str]]:
     """What a preview showed: each move and its target. A changed flag on a move is not a new thing to review."""
-    return [(package.move_key, package.target) for package in step.packages]
+    return [(package.move_key, package.target) for package in step.packages] + [
+        ("remove-override", key) for key in step.removes_overrides
+    ]
 
 
 def step_snapshot(step: UpgradeStep) -> str:
@@ -242,14 +249,18 @@ def queue_session(
         )
     epss = {r.package_name: r.epss or 0.0 for r in scan.production_packages + scan.optional_packages}
     parents = {r.package_name: r.dependency_path[0] for r in scan.transitive_packages if r.dependency_path}
+    # Dropping overrides moves nothing, so it goes first: whatever fails after it is not its doing.
+    # A run for one package asks for that package only.
+    cleanup = [((), plan.unneeded_overrides)] if plan.unneeded_overrides and package is None else []
     steps = build_queue(
         plan,
         epss,
         lambda current, target: sources.packages_registry.difference_versions(current, target).diff_index,
         parents,
         package=package,
-        limit=limit,
+        limit=None if limit is None else max(0, limit - len(cleanup)),
     )
+    queued = [*cleanup, *((moves, ()) for moves in steps)]
     session = UpgradeSession(
         session_id=f"seq_{uuid.uuid4().hex[:10]}",
         created_at=datetime.now(UTC).isoformat(timespec="seconds"),
@@ -258,7 +269,10 @@ def queue_session(
         options=options,
         test_command=test_command,
         snapshot_files=manager.snapshot_files(),
-        steps=tuple(UpgradeStep(number=i, status=StepStatus.PENDING, packages=s) for i, s in enumerate(steps, 1)),
+        steps=tuple(
+            UpgradeStep(number=i, status=StepStatus.PENDING, packages=moves, removes_overrides=removes)
+            for i, (moves, removes) in enumerate(queued, 1)
+        ),
     )
     return session, planned
 
@@ -385,7 +399,7 @@ def status(env: UpgradeEnv, path: str) -> UpgradeView:
 
 
 def changelog(env: UpgradeEnv, path: str) -> UpgradeView:
-    """Fetch the full range changelog of each direct package of the current step.
+    """Fetch the full range changelog of each package in the current step's `changelog_packages`.
 
     Raises:
         UpgradeSessionError: No step is open.
@@ -397,8 +411,8 @@ def changelog(env: UpgradeEnv, path: str) -> UpgradeView:
         private = private_names_of(env.settings, Path(path), session.package_manager)
         found = tuple(
             (p, env.fetch_changelog(session.registry, p))
-            for p in step.packages
-            if p.is_direct and not changelog_withheld(private, p)
+            for p in step.changelog_packages
+            if not changelog_withheld(private, p)
         )
     return UpgradeView(Outcome.IN_PROGRESS, session, step, commands=next_commands(session, step), changelogs=found)
 
@@ -425,7 +439,7 @@ def web_links(settings: Settings, path: str, *, use_api: bool = True) -> tuple[t
             return web_url(session.registry, package.registry_name, package.current, package.target)
         return release_history_url(session.registry, package.registry_name)
 
-    return tuple((p, link(p)) for p in step.packages if p.is_direct and not changelog_withheld(private, p))
+    return tuple((p, link(p)) for p in step.changelog_packages if not changelog_withheld(private, p))
 
 
 def apply(env: UpgradeEnv, path: str) -> UpgradeView:
@@ -456,7 +470,11 @@ def apply(env: UpgradeEnv, path: str) -> UpgradeView:
 
     manager = sources.packages_manager
     store.snapshot(root, step_snapshot(step), session.snapshot_files)
-    step_plan = plan.only({p.move_key for p in step.packages}, {p.name for p in step.packages if p.is_repair})
+    step_plan = (
+        plan.overrides_cleanup(step.removes_overrides)
+        if step.removes_overrides
+        else plan.only({p.move_key for p in step.packages}, {p.name for p in step.packages if p.is_repair})
+    )
     try:
         manager.execute_update(step_plan)
     except (PackageManagerExecutionError, PackageManagerUpdateIncomplete) as exc:

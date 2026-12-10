@@ -1297,3 +1297,30 @@ class TestCutoffHeldFixBlock:
 
     def test_no_block_without_a_held_fix(self):
         assert "exempt" not in render_report([make_record("left-pad")])
+
+
+class TestUnneededOverridesLine:
+    @staticmethod
+    def report(unneeded: tuple[str, ...]) -> str:
+        renderer = ConsoleStatusRenderer(Settings())
+        renderer.console = Console(record=True, width=200)
+        renderer.render(
+            ScanResult(
+                project_name="demo",
+                packages_registry=ProjectPackagesRegistry.NPM,
+                project_path="/tmp/demo",
+                production_packages=[make_record("left-pad")],
+                optional_packages=[],
+                unneeded_overrides=unneeded,
+            )
+        )
+        return renderer.console.export_text()
+
+    def test_the_header_counts_them_and_names_the_command_that_removes_them(self):
+        output = self.report(("ms@2.1.2", "foo@1.0.0"))
+
+        assert "Overrides written by OSS IQ and no longer needed: 2" in output
+        assert "`ossiq upgrade` removes them first" in output
+
+    def test_the_header_says_nothing_without_any(self):
+        assert "no longer needed" not in self.report(())

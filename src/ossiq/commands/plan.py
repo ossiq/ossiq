@@ -196,7 +196,10 @@ def prepare_plan(ctx: typer.Context, options: PlanOptions) -> tuple[ProjectSourc
 
     check_plan_overrides(sources, scan_result, plan, options)
 
-    if not plan.direct_entries and not plan.transitive_entries and not plan.has_holds and not plan.peer_repairs:
+    nothing_to_write = not (
+        plan.direct_entries or plan.transitive_entries or plan.peer_repairs or plan.unneeded_overrides
+    )
+    if nothing_to_write and not plan.has_holds:
         if options.update_strategy == DEFAULT_STRATEGY:
             typer.echo(HELP_PLAN_NO_RECOMMENDATIONS)
         else:
@@ -265,13 +268,18 @@ def command_apply(ctx: typer.Context, options: PlanOptions, yes: bool = False) -
     renderer = get_renderer(Command.PLAN, UserInterfaceType.CONSOLE, ctx.obj)
     renderer.render(data=plan, script="")
 
-    if not plan.all_entries:
+    if not plan.all_entries and not plan.unneeded_overrides:
         return
 
     if not yes:
         n = len(plan.all_entries)
         passes = f" in {plan.pass_count} passes" if plan.pass_count > 1 else ""
-        confirmed = typer.confirm(f"Proceed with {n} update{'s' if n != 1 else ''}{passes}?", default=False)
+        question = (
+            f"Proceed with {n} update{'s' if n != 1 else ''}{passes}?"
+            if n
+            else f"Remove the overrides OSS IQ wrote that no installed copy needs ({len(plan.unneeded_overrides)})?"
+        )
+        confirmed = typer.confirm(question, default=False)
         if not confirmed:
             raise typer.Exit(0)
         if not confirm_acknowledged(plan):

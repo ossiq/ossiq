@@ -413,3 +413,35 @@ def test_agent_carries_the_held_fix_with_its_command(capsys) -> None:
         "exception_setting": "[tool.uv] exclude-newer-package",
         "command": "ossiq upgrade start --update-strategy security --override certifi==2026.10.18",
     }
+
+
+def override_step(number: int = 1) -> UpgradeStep:
+    return UpgradeStep(number, StepStatus.PENDING, (), removes_overrides=("ms@2.1.2", "foo@1.0.0"))
+
+
+def test_console_names_the_override_step_in_the_queue_and_lists_its_keys(capsys) -> None:
+    step = override_step()
+    view = UpgradeView(
+        Outcome.IN_PROGRESS,
+        session(step, UpgradeStep(2, StepStatus.PENDING, (package("zod"),))),
+        step,
+        preview=StepPreview(packages=(), engine_context=cast(Any, None)),
+        commands=("apply", "skip"),
+    )
+
+    get_renderer(Command.UPGRADE, UserInterfaceType.CONSOLE, Settings()).render(data=view)
+
+    out = capsys.readouterr().out
+    assert "remove overrides OSS IQ wrote that no installed copy needs (2)" in out
+    assert "zod 1.0.0 → 2.0.0" in out
+    assert "ms@2.1.2" in out and "foo@1.0.0" in out
+
+
+def test_agent_override_step_carries_its_keys_and_no_packages(capsys) -> None:
+    step = override_step()
+    view = UpgradeView(Outcome.IN_PROGRESS, session(step), step, commands=("apply", "skip"))
+
+    payload = render_agent(view, capsys)
+
+    assert payload["step"]["packages"] == []
+    assert payload["step"]["removes_overrides"] == ["ms@2.1.2", "foo@1.0.0"]

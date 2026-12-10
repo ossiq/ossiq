@@ -55,6 +55,72 @@ def test_start_limit_and_package_narrow_the_queue(project: Project) -> None:
     assert [p.name for p in cast(Any, start(project, package="zod").session).steps[0].packages] == ["zod"]
 
 
+def test_unneeded_overrides_get_a_step_of_their_own_before_any_package(project: Project) -> None:
+    project.unneeded = ("ms@2.1.2", "foo@1.0.0")
+
+    view = start(project)
+
+    assert view.session is not None
+    steps = view.session.steps
+    assert [(s.removes_overrides, [p.name for p in s.packages]) for s in steps] == [
+        (("ms@2.1.2", "foo@1.0.0"), []),
+        ((), ["vite"]),
+        ((), ["zod"]),
+    ]
+    assert current(view) == (1, StepStatus.PENDING)
+
+
+def test_the_override_step_counts_toward_the_limit_and_a_package_run_leaves_it_out(project: Project) -> None:
+    project.unneeded = ("ms@2.1.2",)
+
+    assert [s.removes_overrides for s in cast(Any, start(project, limit=2).session).steps] == [("ms@2.1.2",), ()]
+    store.end(project.root)
+    assert [s.removes_overrides for s in cast(Any, start(project, package="zod").session).steps] == [()]
+
+
+def test_a_project_with_only_unneeded_overrides_still_has_a_session(project: Project) -> None:
+    project.targets.clear()
+    project.unneeded = ("ms@2.1.2",)
+
+    view = start(project)
+
+    assert view.outcome is Outcome.IN_PROGRESS
+    assert cast(Any, view.session).steps[0].removes_overrides == ("ms@2.1.2",)
+
+
+def test_applying_the_override_step_drops_only_the_overrides(project: Project) -> None:
+    project.unneeded = ("ms@2.1.2",)
+    start(project, test_command="true")
+
+    view = engine.apply(env_for(project), str(project.root))
+
+    assert current(view) == (1, StepStatus.AWAITING_REVIEW)
+    assert project.manager.dropped == ["ms@2.1.2"]
+    assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
+
+
+def test_a_package_step_never_drops_overrides(project: Project) -> None:
+    project.unneeded = ("ms@2.1.2",)
+    start(project)
+    engine.skip(env_for(project), str(project.root))
+
+    engine.apply(env_for(project), str(project.root))
+
+    assert project.installed() == {"vite": "2.0.0", "zod": "1.0.0"}
+    assert project.manager.dropped == []
+
+
+def test_an_override_step_whose_overrides_are_gone_is_skipped(project: Project) -> None:
+    project.unneeded = ("ms@2.1.2",)
+    start(project)
+    project.unneeded = ()
+
+    view = engine.status(env_for(project), str(project.root))
+
+    assert current(view) == (2, StepStatus.PENDING)
+    assert "Step 1 is no longer recommended" in (view.message or "")
+
+
 def test_start_refuses_to_run_over_a_session(project: Project) -> None:
     start(project)
 

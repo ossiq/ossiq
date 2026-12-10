@@ -59,6 +59,8 @@ def package_payload(item: PackagePreview, preview: StepPreview) -> dict[str, Any
         payload["changelog"] = changelog_payload(item.changelog) if item.changelog else None
     else:
         payload["cves"] = [cve_summary(cve) for cve in item.record.cve]
+        if item.changelog:
+            payload["changelog"] = changelog_payload(item.changelog)
     return payload
 
 
@@ -75,6 +77,8 @@ def step_payload(step: UpgradeStep, preview: StepPreview | None) -> dict[str, An
     }
     if step.note:
         payload["note"] = step.note
+    if step.removes_overrides:
+        payload["removes_overrides"] = list(step.removes_overrides)
     return payload
 
 

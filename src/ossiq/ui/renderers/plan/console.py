@@ -15,6 +15,7 @@ from ossiq.messages import (
     HELP_PLAN_PASS_UNRESOLVED,
     HELP_PLAN_PASSES_NOTICE,
     HELP_PLAN_PEER_REPAIRS_HEADER,
+    HELP_UPGRADE_OVERRIDES_STEP,
 )
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
 from ossiq.ui.renderers.impact_utils import impact_sub_row_texts
@@ -106,6 +107,9 @@ class ConsolePlanRenderer(AbstractUserInterfaceRenderer):
 
         render_holds(console, data)
         self.render_peer_repairs(data)
+        if data.unneeded_overrides:
+            console.print(f"[dim]{HELP_UPGRADE_OVERRIDES_STEP.format(count=len(data.unneeded_overrides))}[/dim]")
+            console.print()
 
         if script:
             console.print(Rule("Plan Script — review before running", style="dim"))

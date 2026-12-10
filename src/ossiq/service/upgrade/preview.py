@@ -30,13 +30,14 @@ def build_preview(
         sources: The live sources the scan ran on.
         scan: The scan the step was planned from.
         step: The step to describe.
-        fetch_changelog: Looks up each direct package's changelog; None leaves them out.
+        fetch_changelog: Looks up the changelog of each package in `step.changelog_packages`; None leaves them out.
 
     Returns:
         One preview per package, in the step's order.
     """
     records = scan.production_packages + scan.optional_packages + scan.transitive_packages
     ecosystem = scan.packages_registry.lower()
+    subjects = step.changelog_packages
     previews = []
     for package in step.packages:
         matched = [r for r in records if matches(r, package.name)]
@@ -47,8 +48,8 @@ def build_preview(
                     matched, scan, package.name, sources, sources.settings, requested_version=package.target
                 )
                 context = update_context_from_scan(sources, scan, package.name, package.target)
-            if fetch_changelog and not changelog_withheld(sources.private_names, package):
-                changelog = fetch_changelog(ecosystem, package)
+        if fetch_changelog and package in subjects and not changelog_withheld(sources.private_names, package):
+            changelog = fetch_changelog(ecosystem, package)
         previews.append(
             PackagePreview(
                 package=package,

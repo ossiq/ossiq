@@ -67,6 +67,17 @@ class UpgradeStep:
     last_run: CommandRun | None = None
     note: str | None = None
     """Why the step was skipped."""
+    removes_overrides: tuple[str, ...] = ()
+    """Keys of the `overrides` OSS IQ wrote that no installed copy needs. A step that has them moves no package."""
+
+    @property
+    def changelog_packages(self) -> tuple[StepPackage, ...]:
+        """The packages whose changelogs the step is read by: its direct ones, else the transitive moves it holds.
+
+        A peer repair never counts: its target is a range, not a release.
+        """
+        direct = tuple(package for package in self.packages if package.is_direct)
+        return direct or tuple(package for package in self.packages if not package.is_repair)
 
 
 @dataclass(frozen=True)
@@ -136,6 +147,7 @@ def session_from_json(text: str) -> UpgradeSession:
                 packages=tuple(StepPackage(**package) for package in step["packages"]),
                 last_run=run_from_dict(step["last_run"]),
                 note=step["note"],
+                removes_overrides=tuple(step.get("removes_overrides", ())),
             )
             for step in data["steps"]
         )

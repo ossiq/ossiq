@@ -13,7 +13,7 @@ from rich.rule import Rule
 
 from ossiq.domain.changelog import ChangelogStatus, RangeChangelog
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.messages import HELP_UPGRADE_ACK_LEGEND
+from ossiq.messages import HELP_UPGRADE_ACK_LEGEND, HELP_UPGRADE_OVERRIDES_STEP
 from ossiq.service.upgrade.models import CommandRun, StepPackage, StepStatus, UpgradeStep
 from ossiq.service.upgrade.view import Outcome, PackagePreview, StepPreview, UpgradeView
 from ossiq.settings import Settings
@@ -48,14 +48,18 @@ def move_text(package: StepPackage) -> str:
 
 def step_line(step: UpgradeStep, is_current: bool, show_status: bool = True) -> str:
     """One step as a line: its lead move, a CVE marker and a ⚠ when it needs acknowledging, then its state."""
-    lead = step.packages[0]
+    lead = (
+        move_text(step.packages[0])
+        if step.packages
+        else HELP_UPGRADE_OVERRIDES_STEP.format(count=len(step.removes_overrides))
+    )
     cve = " [red]CVE[/red]" if any(p.is_security for p in step.packages) else ""
     ack = " [yellow]⚠[/yellow]" if any(p.needs_ack for p in step.packages) else ""
     more = f" [dim]+{len(step.packages) - 1} more[/dim]" if len(step.packages) > 1 else ""
     state = f"  [dim]{step.status.value}[/dim]" if show_status else ""
     note = f" [dim]({escape(step.note)})[/dim]" if step.note else ""
     pointer = "▶" if is_current else " "
-    return f"  {pointer} {MARKS[step.status]} {step.number:>2}  {move_text(lead)}{cve}{ack}{more}{state}{note}"
+    return f"  {pointer} {MARKS[step.status]} {step.number:>2}  {lead}{cve}{ack}{more}{state}{note}"
 
 
 class ConsoleUpgradeRenderer(AbstractUserInterfaceRenderer):
@@ -90,6 +94,10 @@ class ConsoleUpgradeRenderer(AbstractUserInterfaceRenderer):
             self.console.print()
         if view.message:
             self.console.print(f"  [{'yellow' if view.attention else 'bold'}]{escape(view.message)}[/]")
+            self.console.print()
+        if step and step.removes_overrides:
+            for key in step.removes_overrides:
+                self.console.print(f"    [dim]{escape(key)}[/dim]", highlight=False)
             self.console.print()
         if view.plan:
             render_plan_notes(self.console, view.plan)

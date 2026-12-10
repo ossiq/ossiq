@@ -28,6 +28,7 @@ from ossiq.messages import (
     HELP_STATUS_PEER_MISSING,
     HELP_STATUS_PEER_OUT_OF_REACH,
     HELP_STATUS_POLICY_VIOLATION,
+    HELP_STATUS_UNNEEDED_OVERRIDES,
 )
 from ossiq.risk.maintenance import NOT_MAINTAINED
 from ossiq.service.library_scan import UpgradePath
@@ -591,6 +592,8 @@ class ConsoleStatusRenderer(AbstractUserInterfaceRenderer):
                 f"[bold]{stability.scored_packages}[/bold] assessed  |  "
                 f"Unassessed: [bold]{stability.unknown_packages}[/bold]"
             )
+        if data.unneeded_overrides:
+            self.console.print(f"  {HELP_STATUS_UNNEEDED_OVERRIDES.format(count=len(data.unneeded_overrides))}")
         for warning in data.source_warnings:
             self.console.print(f"  [yellow]![/yellow] {warning}")
         if (mismatch := data.runtime_mismatch) is not None:

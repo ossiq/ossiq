@@ -33,11 +33,13 @@ class FakeManager:
         self.settings = Settings()
         self.synced = 0
         self.refuse = False
+        self.dropped: list[str] = []
 
     def snapshot_files(self) -> tuple[str, ...]:
         return ("package.json",)
 
     def execute_update(self, plan: UpdatePlan) -> None:
+        self.dropped.extend(plan.unneeded_overrides)
         manifest = self.root / "package.json"
         deps = json.loads(manifest.read_text())
         for entry in plan.all_entries:
@@ -59,6 +61,7 @@ class Project:
         self.root, self.targets, self.manager = root, targets, FakeManager(root)
         self.together: list[tuple[str, str]] = []
         self.repairs: list[PeerRepair] = []
+        self.unneeded: tuple[str, ...] = ()
         self.strategy = DEFAULT_STRATEGY
         (root / "package.json").write_text(json.dumps(installed))
 
@@ -88,6 +91,7 @@ class Project:
             install_together=self.together,
             strategy=self.strategy,
             peer_repairs=[r for r in self.repairs if r.package not in self.installed()],
+            unneeded_overrides=tuple(key for key in self.unneeded if key not in self.manager.dropped),
         )
         sources = SimpleNamespace(
             packages_manager=self.manager,
