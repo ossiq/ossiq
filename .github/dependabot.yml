@@ -15,7 +15,11 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-
+    exclude-paths:
+      - "testdata/"
+      - "qa/"
+      - "docs/"
+      - "src/ossiq/ui/html_templates/"
   # frontend/package.json carries a large `overrides` block of exact transitive
   # pins, which Dependabot will contend with — hence the low PR limit.
   - package-ecosystem: npm
@@ -23,3 +27,8 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+      - "testdata/"
+      - "qa/"
+      - "docs/"
+      - "src/ossiq/ui/html_templates/"
+
