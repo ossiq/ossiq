@@ -1,0 +1,5 @@
+# Built or third-party code: the SPA bundle and the docs sample reports inline d3, vue-router and
+# CSS tooling, so their findings say nothing about OSS IQ's own source (frontend/src is analysed).
+paths-ignore:
+  - src/ossiq/ui/html_templates/spa_app.html
+  - docs/_static/samples
