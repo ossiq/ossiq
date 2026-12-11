@@ -9,6 +9,7 @@ from packaging.version import Version as PV
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.domain.common import ConstraintType, CveDatabase, ProjectPackagesRegistry
 from ossiq.domain.cve import CVE, AffectedRange, Severity
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.requirement_scope import RequirementScope
@@ -108,15 +109,33 @@ class TestCandidateVersionFiltering:
 
     def test_prerelease_excluded_by_default(self) -> None:
         registry = _make_registry({"pkg": [_pv("1.0.0"), _pv("2.0.0a1", prerelease=True)]})
-        problem = SolvablePool.build([_FakeDep("pkg", "1.0.0")], registry, {}, allow_prerelease=False)
+        problem = SolvablePool.build([_FakeDep("pkg", "1.0.0")], registry, {}, prereleases=Prereleases())
         assert all(not cv.is_prerelease for cv in problem.candidates["pkg"])
         assert len(problem.candidates["pkg"]) == 1
 
     def test_prerelease_included_when_flag_set(self) -> None:
         registry = _make_registry({"pkg": [_pv("1.0.0"), _pv("2.0.0a1", prerelease=True)]})
-        problem = SolvablePool.build([_FakeDep("pkg", "1.0.0")], registry, {}, allow_prerelease=True)
+        problem = SolvablePool.build([_FakeDep("pkg", "1.0.0")], registry, {}, prereleases=Prereleases(everywhere=True))
         versions = [cv.version for cv in problem.candidates["pkg"]]
         assert "2.0.0a1" in versions
+
+    def test_prerelease_flag_stays_on_its_package(self) -> None:
+        releases = [_pv("1.0.0"), _pv("2.0.0a1", prerelease=True)]
+        registry = _make_registry({"a": releases, "b": releases})
+        problem = SolvablePool.build(
+            [_FakeDep("a", "1.0.0"), _FakeDep("b", "1.0.0")],
+            registry,
+            {},
+            prereleases=Prereleases(packages=frozenset({"a"})),
+        )
+        assert [cv.version for cv in problem.candidates["a"]] == ["2.0.0a1", "1.0.0"]
+        assert [cv.version for cv in problem.candidates["b"]] == ["1.0.0"]
+
+    def test_npm_constraint_that_names_a_prerelease_makes_it_a_candidate(self) -> None:
+        registry = _make_registry({"pkg": [_pv("1.0.0"), _pv("2.0.0-rc.2", prerelease=True)]})
+        registry.package_registry = ProjectPackagesRegistry.NPM
+        problem = SolvablePool.build([_FakeDep("pkg", "1.0.0", constraint="^2.0.0-rc.2")], registry, {})
+        assert "2.0.0-rc.2" in [cv.version for cv in problem.candidates["pkg"]]
 
     def test_deprecated_versions_stay_candidates_by_default(self) -> None:
         # A scan meets deprecated releases deep in a tree; the solver only penalises them there.

@@ -9,6 +9,7 @@ from typing import Protocol
 
 from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.cve import CVE
+from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import VersionBlocks
 from ossiq.domain.release_cutoff import ReleaseCutoff
@@ -19,6 +20,7 @@ from ossiq.solver.ports import RegistryReader
 from ossiq.solver.problem import CandidateVersion, PackageConstraint, SolverProblem
 from ossiq.solver.version_matchers import (
     comparable_package_name,
+    constraints_admit_prerelease,
     cve_affects_version,
     satisfies_all_constraints,
     version_satisfies_constraint,
@@ -177,7 +179,7 @@ def is_published_before(published_date_iso: str | None, now: datetime | None) ->
 def filter_eligible_versions(
     raw: list[PackageVersion],
     installed_version: str,
-    allow_prerelease: bool,
+    prereleases: Prereleases,
     registry: RegistryReader,
     now: datetime | None,
     release_cutoff: ReleaseCutoff | None = None,
@@ -194,7 +196,8 @@ def filter_eligible_versions(
     the newest releases alone would leave nothing to pick. Releases outside `within` stay, since
     reasons cite them.
 
-    Drops yanked, unpublished, pre-release (when disallowed), deprecated (when disallowed),
+    Drops yanked, unpublished, pre-release (unless `prereleases` allows `package_name`, or the
+    `within` specs name it the way npm reads an opt-in), deprecated (when disallowed),
     downgrades, versions published after `now`, versions `release_cutoff` — the package manager's
     own limit for `package_name` — does not admit (an undated one too, where the manager refuses
     those; its exempt versions pass) and `blocked` versions, which a supply-chain
@@ -212,7 +215,11 @@ def filter_eligible_versions(
         if not pv.is_yanked
         and not pv.is_unpublished
         and (allow_deprecated or not pv.is_deprecated)
-        and (allow_prerelease or not pv.is_prerelease)
+        and (
+            not pv.is_prerelease
+            or prereleases.allowed(package_name)
+            or constraints_admit_prerelease(pv.version, within, registry.package_registry)
+        )
         and (not installed_version or registry.compare_versions(pv.version, installed_version) >= 0)
         and is_published_before(pv.published_date_iso, now)
         and (
@@ -307,7 +314,7 @@ class SolvablePool:
         engine_context: dict[str, str],
         *,
         cves_by_package: dict[str, tuple[CVE, ...]] | None = None,
-        allow_prerelease: bool = False,
+        prereleases: Prereleases = NO_PRERELEASES,
         allow_deprecated: bool = True,
         _now: datetime | None = None,
         rewrite_pinned: bool = False,
@@ -325,7 +332,7 @@ class SolvablePool:
             engine_context: Project engine versions, e.g. {"python": "3.11.9"}.
             cves_by_package: Optional mapping of {canonical_name: (CVE, ...)}. A candidate any of
                              its package's CVEs affects gets has_cve=True.
-            allow_prerelease: When True, include pre-release candidates.
+            prereleases: Which packages may take a pre-release candidate.
             allow_deprecated: When False, deprecated releases are not candidates at all, rather
                               than merely penalised.
             _now: Injectable reference time for deterministic age computation in tests.
@@ -355,7 +362,7 @@ class SolvablePool:
                     filter_eligible_versions(
                         list(registry.package_versions(name)),
                         dep.version,
-                        allow_prerelease,
+                        prereleases,
                         registry,
                         _now,
                         release_cutoff,

@@ -12,6 +12,7 @@ from typing import Protocol
 
 from ossiq.domain.common import RejectedCandidate, RejectionDetail
 from ossiq.domain.cve import CVE
+from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import VersionBlocks
 from ossiq.domain.release_cutoff import ReleaseCutoff
@@ -398,7 +399,7 @@ def _run_solve(
     registry: RegistryReader,
     engine_context: dict[str, str],
     *,
-    allow_prerelease: bool = False,
+    prereleases: Prereleases = NO_PRERELEASES,
     allow_deprecated: bool = True,
     cves_by_package: dict[str, tuple[CVE, ...]] | None = None,
     now: datetime | None = None,
@@ -418,7 +419,7 @@ def _run_solve(
         registry,
         engine_context,
         cves_by_package=cves_by_package or {},
-        allow_prerelease=allow_prerelease,
+        prereleases=prereleases,
         allow_deprecated=allow_deprecated,
         _now=now,
         rewrite_pinned=rewrite_pinned,
@@ -449,7 +450,7 @@ def solve_direct(
     registry: RegistryReader,
     engine_context: dict[str, str],
     *,
-    allow_prerelease: bool = False,
+    prereleases: Prereleases = NO_PRERELEASES,
     allow_deprecated: bool = True,
     post_solve_validator: Callable[[str, str], bool] | None = None,
     _now: datetime | None = None,
@@ -466,7 +467,7 @@ def solve_direct(
         registry: Registry instance with warm cache from the preceding scan pass.
         engine_context: Project engine versions for L2 clause generation.
                         Pass {} in Phase 4 — populating from project metadata is Phase 5+.
-        allow_prerelease: When True, include pre-release candidates.
+        prereleases: Which packages may take a pre-release candidate.
         allow_deprecated: When False, deprecated releases are not candidates. Only for choosing a
                           package from scratch: a deprecated release already in a tree is better
                           penalised than made unresolvable.
@@ -490,7 +491,7 @@ def solve_direct(
         deps,
         registry,
         engine_context,
-        allow_prerelease=allow_prerelease,
+        prereleases=prereleases,
         allow_deprecated=allow_deprecated,
         now=_now,
         cooldown_period=cooldown_period,
@@ -525,7 +526,7 @@ def solve_transitive(
     registry: RegistryReader,
     engine_context: dict[str, str],
     *,
-    allow_prerelease: bool = False,
+    prereleases: Prereleases = NO_PRERELEASES,
     now: datetime | None = None,
     cooldown_period: int = VERY_FRESH_THRESHOLD_DAYS,
     external_targets: dict[str, str] | None = None,
@@ -542,7 +543,7 @@ def solve_transitive(
         transitive_records: Sequence satisfying TransitiveRecord (i.e. ScanRecord objects).
         registry: Registry instance with warm cache from the preceding scan pass.
         engine_context: Project engine versions. Pass {} — populating deferred to Phase 6+.
-        allow_prerelease: When True, include pre-release candidates.
+        prereleases: Which packages may take a pre-release candidate.
         external_targets: {package: version} pins outside this solve (direct-dep installed
                           versions and recommendations). A transitive pick whose requirements
                           conflict with these is demoted or dropped.
@@ -582,7 +583,7 @@ def solve_transitive(
         deps,
         registry,
         engine_context,
-        allow_prerelease=allow_prerelease,
+        prereleases=prereleases,
         cves_by_package=cves_by_package,
         now=now,
         cooldown_period=cooldown_period,

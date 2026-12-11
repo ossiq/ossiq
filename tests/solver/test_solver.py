@@ -8,6 +8,7 @@ from packaging.version import Version as PV
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.version import PackageVersion, PeerDependency
 from ossiq.solver.dependencies_solver import build_requires_reason, build_requires_validator, solve_direct
@@ -148,7 +149,7 @@ class TestSolveDirectNoEligibleCandidates:
 
 class TestSolveDirectPrereleaseFiltering:
     def test_prerelease_excluded_when_flag_false(self) -> None:
-        """Pre-release candidates must not be selected when allow_prerelease=False."""
+        """Pre-release candidates must not be selected when pre-releases are not allowed."""
         deps = [_FakeDep("requests", "2.28.0")]
         registry = _make_registry(
             {
@@ -158,11 +159,11 @@ class TestSolveDirectPrereleaseFiltering:
                 ]
             }
         )
-        result = solve_direct(deps, registry, {}, allow_prerelease=False)
+        result = solve_direct(deps, registry, {}, prereleases=Prereleases())
         assert result.recommendations.get("requests") == "2.28.0"
 
     def test_prerelease_included_when_flag_true(self) -> None:
-        """Pre-release candidates are eligible when allow_prerelease=True."""
+        """Pre-release candidates are eligible when pre-releases are allowed."""
         deps = [_FakeDep("requests", "2.28.0")]
         registry = _make_registry(
             {
@@ -172,7 +173,7 @@ class TestSolveDirectPrereleaseFiltering:
                 ]
             }
         )
-        result = solve_direct(deps, registry, {}, allow_prerelease=True)
+        result = solve_direct(deps, registry, {}, prereleases=Prereleases(everywhere=True))
         assert "requests" in result.recommendations
         assert result.recommendations["requests"] == "3.0.0a1"
 

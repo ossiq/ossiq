@@ -191,6 +191,7 @@ class NpmRange:
         )
 
 
+@functools.cache
 def parse_loose_semver(text: str) -> semver.Version:
     """Parse a version the way node-semver's loose mode does.
 

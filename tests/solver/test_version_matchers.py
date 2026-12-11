@@ -15,6 +15,7 @@ from ossiq.domain.common import CveDatabase, ProjectPackagesRegistry
 from ossiq.domain.cve import CVE, AffectedRange, Severity
 from ossiq.solver.problem import CandidateVersion
 from ossiq.solver.version_matchers import (
+    constraints_admit_prerelease,
     cve_affects_version,
     engine_mismatch_reason,
     engine_version_satisfies_requirement,
@@ -435,3 +436,31 @@ def test_cve_affects_version_fails_closed_on_an_unparseable_bound() -> None:
 
 def test_cve_affects_version_without_any_evidence_is_clean() -> None:
     assert cve_affects_version(advisory(), "1.0.0") is False
+
+
+# ── constraints_admit_prerelease ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "version, constraints, expected",
+    [
+        ("2.0.0-rc.25", ["^2.0.0-rc.25"], True),
+        ("2.0.0-rc.26", ["^2.0.0-rc.25"], True),
+        # npm's opt-in covers the named major.minor.patch only
+        ("2.1.0-rc.1", ["^2.0.0-rc.25"], False),
+        ("2.0.0-rc.25", ["^2.0.0"], False),
+        ("2.0.0-rc.25", ["2.0.0-rc.24"], False),
+        # every consumer of the copy has to name it
+        ("2.0.0-rc.25", ["^2.0.0-rc.25", "^2.0.0-rc.24"], True),
+        ("2.0.0-rc.25", ["^2.0.0-rc.25", "*"], False),
+        ("2.0.0-rc.25", ["latest"], False),
+        ("2.0.0-rc.25", [""], False),
+        ("2.0.0-rc.25", [], False),
+    ],
+)
+def test_constraints_admit_prerelease_as_npm_does(version: str, constraints: list[str], expected: bool) -> None:
+    assert constraints_admit_prerelease(version, constraints, ProjectPackagesRegistry.NPM) is expected
+
+
+def test_constraints_admit_no_pypi_prerelease() -> None:
+    assert constraints_admit_prerelease("2.0.0rc2", [">=2.0.0rc2"], ProjectPackagesRegistry.PYPI) is False

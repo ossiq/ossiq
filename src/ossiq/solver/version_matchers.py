@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import semver
 from packaging.specifiers import SpecifierSet
@@ -175,6 +175,24 @@ def satisfies_all_constraints(version: str, constraints: list[str], registry: Pr
     return all(version_satisfies_constraint(version, c, registry) for c in constraints if c)
 
 
+def constraints_admit_prerelease(version: str, constraints: Sequence[str], registry: ProjectPackagesRegistry) -> bool:
+    """Return True when the constraints themselves opt into the prerelease *version*, without any flag.
+
+    npm reads a range naming a prerelease of the same major.minor.patch as that opt-in, transitive
+    requirements included. A spec that does not parse opts into nothing, unlike in
+    `version_satisfies_constraint`.
+    """
+    specs = [c for c in constraints if c and c.strip()]
+    # PyPI keeps needing the flag: uv honours a prerelease specifier only in a project's own requirements.
+    if registry != ProjectPackagesRegistry.NPM or not specs:
+        return False
+    try:
+        candidate = parse_loose_semver(version)
+        return all(parse_npm_range(strip_npm_alias(spec)).satisfied_by(candidate) for spec in specs)
+    except ValueError:
+        return False
+
+
 # ── Advisory exposure
 
 
@@ -303,7 +321,7 @@ def engine_mismatch_reason(
     """Return why *runtime_requirements* conflict with *engine_context*, or None if they don't.
 
     The single definition of the engine check: `has_engine_mismatch` (the solver's L2 clauses),
-    `engine_compatibility`, and `service.project.strategy`'s engine gate all derive from it, so a
+    `engine_compatibility`, and `service.project.strategy.gates`'s engine gate all derive from it, so a
     candidate the gate rejects can never disagree with the verdict written onto the record.
 
     The returned string is user-facing — it reaches `ScanRecord.rejected_candidates` and from there
