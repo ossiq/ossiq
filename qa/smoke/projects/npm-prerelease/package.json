@@ -1,0 +1,9 @@
+{
+  "name": "npm-prerelease",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "ossiq-fx-beta": "^1.0.0",
+    "ossiq-fx-host": "^1.0.0"
+  }
+}

@@ -357,6 +357,43 @@ steps = [
   { run = ["ossiq", "upgrade", "start", "."], stdout = { lacks = ["pycodestyle 2.10.0 →"] }, locked = { pycodestyle = { equals = "2.10.0" } } },
 ]
 
+# PEP 735 dependency groups. uv-groups declares packaging in [project] (~=23.1) and in the dev
+# group (~=23.0), six only in dev, and iniconfig only in lint, which dev includes. uv resolves the
+# default group with the project, so a rewrite that misses the group line leaves two ranges uv lock
+# can't satisfy at once. uv.lock keeps idna's `>=3.4,<4` in manifest order, which `packaging` prints
+# `<4,>=3.4`: one range, so the lock is not out of date. requests keeps its socks extra and its
+# marker through a rewrite. six 1.16.0 is the last 1.16 and iniconfig 1.1.1 the last 1.x.
+
+[[cases]]
+id = "uv-groups-scan"
+project = "uv-groups"
+why = "dependency groups are scanned as dev dependencies, --production leaves them out, and a range uv.lock writes in another clause order is not out of date"
+covers = ["TC-C03"]
+steps = [
+  { run = ["ossiq", "status", "."], stdout = { has = ["Production: 3", "Dev: 2"] } },
+  { run = ["ossiq", "status", "--production", "."], stdout = { has = ["Production: 3", "Dev: 0"] } },
+  { run = ["ossiq", "info", "idna", "."], output = { has = ["idna"], lacks = ["out of sync"] } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { six = { installed_version = { equals = "1.16.0" } }, iniconfig = { installed_version = { equals = "1.1.1" } } }, files = { "workspace/export.json" = { has = ['"manifest_lock_divergent":[]'] } } },
+]
+
+[[cases]]
+id = "uv-groups-latest"
+project = "uv-groups"
+why = "latest rewrites a name in [project] and in its group alike, updates group-only packages in their group, and keeps an extra, a marker and an include-group through the rewrite"
+covers = ["TC-U05"]
+steps = [
+  { run = ["ossiq", "apply", "--update-strategy", "latest", "--yes", "."], output = { lacks = ["Update Failed"] }, locked = { packaging = { at_least = "24.0" }, six = { at_least = "1.17.0" }, iniconfig = { at_least = "2.0.0" }, requests = { at_least = "2.32.0" } }, declared = { packaging = { changed = true }, six = { changed = true }, iniconfig = { changed = true }, requests = { changed = true } }, files = { "workspace/pyproject.toml" = { has = ["requests[socks]~=", "; python_version >= '3.8'", '{include-group = "lint"}'], lacks = ["packaging~=23"] } } },
+]
+
+[[cases]]
+id = "uv-groups-production"
+project = "uv-groups"
+why = "with --production a group-only package stays put, while a name also in [project] is still rewritten in its group"
+covers = ["TC-C03", "TC-U05"]
+steps = [
+  { run = ["ossiq", "apply", "--production", "--update-strategy", "latest", "--yes", "."], output = { lacks = ["Update Failed"] }, locked = { packaging = { at_least = "24.0" }, six = { equals = "1.16.0" }, iniconfig = { equals = "1.1.1" } }, declared = { six = { equals = "~=1.16.0" }, iniconfig = { equals = "~=1.1.1" } }, files = { "workspace/pyproject.toml" = { lacks = ["packaging~=23"] } } },
+]
+
 # [tool.uv] constraint-dependencies caps. uv applies them to every lock, so a plan past one is a plan
 # `uv lock` refuses, and every tier has to stay under them. uv-constrained caps urllib3 (transitive,
 # via requests) below 2, packaging (direct, >=21.3) below 22 and requests (direct, ~=2.31.0) below
@@ -1517,4 +1554,33 @@ steps = [
   { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "nexus", "UV_INDEX_<NAME>_USERNAME"] } },
   { run = ["ossiq", "status", "."], rc = "nonzero", env = { UV_INDEX_NEXUS_USERNAME = "alice", UV_INDEX_NEXUS_PASSWORD = "not-the-password" }, output = { has = ["Registry Refused Access", "refused the login from"] } },
   { run = ["sh", "-c", 'UV_INDEX_NEXUS_USERNAME=alice UV_INDEX_NEXUS_PASSWORD=alice-pass-123 ossiq --debug status . > "$HOME/debug.log" 2>&1; grep -qF "[DEBUG]" "$HOME/debug.log" && ! grep -qF alice-pass-123 "$HOME/debug.log"'] },
+]
+
+# ---------------------------------------------------------------------------
+# Pre-releases: a range that names one (nuxt 4.7.1 asks `unenv ^2.0.0-rc.25`), and the two flags
+# ---------------------------------------------------------------------------
+
+[[cases]]
+id = "npm-prerelease-range"
+project = "npm-prerelease"
+scenario = "prerelease"
+why = "a new release that asks a release candidate by range is recommended with no flag and real npm installs it, while a beta nothing names is left alone"
+covers = ["TC-S05", "TC-S06"]
+steps = [
+  { run = ["sh", "-c", 'sed -i -E "s/(\"ossiq-fx-[a-z]+\": )\"\^1\.0\.0\"/\1\"1.0.0\"/" package.json && npm install --package-lock-only && sed -i -E "s/(\"ossiq-fx-[a-z]+\": )\"1\.0\.0\"/\1\"^1.0.0\"/" package.json && npm install --package-lock-only'], locked = { ossiq-fx-host = { equals = "1.0.0" }, ossiq-fx-env = { equals = "1.0.0" }, ossiq-fx-beta = { equals = "1.0.0" } } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { ossiq-fx-host = { recommended_version = { equals = "1.1.0" } }, ossiq-fx-beta = { recommended_version = { missing = true } } }, files = { "workspace/export.json" = { lacks = ["no version satisfies", "unreachable", "partial"] } } },
+  { run = ["ossiq", "apply", "--yes", "."], locked = { ossiq-fx-host = { equals = "1.1.0" }, ossiq-fx-env = { equals = "2.0.0-rc.2" }, ossiq-fx-beta = { equals = "1.0.0" } } },
+]
+
+[[cases]]
+id = "npm-prerelease-flag"
+project = "npm-prerelease"
+scenario = "prerelease"
+why = "--allow-prerelease-package opens pre-releases of the package it names and no other; --allow-prerelease opens all of them"
+covers = ["TC-S05", "TC-S06"]
+steps = [
+  { run = ["sh", "-c", 'sed -i -E "s/(\"ossiq-fx-[a-z]+\": )\"\^1\.0\.0\"/\1\"1.0.0\"/" package.json && npm install --package-lock-only && sed -i -E "s/(\"ossiq-fx-[a-z]+\": )\"1\.0\.0\"/\1\"^1.0.0\"/" package.json && npm install --package-lock-only'], locked = { ossiq-fx-host = { equals = "1.0.0" }, ossiq-fx-env = { equals = "1.0.0" }, ossiq-fx-beta = { equals = "1.0.0" } } },
+  { run = ["ossiq", "export", "--update-strategy", "latest", "--allow-prerelease-package", "ossiq-fx-env", "--output", "env.json", "."], report = "env.json", packages = { ossiq-fx-host = { recommended_version = { equals = "1.1.0" } }, ossiq-fx-beta = { recommended_version = { missing = true } } } },
+  { run = ["ossiq", "export", "--update-strategy", "latest", "--allow-prerelease-package", "ossiq-fx-beta", "--output", "beta.json", "."], report = "beta.json", packages = { ossiq-fx-host = { recommended_version = { equals = "1.1.0" } }, ossiq-fx-beta = { recommended_version = { equals = "2.0.0-beta.1" } } } },
+  { run = ["ossiq", "export", "--update-strategy", "latest", "--allow-prerelease", "--output", "all.json", "."], report = "all.json", packages = { ossiq-fx-host = { recommended_version = { equals = "1.1.0" } }, ossiq-fx-beta = { recommended_version = { equals = "2.0.0-beta.1" } } } },
 ]

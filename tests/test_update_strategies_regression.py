@@ -120,6 +120,19 @@ def test_pypi_admits_follows_pep_440(spec: str, version: str, admitted: bool) ->
     assert regression.PypiEcosystem().admits(spec, version) is admitted
 
 
+def test_pypi_declared_specs_read_dependency_groups_and_join_a_name_declared_twice(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "app"\ndependencies = ["packaging~=23.1", "idna>=3.4,<4"]\n'
+        '[dependency-groups]\ndev = ["packaging~=23.0", {include-group = "lint"}]\nlint = ["six~=1.16.0"]\n',
+        encoding="utf-8",
+    )
+
+    specs = regression.PypiEcosystem().declared_specs(tmp_path)
+
+    assert specs == {"packaging": "~=23.1,~=23.0", "idna": "<4,>=3.4", "six": "~=1.16.0"}
+    assert not regression.PypiEcosystem().admits(specs["packaging"], "24.0")
+
+
 def test_parse_plan_splits_update_and_widening_tables() -> None:
     sections = regression.parse_plan(PLAN_OUTPUT, regression.NpmEcosystem())
 

@@ -236,6 +236,7 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `npm-peer-pair` | dev `oxlint ^1.80.0` and `eslint-plugin-oxlint ^1.80.0` (both 1.80.0) | every plugin release peer-requires `oxlint ~<its own minor>`, so two direct packages that npm installs only together |
 | `uv-ranges` | `idna>=3.0` (3.4), `urllib3~=1.26.5` (1.26.5) | a bare `>=` is lockfile-only, a `~=` is rewritten |
 | `uv-sibling-cap` | `flake8~=6.0.0` (6.0.0), `pycodestyle>=2.10.0` (2.10.0) | flake8 6.0.0 needs `pycodestyle<2.11` and has no other release in its range, so pycodestyle 2.15 must not be recommended |
+| `uv-groups` | `requests[socks]~=2.31.0 ; python_version >= '3.8'` (2.31.0), `idna>=3.4,<4` (3.4), `packaging~=23.1` (23.1); `[dependency-groups]` dev: `packaging~=23.0`, `six~=1.16.0` (1.16.0), `{include-group = "lint"}`; lint: `iniconfig~=1.1.1` (1.1.1) | groups are scanned as dev dependencies; a name in `[project]` and a group is rewritten in both, or `uv lock` refuses; an extra and a marker survive a rewrite; uv.lock's clause order (`>=3.4,<4`) is not "out of sync" |
 | `uv-pinned` | `attrs==23.1.0` | `==` pins and `--rewrite-versions` |
 | `uv-yanked` | `attrs==21.1.0` | a yanked release |
 | `uv-no-lock` | `idna>=3.0`, no lockfile | a PEP 621 project before its first lock |
@@ -248,6 +249,7 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `scoped-npm`, `scoped-pnpm` | `@acme/lib`, `@acme/secret` and `ossiq-fx-public`; `.npmrc` routes the `@acme` scope to the host `acme` and everything else to `verdaccio`, and names no token (the case adds it). No lockfile | the [`scoped` scenario](#scenarios-private-registries-and-mock-services) |
 | `private-uv` | `pyproject.toml` with `acme-lib>=1.0.0` pinned to an explicit uv index named `acme`, and `ossiq-fx-open>=1.0.0` | a package pinned to a private index, with its `UV_INDEX_ACME_*` login |
 | `private-pip` | `requirements.txt` with an `--extra-index-url` whose login is `${ACME_USER}:${ACME_PASSWORD}`, `acme-lib==1.0.0` and `ossiq-fx-open==1.0.0` | an extra index asked before the default one |
+| `npm-prerelease` | `ossiq-fx-host ^1.0.0`, whose next release asks `ossiq-fx-env ^2.0.0-rc.2`, and `ossiq-fx-beta ^1.0.0`. No lockfile: the case's first step locks | the [`prerelease` scenario](#scenarios-private-registries-and-mock-services) |
 | `pip-classic` | `requirements.txt` with `idna==3.4` | pip detection |
 | `pip-pinned` | `requirements.txt` with `idna==3.4`, `urllib3==1.26.5` | pip scan, `add`, and `apply` into a venv |
 | `pip-constrained` | `requirements.txt` with `-c constraints.txt` and `idna>=3.4`; `constraints.txt` caps `idna<3.8` | pip intersects a `-c` range with every requirement: the scan takes 3.7 as installed and recommends nothing past the cap |
@@ -307,7 +309,7 @@ whose only fix is 3 days old, behind the package manager's 7-day cutoff. The sce
 
 | Key | Holds |
 |---|---|
-| `[[packages]]` | `name`, `releases` (a `version` and an `age` such as `-3d`) and `downloads`. Each package exists on the npm registry and the PyPI index, under the same name; a scoped name (`@acme/lib`) exists on npm only |
+| `[[packages]]` | `name`, `releases` (a `version`, an `age` such as `-3d`, and optional `dependencies` as npm ranges, which only the npm registry carries) and `downloads`. Each package exists on the npm registry and the PyPI index, under the same name; a scoped name (`@acme/lib`) exists on npm only. npm's `latest` tag is the newest stable release |
 | `[[advisories]]` | `id`, `aliases` (the CVE ids), `packages`, `fixed` (every earlier release is affected) and `epss` |
 
 Name every package `ossiq-fx-*`. No real registry has one, so a request that escaped the network
@@ -355,6 +357,8 @@ and the network are then removed.
 |---|---|
 | `cvefix-uv`, `cvefix-pnpm`, `cvefix-npm` | `status` and `export` name the fix the cutoff refuses (`1.2.0`) and recommend `1.1.0`; `upgrade plan --format agent` lists it under `held_cve_fixes`; `upgrade start --override` and `upgrade apply` get the real package manager to install it. uv keeps `exclude-newer` and adds `exclude-newer-package`; pnpm adds `ossiq-fx-cvefix@1.2.0` to `minimumReleaseAgeExclude` next to the user's own entry; npm leaves `.npmrc` alone |
 | `cvefix-pip` | pip has no exception, so no fix is held out; `apply --override` warns that the package manager will refuse, real pip does, and the venv stays at `1.0.0` |
+| `npm-prerelease-range` | A release whose requirement only a release candidate satisfies (nuxt 4.7.1 and `unenv`) is recommended with no flag, and real npm installs it; a beta no range names is not offered |
+| `npm-prerelease-flag` | `--allow-prerelease-package` offers the pre-releases of the package it names and no other; `--allow-prerelease` offers all |
 | `cvefix-lowepss-uv` | A CVE with an EPSS of 0.001 holds out no fix |
 | `cvefix-nocutoff-uv`, `-pnpm`, `-npm` | With the cutoff off nothing is held, and `1.3.0` is recommended |
 | `scoped-npm`, `scoped-pnpm` | A scope is asked at its own registry with its own token (npm reads it from the project `.npmrc`, pnpm from the user's, since it ignores a `${VAR}` credential in a project file). alice reads all three packages and the private ones are named as not checked against public advisories; bob is refused `@acme/secret` (a 403), which is left out of the report; an unset token or a wrong one stops the scan with "Registry Refused Access" and a hint naming the cause. No `@acme/*` name reaches a public service. All steps share one HTTP cache, so a response is never replayed to another login. npm also checks that a lockfile made against another host is named, that `--debug` never prints the token, and that an installed version the registry doesn't list is reported |

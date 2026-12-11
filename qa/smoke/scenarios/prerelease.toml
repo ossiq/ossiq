@@ -1,0 +1,30 @@
+# A requirement only a release candidate satisfies, as nuxt 4.7.1 has it: `unenv ^2.0.0-rc.25`, and
+# unenv has no stable 2.x.
+#
+# `ossiq-fx-host` 1.1.0 asks `ossiq-fx-env ^2.0.0-rc.2`, so npm installs a release candidate for it
+# with no flag. `ossiq-fx-beta` is the other shape: a beta that nothing names, which only
+# `--allow-prerelease` or `--allow-prerelease-package ossiq-fx-beta` may offer.
+#
+# `dependencies` are npm ranges, written to the npm registry only.
+
+[[packages]]
+name = "ossiq-fx-env"
+releases = [
+  { version = "1.0.0", age = "-200d" },
+  { version = "2.0.0-rc.1", age = "-60d" },
+  { version = "2.0.0-rc.2", age = "-30d" },
+]
+
+[[packages]]
+name = "ossiq-fx-host"
+releases = [
+  { version = "1.0.0", age = "-200d", dependencies = { ossiq-fx-env = "^1.0.0" } },
+  { version = "1.1.0", age = "-30d", dependencies = { ossiq-fx-env = "^2.0.0-rc.2" } },
+]
+
+[[packages]]
+name = "ossiq-fx-beta"
+releases = [
+  { version = "1.0.0", age = "-200d" },
+  { version = "2.0.0-beta.1", age = "-30d" },
+]

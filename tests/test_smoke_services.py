@@ -11,6 +11,7 @@ import io
 import json
 import shlex
 import sys
+import tarfile
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -160,6 +161,31 @@ class TestSeededFiles:
     def test_an_advisory_for_an_unknown_package_is_an_error(self, services: ModuleType, tmp_path: Path):
         path = tmp_path / "bad.toml"
         path.write_text('[[advisories]]\nid = "GHSA-x"\npackages = ["nope"]\nfixed = "1.0.0"\nepss = 0.1\n')
+
+        with pytest.raises(services.FixtureError, match="nope"):
+            services.load_scenario(path)
+
+    def test_a_release_carries_its_dependencies_and_a_prerelease_is_not_latest(
+        self, services: ModuleType, tmp_path: Path
+    ):
+        services.seed(services.load_scenario(services.SCENARIOS_DIR / "prerelease.toml"), tmp_path, NOW)
+
+        host = packument(tmp_path, "ossiq-fx-host")
+        assert host["versions"]["1.1.0"]["dependencies"] == {"ossiq-fx-env": "^2.0.0-rc.2"}
+        directory = tmp_path / "verdaccio" / "storage" / "data" / "ossiq-fx-host"
+        with tarfile.open(directory / "ossiq-fx-host-1.1.0.tgz") as archive:
+            member = archive.extractfile("package/package.json")
+            assert member is not None
+            assert json.loads(member.read())["dependencies"] == {"ossiq-fx-env": "^2.0.0-rc.2"}
+        assert packument(tmp_path, "ossiq-fx-env")["dist-tags"] == {"latest": "1.0.0"}
+        assert (tmp_path / "packages" / "ossiq_fx_env-2.0.0rc2-py3-none-any.whl").is_file()
+
+    def test_a_dependency_on_an_unknown_package_is_an_error(self, services: ModuleType, tmp_path: Path):
+        path = tmp_path / "bad.toml"
+        path.write_text(
+            '[[packages]]\nname = "ossiq-fx-a"\n'
+            'releases = [{ version = "1.0.0", age = "-1d", dependencies = { nope = "^1" } }]\n'
+        )
 
         with pytest.raises(services.FixtureError, match="nope"):
             services.load_scenario(path)

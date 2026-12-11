@@ -1,0 +1,19 @@
+[project]
+name = "smoke-uv-groups"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "requests[socks]~=2.31.0 ; python_version >= '3.8'",
+    "idna>=3.4,<4",
+    "packaging~=23.1",
+]
+
+[dependency-groups]
+dev = [
+    "packaging~=23.0",
+    "six~=1.16.0",
+    {include-group = "lint"},
+]
+lint = [
+    "iniconfig~=1.1.1",
+]

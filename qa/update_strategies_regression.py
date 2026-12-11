@@ -248,12 +248,18 @@ class PypiEcosystem(Ecosystem):
         return SpecifierSet(spec) == SpecifierSet(other)
 
     def declared_specs(self, project: Path) -> dict[str, str]:
-        table = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8")).get("project", {})
+        manifest = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+        table = manifest.get("project", {})
         lines = list(table.get("dependencies", []))
         for group in table.get("optional-dependencies", {}).values():
             lines.extend(group)
-        requirements = [Requirement(line) for line in lines]
-        return {canonicalize_name(req.name): str(req.specifier) for req in requirements}
+        for group in manifest.get("dependency-groups", {}).values():
+            lines.extend(entry for entry in group if isinstance(entry, str))  # not {include-group = ...}
+        specs: dict[str, list[str]] = {}
+        for req in map(Requirement, lines):
+            specs.setdefault(canonicalize_name(req.name), []).append(str(req.specifier))
+        # uv resolves the default groups with the project, so a name declared twice must satisfy both ranges.
+        return {name: ",".join(filter(None, parts)) for name, parts in specs.items()}
 
     def locked_versions(self, project: Path) -> dict[str, str]:
         lock = tomllib.loads((project / "uv.lock").read_text(encoding="utf-8"))

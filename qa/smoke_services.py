@@ -28,7 +28,7 @@ import tomllib
 import zipfile
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -83,7 +83,7 @@ SCENARIO_ENV = {
 
 SCENARIO_KEYS = frozenset({"packages", "advisories"})
 PACKAGE_KEYS = frozenset({"name", "releases", "downloads"})
-RELEASE_KEYS = frozenset({"version", "age"})
+RELEASE_KEYS = frozenset({"version", "age", "dependencies"})
 ADVISORY_KEYS = frozenset({"id", "aliases", "packages", "fixed", "epss"})
 AGE = re.compile(r"-(\d+)d")
 
@@ -95,6 +95,8 @@ class Release:
     version: str
     age: str
     """Days before the run started, as `-3d`."""
+    dependencies: Mapping[str, str] = field(default_factory=dict)
+    """What the release requires, as npm ranges: written to the npm registry only."""
 
 
 @dataclass(frozen=True)
@@ -151,12 +153,18 @@ def load_scenario(path: Path) -> Scenario:
         for release in entry.get("releases", []):
             reject_unknown_keys(f"{where} {entry.get('name')} release", release, RELEASE_KEYS)
             resolve_age(release["age"], datetime.now(UTC))
-            releases.append(Release(version=release["version"], age=release["age"]))
+            releases.append(Release(release["version"], release["age"], release.get("dependencies", {})))
         packages.append(FixturePackage(entry["name"], tuple(releases), entry.get("downloads", 100_000)))
+    names = {package.name for package in packages}
+    for package in packages:
+        for release in package.releases:
+            if unknown := set(release.dependencies) - names:
+                where_release = f"{where} {package.name} {release.version}"
+                raise FixtureError(f"{where_release}: unknown dependency {', '.join(sorted(unknown))}")
     advisories = []
     for entry in raw.get("advisories", []):
         reject_unknown_keys(f"{where} advisory", entry, ADVISORY_KEYS)
-        unknown = set(entry["packages"]) - {package.name for package in packages}
+        unknown = set(entry["packages"]) - names
         if unknown:
             raise FixtureError(f"{where} advisory {entry['id']}: unknown package(s) {', '.join(sorted(unknown))}")
         advisories.append(
@@ -176,8 +184,14 @@ def sha256_b64(content: bytes) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode()
 
 
+def wheel_filename(name: str, version: str) -> str:
+    # A wheel spells a pre-release the PEP 440 way: "2.0.0-rc.2" would not parse as a file name.
+    return f"{name.replace('-', '_')}-{Version(version)}-py3-none-any.whl"
+
+
 def wheel(name: str, version: str) -> bytes:
     """A pure-Python wheel that holds nothing but its version, byte-identical on every call."""
+    version = str(Version(version))
     module, info = name.replace("-", "_"), f"{name.replace('-', '_')}-{version}.dist-info"
     files = {
         f"{module}/__init__.py": f'__version__ = "{version}"\n'.encode(),
@@ -197,10 +211,13 @@ def wheel(name: str, version: str) -> bytes:
     return out.getvalue()
 
 
-def npm_tarball(name: str, version: str) -> bytes:
+def npm_tarball(name: str, version: str, dependencies: Mapping[str, str]) -> bytes:
     """An npm tarball that holds nothing but its version; mtime 0 in both the tar and the gzip header."""
+    manifest: dict[str, Any] = {"name": name, "version": version, "main": "index.js"}
+    if dependencies:
+        manifest["dependencies"] = dict(dependencies)
     files = {
-        "package/package.json": json.dumps({"name": name, "version": version, "main": "index.js"}, indent=2) + "\n",
+        "package/package.json": json.dumps(manifest, indent=2) + "\n",
         "package/index.js": f'module.exports = "{version}";\n',
     }
     out = io.BytesIO()
@@ -274,7 +291,7 @@ def write_verdaccio(package: FixturePackage, root: Path, now: datetime) -> None:
     directory.mkdir(parents=True)
     versions, attachments, times = {}, {}, {}
     for release in package.releases:
-        tarball = npm_tarball(package.name, release.version)
+        tarball = npm_tarball(package.name, release.version, release.dependencies)
         # A scoped package's tarball is named without its scope: @acme/lib-1.0.0.tgz would be a path.
         filename = f"{package.name.rpartition('/')[2]}-{release.version}.tgz"
         (directory / filename).write_bytes(tarball)
@@ -291,13 +308,17 @@ def write_verdaccio(package: FixturePackage, root: Path, now: datetime) -> None:
                 "tarball": f"{VERDACCIO_URL}/{package.name}/-/{filename}",
             },
         }
+        if release.dependencies:
+            versions[release.version]["dependencies"] = dict(release.dependencies)
         attachments[filename] = {"shasum": shasum, "version": release.version}
         times[release.version] = iso(resolve_age(release.age, now))
     ordered = sorted(package.releases, key=lambda release: Version(release.version))
+    stable = [release for release in ordered if not Version(release.version).is_prerelease]
     packument = {
         "name": package.name,
         "versions": versions,
-        "dist-tags": {"latest": ordered[-1].version},
+        # As npm publishes it: a pre-release goes under another tag, so `latest` stays on a stable one.
+        "dist-tags": {"latest": (stable or ordered)[-1].version},
         "time": {"created": min(times.values()), "modified": max(times.values()), **times},
         "_distfiles": {},
         "_attachments": attachments,
@@ -312,11 +333,11 @@ def write_pypi(package: FixturePackage, packages_dir: Path, now: datetime) -> di
     files = []
     for release in package.releases:
         content = wheel(package.name, release.version)
-        filename = f"{package.name.replace('-', '_')}-{release.version}-py3-none-any.whl"
+        filename = wheel_filename(package.name, release.version)
         (packages_dir / filename).write_bytes(content)
         files.append(
             {
-                "version": release.version,
+                "version": str(Version(release.version)),
                 "filename": filename,
                 "sha256": hashlib.sha256(content).hexdigest(),
                 "size": len(content),
@@ -429,9 +450,9 @@ def seed_nexus(scenario: Scenario, directory: Path) -> str:
         for release in package.releases:
             # `%2f`: a scoped tarball and an unscoped one would otherwise share a file name.
             tarball = f"{package.name.replace('/', '%2f')}-{release.version}.tgz"
-            uploads = [("npm", tarball, npm_tarball(package.name, release.version))]
+            uploads = [("npm", tarball, npm_tarball(package.name, release.version, release.dependencies))]
             if not package.name.startswith("@"):
-                wheel_name = f"{package.name.replace('-', '_')}-{release.version}-py3-none-any.whl"
+                wheel_name = wheel_filename(package.name, release.version)
                 uploads.append(("pypi", wheel_name, wheel(package.name, release.version)))
             for fmt, filename, content in uploads:
                 (directory / filename).write_bytes(content)
