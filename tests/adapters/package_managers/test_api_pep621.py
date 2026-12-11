@@ -183,6 +183,15 @@ class TestProjectInfo:
         assert "pytest" in project.optional_dependencies
         assert "dev" in project.optional_dependencies["pytest"].categories
 
+    def test_dependency_groups_parsed_as_optional_with_their_group(self, temp_project_dir, settings):
+        (Path(temp_project_dir) / "pyproject.toml").write_text(
+            '[project]\nname = "demo"\nversion = "0.1.0"\ndependencies = ["requests>=2.31.0"]\n'
+            '[dependency-groups]\ndev = ["pytest~=9.2.0", {include-group = "lint"}]\nlint = ["ruff~=0.17.4"]\n'
+        )
+        project = PackageManagerPythonPep621(temp_project_dir, settings).project_info()
+        assert project.optional_dependencies["pytest"].categories == ["dev"]
+        assert project.optional_dependencies["ruff"].categories == ["lint"]
+
     def test_version_defined_and_declared_reflect_the_manifest_specifier(self, pep621_project_no_lockfile, settings):
         """The whole point of item #15's fix applied from day one here: since this adapter IS
         the root manifest, version_constraint_declared must be populated directly, not left None

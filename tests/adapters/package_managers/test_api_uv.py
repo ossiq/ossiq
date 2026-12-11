@@ -30,6 +30,7 @@ from ossiq.adapters.package_managers.api_uv import (
     UV_INDEX_URL_ENV,
     UV_NO_CONFIG_ENV,
     PackageManagerPythonUv,
+    apply_pyproject_constraints,
     exemption_instant,
     find_pyproject_direct_specifiers,
     locked_uv_settings,
@@ -37,6 +38,7 @@ from ossiq.adapters.package_managers.api_uv import (
     project_owns_uv_settings,
     project_uv_settings,
     release_cutoff_from_uv_settings,
+    replace_specifier,
     update_exclude_newer_package,
     upsert_uv_override_dependencies,
     uv_default_index,
@@ -46,6 +48,7 @@ from ossiq.adapters.package_managers.api_uv import (
 from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.packages_manager import UV
+from ossiq.domain.project import Dependency
 from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
 from ossiq.settings import Settings
 
@@ -756,6 +759,63 @@ class TestProjectInfo:
         assert project.optional_dependencies["pytest"].version_constraint_declared == ">=7.4.0"
         assert project.optional_dependencies["black"].version_constraint_declared == ">=23.0.0"
 
+    def test_dependency_groups_are_optional_and_production_wins_a_shared_name(self, temp_project_dir, settings):
+        """Group deps sit beside extras with their requires-dev range; a name also in [project] keeps that range."""
+        (Path(temp_project_dir) / "pyproject.toml").write_text(
+            '[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["ty~=0.0.115"]\n\n'
+            '[dependency-groups]\ndev = ["ty~=0.0.100", "pytest~=9.2.0", {include-group = "lint"}]\n'
+            'lint = ["ruff~=0.17.4"]\n'
+        )
+        (Path(temp_project_dir) / "uv.lock").write_text(
+            """
+version = 1
+revision = 3
+
+[[package]]
+name = "app"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [{ name = "ty" }]
+
+[package.dev-dependencies]
+dev = [{ name = "pytest" }, { name = "ruff" }, { name = "ty" }]
+lint = [{ name = "ruff" }]
+
+[package.metadata]
+requires-dist = [{ name = "ty", specifier = "~=0.0.115" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = "~=9.2.0" },
+    { name = "ruff", specifier = "~=0.17.4" },
+    { name = "ty", specifier = "~=0.0.100" },
+]
+lint = [{ name = "ruff", specifier = "~=0.17.4" }]
+
+[[package]]
+name = "pytest"
+version = "9.2.1"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "ruff"
+version = "0.17.4"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "ty"
+version = "0.0.115"
+source = { registry = "https://pypi.org/simple" }
+"""
+        )
+
+        project = PackageManagerPythonUv(temp_project_dir, settings).project_info()
+
+        assert project.optional_dependencies["pytest"].version_constraint_declared == "~=9.2.0"
+        assert project.optional_dependencies["ruff"].categories == ["dev", "lint"]
+        assert project.dependencies["ty"].version_constraint_declared == "~=0.0.115"
+        assert project.manifest_lock_divergent == []
+
     def test_project_info_with_dual_category_deps(self, uv_project_with_dual_category_deps, settings):
         """Test project with dependencies in multiple categories."""
         uv_manager = PackageManagerPythonUv(uv_project_with_dual_category_deps, settings)
@@ -1085,7 +1145,19 @@ class TestFindPyprojectDirectSpecifiers:
             '[project]\ndependencies = ["pydantic==1.10.13"]\n'
             '[project.optional-dependencies]\nextra = ["pydantic>=1.9,<2"]\n'
         )
-        assert find_pyproject_direct_specifiers(content, "pydantic") == ["pydantic==1.10.13", "pydantic>=1.9,<2"]
+        assert find_pyproject_direct_specifiers(content, "pydantic") == ["pydantic>=1.9,<2", "pydantic==1.10.13"]
+
+    def test_finds_matches_in_dependency_groups_and_skips_included_groups(self):
+        content = (
+            '[project]\ndependencies = ["ty~=0.0.115"]\n'
+            '[dependency-groups]\ndev = ["ty~=0.0.100", {include-group = "lint"}]\nlint = ["ruff~=0.17.4"]\n'
+        )
+        assert find_pyproject_direct_specifiers(content, "ty") == ["ty~=0.0.100", "ty~=0.0.115"]
+        assert find_pyproject_direct_specifiers(content, "ruff") == ["ruff~=0.17.4"]
+
+    def test_finds_matches_in_legacy_uv_dev_dependencies(self):
+        content = '[project]\nname = "app"\n[tool.uv]\ndev-dependencies = ["pytest~=9.2.0"]\n'
+        assert find_pyproject_direct_specifiers(content, "pytest") == ["pytest~=9.2.0"]
 
     def test_package_not_declared_returns_empty(self):
         content = '[project]\ndependencies = ["requests==2.28.1"]\n'
@@ -1097,6 +1169,43 @@ class TestFindPyprojectDirectSpecifiers:
     def test_unparseable_requirement_string_is_skipped(self):
         content = '[project]\ndependencies = ["not a valid requirement!!!", "pydantic==1.10.13"]\n'
         assert find_pyproject_direct_specifiers(content, "pydantic") == ["pydantic==1.10.13"]
+
+
+class TestReplaceSpecifier:
+    """Pure function: swaps a requirement's specifier and keeps everything else it says."""
+
+    @pytest.mark.parametrize(
+        ("dep_str", "expected"),
+        [
+            ("celery[redis]>=5.6.2", "celery[redis]==5.7.0"),
+            ("celery[redis,auth]~=5.6", "celery[auth,redis]==5.7.0"),
+            ("celery ; python_version >= '3.12'", "celery==5.7.0 ; python_version >= '3.12'"),
+            ("celery[redis]>=5.6;sys_platform=='linux'", "celery[redis]==5.7.0;sys_platform=='linux'"),
+            ("Celery >= 5.6, < 6", "Celery==5.7.0"),
+        ],
+    )
+    def test_keeps_name_extras_and_marker(self, dep_str, expected):
+        assert replace_specifier(dep_str, "==5.7.0") == expected
+
+
+class TestApplyPyprojectConstraints:
+    """uv.lock keeps the manifest's clause order while packaging sorts it; only a real change is divergent."""
+
+    @staticmethod
+    def root_with(declared: str) -> Dependency:
+        dep = Dependency(
+            name="wagtail", canonical_name="wagtail", version_installed="8.1", version_constraint_declared=declared
+        )
+        return Dependency(name="app", canonical_name="app", version_installed="0.1.0", dependencies={"wagtail": dep})
+
+    def test_same_clauses_in_another_order_are_not_divergent(self):
+        root = self.root_with(">=8.1,<8.2")
+        assert apply_pyproject_constraints(root, {"wagtail": "<8.2,>=8.1"}) == []
+
+    def test_a_changed_range_is_divergent_and_the_manifest_wins(self):
+        root = self.root_with(">=8.1,<8.2")
+        assert apply_pyproject_constraints(root, {"wagtail": "<8.3,>=8.1"}) == ["wagtail"]
+        assert root.dependencies["wagtail"].version_constraint_declared == "<8.3,>=8.1"
 
 
 # ============================================================================
@@ -1237,6 +1346,28 @@ class TestExecuteUpdateDirectRewrite:
         data = tomllib.loads(pyproject_path.read_text())
         assert data["project"]["dependencies"] == ["pydantic==1.10.26"]
         assert data["project"]["optional-dependencies"]["extra"] == ["pydantic==1.10.26"]
+
+    def test_package_declared_in_a_dependency_group_is_updated_there_too(self, tmp_path, settings):
+        """uv resolves the default groups with the project: a group line left behind conflicts in uv lock."""
+        pyproject_path = self._write_project(
+            tmp_path,
+            'dependencies = ["ty==0.0.115"]\n'
+            '[dependency-groups]\ndev = ["ty~=0.0.100", {include-group = "lint"}]\nlint = ["ruff~=0.17.4"]\n',
+        )
+        self._run_execute_update(tmp_path, settings, "ty", "==0.0.115", "1.1.0")
+
+        data = tomllib.loads(pyproject_path.read_text())
+        assert data["project"]["dependencies"] == ["ty==1.1.0"]
+        assert data["dependency-groups"] == {"dev": ["ty==1.1.0", {"include-group": "lint"}], "lint": ["ruff~=0.17.4"]}
+
+    def test_extras_and_marker_survive_the_rewrite(self, tmp_path, settings):
+        pyproject_path = self._write_project(
+            tmp_path, "dependencies = [\"celery[redis]==5.6.2 ; python_version >= '3.12'\"]\n"
+        )
+        self._run_execute_update(tmp_path, settings, "celery", "==5.6.2", "5.7.0")
+
+        data = tomllib.loads(pyproject_path.read_text())
+        assert data["project"]["dependencies"] == ["celery[redis]==5.7.0 ; python_version >= '3.12'"]
 
     def test_no_change_when_specifier_already_matches(self, tmp_path, settings):
         before_toml = 'dependencies = ["pydantic==1.10.26", "pydantic-settings==2.15.0"]\n'

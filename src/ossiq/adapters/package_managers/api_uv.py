@@ -18,6 +18,7 @@ from typing import Any
 
 import tomlkit
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import SpecifierSet
 from tomlkit import TOMLDocument
 from tomlkit.items import Table
 
@@ -80,16 +81,13 @@ def constraint_ranges(pyproject_data: dict) -> dict[str, list[str]]:
 def parse_pyproject_direct_specifiers(pyproject_data: dict) -> dict[str, str | None]:
     """Return {canonical_name: specifier} for all direct deps declared in pyproject.toml.
 
-    Covers [project.dependencies] and [project.optional-dependencies].
-    Used to authoritative-override stale lockfile metadata.requires-dist specifiers.
+    Covers every section direct_dependency_strings reads. Used to authoritative-override stale
+    lockfile metadata.requires-dist specifiers.
     """
-    project_section = pyproject_data.get("project", {})
-    dep_strings: list[str] = list(project_section.get("dependencies", []))
-    for group_deps in project_section.get("optional-dependencies", {}).values():
-        dep_strings.extend(group_deps)
-
+    # shortcut: a name declared in several places keeps its production range only, so a non-widening
+    # pick outside a group's range is refused by uv lock and rolled back; intersect (marker-aware) if that bites.
     result: dict[str, str | None] = {}
-    for dep_str in dep_strings:
+    for dep_str in direct_dependency_strings(pyproject_data):
         try:
             req = Requirement(dep_str)
             result[normalize_dist_name(req.name)] = str(req.specifier) or None
@@ -106,7 +104,7 @@ def apply_pyproject_constraints(root: Dependency, pyproject_specs: dict[str, str
     that can be stale if pyproject.toml was hand-edited since the last `uv lock`. pyproject.toml
     is the actual manifest, so its value always wins for the user-facing declared constraint.
 
-    Returns names of packages whose lockfile specifier differs from pyproject.toml's
+    Returns names of packages whose lockfile specifier allows other versions than pyproject.toml's
     (i.e. the lockfile is stale and needs `uv lock` to regenerate).
     """
     divergent: list[str] = []
@@ -115,30 +113,37 @@ def apply_pyproject_constraints(root: Dependency, pyproject_specs: dict[str, str
         if canonical not in pyproject_specs:
             continue
         pyproject_spec = pyproject_specs[canonical]
-        if dep.version_constraint_declared != pyproject_spec:
+        # Compared as clause sets: uv.lock keeps the manifest's clause order, packaging sorts it.
+        if SpecifierSet(dep.version_constraint_declared or "") != SpecifierSet(pyproject_spec or ""):
             divergent.append(dep.name)
-            dep.version_constraint_declared = pyproject_spec
+        dep.version_constraint_declared = pyproject_spec
     return divergent
 
 
-def _direct_dependency_strings(pyproject_data: dict) -> list[str]:
-    """Every exact, verbatim dependency string across [project.dependencies] and
-    [project.optional-dependencies] in an already-parsed pyproject.toml document.
+def direct_dependency_strings(pyproject_data: dict) -> list[str]:
+    """Every exact, verbatim dependency string the project declares in an already-parsed pyproject.toml.
 
-    Split out of find_pyproject_direct_specifiers so a caller that needs every package's
-    strings (execute_update) can parse the document once instead of once per package - see
-    execute_update's own docstring for why that matters beyond just performance.
+    Covers [project.optional-dependencies], [dependency-groups], the legacy
+    [tool.uv].dev-dependencies and [project.dependencies]. Split out of
+    find_pyproject_direct_specifiers so a caller that needs every package's strings
+    (execute_update) can parse the document once instead of once per package.
     """
     project_section = pyproject_data.get("project", {})
-    dep_strings: list[str] = list(project_section.get("dependencies", []))
-    for group_deps in project_section.get("optional-dependencies", {}).values():
-        dep_strings.extend(group_deps)
+    dep_strings: list[str] = []
+    for extra_deps in project_section.get("optional-dependencies", {}).values():
+        dep_strings.extend(extra_deps)
+    for group_deps in pyproject_data.get("dependency-groups", {}).values():
+        # `{include-group = ...}` tables carry no requirement; uv.lock already flattens them.
+        dep_strings.extend(entry for entry in group_deps if isinstance(entry, str))
+    dep_strings.extend(pyproject_data.get("tool", {}).get("uv", {}).get("dev-dependencies", []))
+    # Production last, so it wins for a name declared in several places, as the lockfile's root edges do.
+    dep_strings.extend(project_section.get("dependencies", []))
     return dep_strings
 
 
 def find_pyproject_direct_specifiers(content: str, package_name: str) -> list[str]:
-    """Every exact, verbatim dependency string in [project.dependencies] /
-    [project.optional-dependencies] whose name normalises to `package_name`.
+    """Every exact, verbatim dependency string in a section direct_dependency_strings reads whose
+    name normalises to `package_name`.
 
     Matching on the normalised name - not a string prefix of package_name - is what
     execute_update needs to safely target a rewrite. The previous approach matched any quoted
@@ -152,7 +157,7 @@ def find_pyproject_direct_specifiers(content: str, package_name: str) -> list[st
     main list and an optional-dependencies group) with different specifiers, and every occurrence
     needs rewriting, exactly as the old code intended before its matching was fixed.
 
-    Single-package convenience wrapper around _direct_dependency_strings, parsing `content` on
+    Single-package convenience wrapper around direct_dependency_strings, parsing `content` on
     every call - fine for one-off lookups (and what the tests exercise), but execute_update
     parses once itself and buckets by name rather than calling this per package.
     """
@@ -163,7 +168,7 @@ def find_pyproject_direct_specifiers(content: str, package_name: str) -> list[st
 
     target = normalize_dist_name(package_name)
     matches: list[str] = []
-    for dep_str in _direct_dependency_strings(data):
+    for dep_str in direct_dependency_strings(data):
         try:
             req = Requirement(dep_str)
         except InvalidRequirement:
@@ -171,6 +176,27 @@ def find_pyproject_direct_specifiers(content: str, package_name: str) -> list[st
         if normalize_dist_name(req.name) == target:
             matches.append(dep_str)
     return matches
+
+
+def replace_specifier(dep_str: str, specifier: str) -> str:
+    """Return a pyproject.toml requirement string with its version specifier replaced.
+
+    The name as written, the extras and the environment marker are kept, so
+    `celery[redis]~=5.6 ; python_version >= '3.12'` still installs celery's redis extra under the
+    same marker.
+
+    Args:
+        dep_str: A valid PEP 508 requirement as pyproject.toml spells it.
+        specifier: The specifier to put in place of the current one, e.g. "==5.7.0".
+
+    Returns:
+        The rewritten requirement string.
+    """
+    req = Requirement(dep_str)
+    extras = f"[{','.join(sorted(req.extras))}]" if req.extras else ""
+    # Copied as written: packaging prints a marker in double quotes, which would close the TOML string.
+    marker = dep_str[len(dep_str.partition(";")[0].rstrip()) :] if req.marker else ""
+    return f"{req.name}{extras}{specifier}{marker}"
 
 
 def _parse_toml_array_specs(data: dict, table_path: tuple[str, ...], key: str) -> dict[str, str]:
@@ -410,11 +436,16 @@ class UVTreeBuilderV1R3(LockfileTreeBuilder):
 
     def get_raw_dependencies(self, pkg_data: dict) -> Iterable[tuple[str | None, Iterable[dict]]]:
         # requires-dist holds every range the package declares: plain dependencies untagged, an
-        # extra's tagged `extra == '<name>'`. requires-dev is for dependency groups, not extras.
+        # extra's tagged `extra == '<name>'`. requires-dev holds a dependency group's, by group.
+        metadata = pkg_data.get("metadata", {})
         specifiers: dict[str | None, dict[str, str | None]] = defaultdict(dict)
-        for entry in pkg_data.get("metadata", {}).get("requires-dist", []):
+        for entry in metadata.get("requires-dist", []):
             extra = UV_EXTRA_MARKER.search(entry.get("marker", ""))
             specifiers[extra[1] if extra else None][entry["name"]] = entry.get("specifier")
+        group_specifiers = {
+            group: {entry["name"]: entry.get("specifier") for entry in entries}
+            for group, entries in metadata.get("requires-dev", {}).items()
+        }
 
         def enrich(deps: list[dict], spec_map: dict[str, str | None]) -> list[dict]:
             if not spec_map:
@@ -429,6 +460,10 @@ class UVTreeBuilderV1R3(LockfileTreeBuilder):
         for category, deps in pkg_data.get("optional-dependencies", {}).items():
             yield category, enrich(list(deps), specifiers.get(category, {}))
 
+        for group, deps in pkg_data.get("dev-dependencies", {}).items():
+            yield group, enrich(list(deps), group_specifiers.get(group, {}))
+
+        # Production last: the root's last edge sets a name's declared range, so production wins it.
         yield None, enrich(pkg_data.get("dependencies", []), specifiers.get(None, {}))
 
     def extract_dependency_identity(self, dep_data: dict) -> tuple[str, str | None]:
@@ -1022,7 +1057,7 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
             raise PackageManagerExecutionError(f"pyproject.toml is not valid TOML: {exc}") from exc
 
         dependency_strings_by_name: dict[str, list[str]] = defaultdict(list)
-        for dep_str in _direct_dependency_strings(parsed):
+        for dep_str in direct_dependency_strings(parsed):
             try:
                 req = Requirement(dep_str)
             except InvalidRequirement:
@@ -1035,7 +1070,9 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
             if new_spec != entry.version_defined:
                 spec_to_write = new_spec or f"=={entry.recommended_version}"
                 for original_dep_str in dependency_strings_by_name.get(normalize_dist_name(entry.package_name), []):
-                    content = content.replace(f'"{original_dep_str}"', f'"{entry.package_name}{spec_to_write}"', 1)
+                    content = content.replace(
+                        f'"{original_dep_str}"', f'"{replace_specifier(original_dep_str, spec_to_write)}"', 1
+                    )
 
         forced_transitive = {
             entry.package_name: entry.recommended_version for entry in plan.transitive_entries if entry.is_forced

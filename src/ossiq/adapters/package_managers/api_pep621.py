@@ -138,7 +138,7 @@ class PackageManagerPythonPep621(AbstractPackageManagerApi):
         return deps
 
     def parse_pyproject_dependencies(self, pyproject_data: dict) -> tuple[dict[str, Dependency], dict[str, Dependency]]:
-        """Parse [project].dependencies and [project.optional-dependencies] into
+        """Parse [project].dependencies, [project.optional-dependencies] and [dependency-groups] into
         (main_dependencies, optional_dependencies), each keyed by canonical name."""
         project_section = pyproject_data.get("project", {})
         manifest_name = self.package_manager_type.primary_manifest.name
@@ -148,13 +148,17 @@ class PackageManagerPythonPep621(AbstractPackageManagerApi):
         optional_deps: dict[str, Dependency] = {}
         for group, group_deps in project_section.get("optional-dependencies", {}).items():
             optional_deps.update(self._build_dependencies(group_deps, group, manifest_name))
+        for group, group_deps in pyproject_data.get("dependency-groups", {}).items():
+            # `{include-group = ...}` tables carry no requirement of their own.
+            requirements = [entry for entry in group_deps if isinstance(entry, str)]
+            optional_deps.update(self._build_dependencies(requirements, group, manifest_name))
 
         return main_deps, optional_deps
 
     def project_info(self) -> Project:
         """
-        Extract project dependencies straight from [project].dependencies and
-        [project.optional-dependencies] in pyproject.toml.
+        Extract project dependencies straight from pyproject.toml's [project].dependencies,
+        [project.optional-dependencies] and [dependency-groups].
 
         No lockfile exists for this project shape, so this is a direct-dependency-only view -
         see domain/project.py's Project.has_lockfile.
