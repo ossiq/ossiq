@@ -246,9 +246,9 @@ class TestWriteReleaseAgeExclusions:
         return dump_workspace(workspace)
 
     def test_a_first_entry_creates_the_list_after_the_last_key(self):
-        assert self.write("catalog:\n  react: ^18.2.0\n", "a@1.0.0") == (
-            "catalog:\n  react: ^18.2.0\nminimumReleaseAgeExclude:\n  - a@1.0.0\n"
-        )
+        written = self.write("catalog:\n  react: ^18.2.0\n", "a@1.0.0")
+
+        assert written == "catalog:\n  react: ^18.2.0\nminimumReleaseAgeExclude:\n  - a@1.0.0\n"
 
     def test_entries_join_the_users_list_and_every_comment_stays(self):
         text = WORKSPACE_FIXTURE.read_text()
@@ -262,12 +262,16 @@ class TestWriteReleaseAgeExclusions:
         text = "minimumReleaseAgeExclude:\n  - lodash\n  - a@1.0.0\n"
 
         # A bare name covers every version of the package.
-        assert self.write(text, "a@1.0.0", "lodash@4.17.21", "a@1.0.0") == text
+        written = self.write(text, "a@1.0.0", "lodash@4.17.21", "a@1.0.0")
+
+        assert written == text
 
     def test_a_scoped_name_is_split_at_its_version(self):
         text = "minimumReleaseAgeExclude:\n  - '@org/pkg'\n"
 
-        assert self.write(text, "@org/pkg@1.0.0") == text
+        written = self.write(text, "@org/pkg@1.0.0")
+
+        assert written == text
 
     def test_a_list_that_is_not_a_list_raises_instead_of_being_replaced(self):
         with pytest.raises(PackageManagerExecutionError, match="minimumReleaseAgeExclude"):
@@ -275,7 +279,11 @@ class TestWriteReleaseAgeExclusions:
 
     def test_with_nothing_to_add_even_a_list_that_is_not_a_list_is_left_alone(self):
         # Every apply passes through here, with or without a cooldown; pnpm reports the bad value itself.
-        assert self.write("minimumReleaseAgeExclude: lodash\n") == "minimumReleaseAgeExclude: lodash\n"
+        text = "minimumReleaseAgeExclude: lodash\n"
+
+        written = self.write(text)
+
+        assert written == text
 
 
 class TestEditExclusions:

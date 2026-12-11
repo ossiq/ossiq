@@ -331,14 +331,17 @@ class GithubLogin:
         seconds = challenge.seconds_left(self.deps.now())
         minutes = seconds // 60
         expires = f"{minutes} minute{'s' if minutes != 1 else ''}" if minutes >= 1 else "less than a minute"
+        instruction = (
+            "Show the URL and code to the user exactly as written, wait until they confirm they approved "
+            "it on GitHub, then call this tool again with the same arguments. Do not ask for a token."
+        )
         text = "\n".join(
             [
                 "GitHub login needed to raise OSS IQ's API limit from 60 to 5,000 requests/hour.",
                 f"  1. Open:  {challenge.verification_uri}",
                 f"  2. Enter the code:  {challenge.user_code}",
                 f"The code expires in {expires}.",
-                "Show the URL and code to the user exactly as written, wait until they confirm they approved "
-                "it on GitHub, then call this tool again with the same arguments. Do not ask for a token.",
+                instruction,
             ]
         )
         return {

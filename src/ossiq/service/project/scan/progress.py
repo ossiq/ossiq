@@ -1,7 +1,7 @@
 """Progress events a scan emits, as callbacks the caller passes in."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from ossiq.domain.common import DataSourceStatus, FetchDiagnostics, RateLimitBudget, ScanStep
@@ -37,9 +37,11 @@ class ScanProgress:
     reports an outcome; see `ScanStep` for which ones do.
     """
 
-    on_step_start: Callable[[ScanStep], None] = ignore_step_start
-    on_step_done: StepOutcome = ignore_step_done
-    on_budget: Callable[[tuple[RateLimitBudget, ...]], None] = ignore_budget
+    # field(default=...) rather than a bare function: CodeQL reads a function assigned in a class body as a
+    # method and flags every `progress.on_step_start(step)` call for passing too many arguments.
+    on_step_start: Callable[[ScanStep], None] = field(default=ignore_step_start)
+    on_step_done: StepOutcome = field(default=ignore_step_done)
+    on_budget: Callable[[tuple[RateLimitBudget, ...]], None] = field(default=ignore_budget)
     """A quota reading, forecast against what the scan still needs. Emitted before the fetches that
     spend it, so a doomed run can say so up front instead of after minutes of retries. The scan
     reports the numbers; whether they are worth showing is the renderer's call."""

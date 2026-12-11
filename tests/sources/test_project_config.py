@@ -75,7 +75,9 @@ class TestLoadProjectPolicy:
 
     @pytest.mark.parametrize("text", ["version: 1\n", "version: 1\npolicy: {}\n"])
     def test_a_file_without_rules_asks_for_nothing(self, tmp_path, text):
-        assert load_project_policy(write(tmp_path, text), TODAY) == (Policy(), [])
+        loaded = load_project_policy(write(tmp_path, text), TODAY)
+
+        assert loaded == (Policy(), [])
 
     def test_a_build_block_with_only_no_downgrade_leaves_the_floor_off(self, tmp_path):
         path = write(tmp_path, "version: 1\npolicy:\n  build:\n    no-downgrade: true\n")

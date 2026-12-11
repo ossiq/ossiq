@@ -458,6 +458,6 @@ class TestDegradedWarningOnEverySurface:
         ):
             with show_scan_progress(Settings(verbose=True)) as progress:
                 progress.on_step_done(ScanStep.VULNERABILITIES, DataSourceStatus.RATE_LIMITED)
-                raise RuntimeError("scan blew up")
+                MagicMock(side_effect=RuntimeError("scan blew up"))()
 
         warn.assert_called_once()
