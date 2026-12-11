@@ -190,7 +190,7 @@ class ScanRecord:
     rejected_candidates: list[RejectedCandidate] = field(default_factory=list)
     """Releases that would have been the recommendation but were held back by a transitive-dependency
     conflict. Capped at one per ladder rung (newest rejected at IN_RANGE/IN_MAJOR/LATEST). Populated by
-    service.project.strategy.apply_update_strategy for direct deps, by
+    service.project.strategy.apply.apply_update_strategy for direct deps, by
     service.project.recommendations.apply_solver_rejections for transitive deps."""
 
     all_constraints: list[str] = field(default_factory=list)
@@ -258,7 +258,7 @@ class ScanRecord:
 
     strategy_selection: StrategySelection | None = None
     """The update-strategy selector's verdict for this record. Populated in
-    service.project.strategy.apply_update_strategy, after populate_stability. None for transitive
+    service.project.strategy.apply.apply_update_strategy, after populate_stability. None for transitive
     records (v1 scope: the strategy applies to direct dependencies only) or an ignored package."""
 
     cutoff_held_fix: CutoffHeldFix | None = None

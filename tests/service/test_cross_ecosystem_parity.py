@@ -4,7 +4,7 @@ Runs the real constraint parser, the real SAT solver, and the real version ladde
 strategy selector end to end for both ecosystems on structurally equivalent scenarios (exact pin,
 same-major drift beyond it, no CVEs). Ported from the original B3 fix's test (which targeted a
 different, independent ladder implementation) onto this codebase's actual module structure
-(service.project.ladder / service.project.strategy.apply_update_strategy - the strategy selector
+(service.project.ladder / service.project.strategy.apply.apply_update_strategy - the strategy selector
 replaced apply_ladder_fallback once TODO #2 landed).
 
 Root cause this guards against (see the OSS IQ defect report, B3): a bare npm version like
@@ -27,11 +27,12 @@ from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
 from ossiq.domain.common import ConstraintType, RecommendationRung
 from ossiq.domain.compatibility import CompatibilityFacts
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.version import PackageVersion
 from ossiq.service.project.ladder import compute_version_ladder
 from ossiq.service.project.models import ScanRecord
-from ossiq.service.project.strategy import apply_update_strategy
+from ossiq.service.project.strategy.apply import apply_update_strategy
 from ossiq.settings import Settings
 from ossiq.solver.dependencies_solver import solve_direct
 from ossiq.solver.ports import VersionRules
@@ -144,7 +145,7 @@ def test_equivalent_exact_pins_produce_structurally_equivalent_ladders(
         versions_since={(package_name, installed): versions},
         transitive_by_name={},
         installed_names={package_name},
-        allow_prerelease=False,
+        prereleases=Prereleases(),
     )
 
     # 3. Structural parity: the same relationships must hold regardless of ecosystem or the

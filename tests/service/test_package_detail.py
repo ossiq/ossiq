@@ -27,6 +27,7 @@ from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.exceptions import RegistryAuthError
 from ossiq.domain.package import Package
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import SourceLevel, TrustTier
@@ -107,7 +108,7 @@ def serve(registry: MagicMock, package: Package) -> None:
 def make_sources(releases: list[PackageVersion]) -> MagicMock:
     sources = MagicMock()
     sources.private_names = PrivateNames()
-    sources.allow_prerelease = False
+    sources.prereleases = Prereleases()
     sources.release_cutoff = None
     sources.policy = Policy()
     sources.packages_manager.installer_caps.return_value = {}

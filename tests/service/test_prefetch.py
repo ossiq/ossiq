@@ -22,6 +22,7 @@ from ossiq.domain.common import (
 from ossiq.domain.cve import CVE, Severity
 from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.package import Package
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.project import ConstraintSource, Dependency
 from ossiq.domain.provenance import SourceLevel
@@ -38,7 +39,8 @@ from ossiq.service.project.prefetch import (
     registry_moves,
     unread_requirement_releases,
 )
-from ossiq.service.project.scan import ScanProgress, apply_cutoff_date, prefetch_scan_data
+from ossiq.service.project.scan import ScanProgress
+from ossiq.service.project.scan.fetch import apply_cutoff_date, prefetch_scan_data
 from ossiq.settings import Settings
 from tests.service.test_strategy_apply import make_record
 
@@ -242,8 +244,7 @@ def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
     enriched_cve_map = {("foo", "1.0.0"): {make_cve("CVE-2024-0001")}}
     sources = mock_sources()
     sources.private_names = PrivateNames()
-    sources.allow_prerelease = False
-    sources.allow_prerelease_packages = ()
+    sources.prereleases = Prereleases()
     sources.packages_registry.packages_info_batch.return_value = SourceFetch({})
     sources.cve_database.get_cves_batch.return_value = SourceFetch(raw_cve_map, DataSourceStatus.PARTIAL)
     sources.get_source_code_provider.return_value.repositories_info_batch.return_value = SourceFetch(
@@ -255,7 +256,7 @@ def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
     now = datetime(2025, 1, 11, tzinfo=UTC)
 
     with patch(
-        "ossiq.service.project.scan.enrich_cves_with_epss_and_fix_age",
+        "ossiq.service.project.scan.fetch.enrich_cves_with_epss_and_fix_age",
         return_value=SourceFetch(enriched_cve_map, DataSourceStatus.RATE_LIMITED),
     ) as enrich:
         result = prefetch_scan_data(sources, [], now, progress)
@@ -315,8 +316,7 @@ def test_prefetch_scan_data_fetches_stability_signals_for_direct_deps_only():
     transitive_dep = _make_dep("bar", dependency_path=["foo"])
     sources = mock_sources()
     sources.private_names = PrivateNames()
-    sources.allow_prerelease = False
-    sources.allow_prerelease_packages = ()
+    sources.prereleases = Prereleases()
     sources.settings.stability = True
     sources.settings.measures_locally.return_value = True
     sources.settings.responsiveness_enabled.return_value = True
@@ -334,12 +334,14 @@ def test_prefetch_scan_data_fetches_stability_signals_for_direct_deps_only():
 
     with (
         patch(
-            "ossiq.service.project.scan.prefetch_source_code_repositories_info",
+            "ossiq.service.project.scan.fetch.prefetch_source_code_repositories_info",
             return_value=SourceFetch({}),
         ) as repos_info,
-        patch("ossiq.service.project.scan.prefetch_repository_commits", return_value=SourceFetch({})) as commits,
-        patch("ossiq.service.project.scan.prefetch_repository_readmes", return_value=SourceFetch({})),
-        patch("ossiq.service.project.scan.prefetch_repository_activity", return_value=SourceFetch({})) as activity,
+        patch("ossiq.service.project.scan.fetch.prefetch_repository_commits", return_value=SourceFetch({})) as commits,
+        patch("ossiq.service.project.scan.fetch.prefetch_repository_readmes", return_value=SourceFetch({})),
+        patch(
+            "ossiq.service.project.scan.fetch.prefetch_repository_activity", return_value=SourceFetch({})
+        ) as activity,
     ):
         prefetch_scan_data(sources, [direct_dep, transitive_dep], now, progress)
 
@@ -352,8 +354,7 @@ def test_prefetch_scan_data_skips_activity_when_responsiveness_disabled():
     direct_dep = _make_dep("foo", dependency_path=None)
     sources = mock_sources()
     sources.private_names = PrivateNames()
-    sources.allow_prerelease = False
-    sources.allow_prerelease_packages = ()
+    sources.prereleases = Prereleases()
     sources.settings.stability = True
     sources.settings.measures_locally.return_value = True
     sources.settings.responsiveness_enabled.return_value = False
@@ -366,10 +367,12 @@ def test_prefetch_scan_data_skips_activity_when_responsiveness_disabled():
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
 
     with (
-        patch("ossiq.service.project.scan.prefetch_source_code_repositories_info", return_value=SourceFetch({})),
-        patch("ossiq.service.project.scan.prefetch_repository_commits", return_value=SourceFetch({})),
-        patch("ossiq.service.project.scan.prefetch_repository_readmes", return_value=SourceFetch({})),
-        patch("ossiq.service.project.scan.prefetch_repository_activity", return_value=SourceFetch({})) as activity,
+        patch("ossiq.service.project.scan.fetch.prefetch_source_code_repositories_info", return_value=SourceFetch({})),
+        patch("ossiq.service.project.scan.fetch.prefetch_repository_commits", return_value=SourceFetch({})),
+        patch("ossiq.service.project.scan.fetch.prefetch_repository_readmes", return_value=SourceFetch({})),
+        patch(
+            "ossiq.service.project.scan.fetch.prefetch_repository_activity", return_value=SourceFetch({})
+        ) as activity,
     ):
         result = prefetch_scan_data(sources, [direct_dep], datetime(2025, 1, 11, tzinfo=UTC), MagicMock())
 
@@ -381,8 +384,7 @@ def api_mode_sources(*, stability: bool = True, locally: bool = False) -> MagicM
     """Sources for a scan with two direct dependencies, one of them off GitHub, and one transitive."""
     sources = mock_sources()
     sources.private_names = PrivateNames()
-    sources.allow_prerelease = False
-    sources.allow_prerelease_packages = ()
+    sources.prereleases = Prereleases()
     sources.settings.stability = stability
     sources.settings.measures_locally.return_value = locally
     sources.settings.responsiveness_enabled.return_value = True
@@ -406,11 +408,13 @@ API_MODE_DEPS = [_make_dep("foo", None), _make_dep("gl", None), _make_dep("bar",
 
 def prefetch_with_local_fetches_patched(sources: MagicMock, progress: ScanProgress | None = None):
     with (
-        patch("ossiq.service.project.scan.prefetch_source_code_repositories_info", return_value=SourceFetch({})),
-        patch("ossiq.service.project.scan.prefetch_repository_commits", return_value=SourceFetch({})) as commits,
-        patch("ossiq.service.project.scan.prefetch_repository_readmes", return_value=SourceFetch({})) as readmes,
-        patch("ossiq.service.project.scan.prefetch_repository_activity", return_value=SourceFetch({})) as activity,
-        patch("ossiq.service.project.scan.prefetch_remote_maintenance") as remote,
+        patch("ossiq.service.project.scan.fetch.prefetch_source_code_repositories_info", return_value=SourceFetch({})),
+        patch("ossiq.service.project.scan.fetch.prefetch_repository_commits", return_value=SourceFetch({})) as commits,
+        patch("ossiq.service.project.scan.fetch.prefetch_repository_readmes", return_value=SourceFetch({})) as readmes,
+        patch(
+            "ossiq.service.project.scan.fetch.prefetch_repository_activity", return_value=SourceFetch({})
+        ) as activity,
+        patch("ossiq.service.project.scan.fetch.prefetch_remote_maintenance") as remote,
     ):
         remote.return_value = SourceFetch({"foo": "verdict"}, DataSourceStatus.PARTIAL)
         result = prefetch_scan_data(
@@ -438,7 +442,7 @@ def test_prefetch_scan_data_asks_changelogiq_for_github_direct_deps_and_skips_th
 def test_prefetch_scan_data_budget_forecast_leaves_out_the_signals_changelogiq_serves():
     sources = api_mode_sources()
 
-    with patch("ossiq.service.project.scan.forecast_github_budget", return_value=()) as forecast:
+    with patch("ossiq.service.project.scan.fetch.forecast_github_budget", return_value=()) as forecast:
         prefetch_with_local_fetches_patched(sources)
 
     assert forecast.call_args.kwargs["stability"] is False
@@ -629,8 +633,7 @@ def test_prefetch_scan_data_records_data_completeness_per_step():
     direct_dep = _make_dep("foo", dependency_path=None)
     sources = mock_sources()
     sources.private_names = PrivateNames()
-    sources.allow_prerelease = False
-    sources.allow_prerelease_packages = ()
+    sources.prereleases = Prereleases()
     sources.settings.stability = False
     sources.packages_registry.packages_info_batch.return_value = SourceFetch(
         {
@@ -661,8 +664,7 @@ def test_prefetch_scan_data_completeness_is_ok_on_a_clean_run():
     direct_dep = _make_dep("foo", dependency_path=None)
     sources = mock_sources()
     sources.private_names = PrivateNames()
-    sources.allow_prerelease = False
-    sources.allow_prerelease_packages = ()
+    sources.prereleases = Prereleases()
     sources.settings.stability = False
     sources.packages_registry.packages_info_batch.return_value = SourceFetch(
         {
@@ -733,7 +735,7 @@ class TestApplyCutoffDatePrerelease:
                 {"pydantic": package},
                 registry,
                 datetime(2026, 9, 8, tzinfo=UTC),
-                allow_prerelease_packages=("pydantic",),
+                prereleases=Prereleases(packages=frozenset({"pydantic"})),
             )
 
         assert package.latest_version == "2.14.0b1"
@@ -743,8 +745,7 @@ def test_prefetch_scan_data_leaves_out_what_the_registry_did_not_return_and_repo
     kept, gone, blocked = (_make_dep(name, dependency_path=None) for name in ("kept", "gone", "blocked"))
     sources = mock_sources()
     sources.private_names = PrivateNames()
-    sources.allow_prerelease = False
-    sources.allow_prerelease_packages = ()
+    sources.prereleases = Prereleases()
     sources.settings.stability = False
     failed = {"gone": DegradeReason.NOT_FOUND, "blocked": DegradeReason.REJECTED}
     sources.packages_registry.packages_info_batch.return_value = SourceFetch(
@@ -975,9 +976,11 @@ class TestPrivateNamesStayOffPublicServices:
         sources.private_names = private
         with (
             patch(
-                "ossiq.service.project.scan.prefetch_source_code_repositories_info", return_value=SourceFetch({})
+                "ossiq.service.project.scan.fetch.prefetch_source_code_repositories_info", return_value=SourceFetch({})
             ) as repositories,
-            patch("ossiq.service.project.scan.prefetch_remote_maintenance", return_value=SourceFetch({})) as remote,
+            patch(
+                "ossiq.service.project.scan.fetch.prefetch_remote_maintenance", return_value=SourceFetch({})
+            ) as remote,
         ):
             result = prefetch_scan_data(sources, API_MODE_DEPS, datetime(2025, 1, 11, tzinfo=UTC), ScanProgress())
         osv_names = sorted(package.name for package, _ in sources.cve_database.get_cves_batch.call_args.args[0])

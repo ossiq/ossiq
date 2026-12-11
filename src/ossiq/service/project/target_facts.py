@@ -5,7 +5,7 @@ describe one thing: what is true about the version that was picked. The ladder h
 value object (`latest_in_range` and friends) is built once at construction, in
 `service.project.records.scan_record`, and never touched here.
 
-The target half is written from two places — `service.project.strategy.apply_update_strategy` for
+The target half is written from two places — `service.project.strategy.apply.apply_update_strategy` for
 direct records, `service.project.recommendations.apply_recommendations` for transitive ones — and
 Architecture rule 5 says a derived field gets exactly one writer. That writer is here; the two call
 sites decide *which* records to annotate, not *what* the annotation says.

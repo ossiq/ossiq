@@ -376,7 +376,7 @@ class TestCooldownBlankedRecords:
 
 class TestSecurityFilter:
     """Which packages carry a recommendation under `security` is now decided upstream by
-    service.project.strategy.apply_update_strategy (see tests/strategy/test_targeting.py and
+    service.project.strategy.apply.apply_update_strategy (see tests/strategy/test_targeting.py and
     tests/service/test_strategy_apply.py) — build_update_plan no longer filters by CVE itself,
     it only decides cooldown/widening holds over whatever recommendation is already present."""
 

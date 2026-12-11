@@ -13,6 +13,7 @@ from packaging.version import Version
 from ossiq.domain.common import ConstraintType, CveDatabase, ProjectPackagesRegistry, SignalCoverage
 from ossiq.domain.cve import CVE, Severity
 from ossiq.domain.package import Package
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.project import ConstraintSource, IncomingEdge, InstalledCopy
 from ossiq.domain.repository import Repository
@@ -455,7 +456,7 @@ def make_clamp_record(
 
 class TestClampRecommendations:
     def clamp(self, records: list[ScanRecord], registry: MagicMock, **kwargs) -> None:
-        clamp_recommendations(records, registry, allow_prerelease=False, now=FIXED_NOW, **kwargs)
+        clamp_recommendations(records, registry, prereleases=Prereleases(), now=FIXED_NOW, **kwargs)
 
     def test_alias_range_violation_clamped_to_newest_in_range(self):
         registry = make_npm_registry(
@@ -674,7 +675,9 @@ class TestSettleTransitivePicks:
         return registry, ts_eslint, parser
 
     def settle(self, registry: MagicMock, *records: ScanRecord) -> None:
-        settle_transitive_picks(list(records), registry, allow_prerelease=False, installed_names=set(), now=FIXED_NOW)
+        settle_transitive_picks(
+            list(records), registry, prereleases=Prereleases(), installed_names=set(), now=FIXED_NOW
+        )
 
     def test_a_pick_carries_the_family_moves_it_needs(self):
         registry, ts_eslint, parser = self.family()

@@ -1,27 +1,26 @@
-"""Tests for service/update_impact.py — transitive dependency impact simulation."""
+"""Tests for service/update_impact/ — transitive dependency impact simulation."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import MagicMock
 
+import pytest
+
 from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RejectionDetail
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.project import ConstraintSource, IncomingEdge, InstalledCopy
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.update_plan import ImpactKind, TransitiveImpact
 from ossiq.domain.version import PackageVersion, PeerDependency, VersionsDifference
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.update.entries import entry_from_record
-from ossiq.service.update_impact import (
-    DirectUpdateImpact,
-    assess_transitive_impact,
-    copy_to_move,
-    find_best_satisfying_version,
-    incoming_peer_edges,
-    moves_with_candidate,
-    simulate_single,
-    simulate_update_impacts,
-)
+from ossiq.service.update_impact.incoming_peers import incoming_peer_edges, moves_with_candidate
+from ossiq.service.update_impact.nested import copy_to_move
+from ossiq.service.update_impact.one_copy import assess_transitive_impact
+from ossiq.service.update_impact.projection import find_best_satisfying_version
+from ossiq.service.update_impact.simulate import DirectUpdateImpact, simulate_single, simulate_update_impacts
 
 # ============================================================================
 # Test helpers
@@ -144,7 +143,7 @@ class TestFindBestSatisfyingVersion:
 
     def test_includes_prerelease_when_allowed(self):
         registry = make_registry(versions_by_name={"urllib3": [pv("3.0.0a1", prerelease=True), pv("2.1.0")]})
-        result = find_best_satisfying_version("urllib3", [">=1.0"], registry, allow_prerelease=True)
+        result = find_best_satisfying_version("urllib3", [">=1.0"], registry, prereleases=Prereleases(everywhere=True))
         assert result == "3.0.0a1"
 
     def test_returns_none_for_unknown_package(self):
@@ -364,7 +363,6 @@ class TestSimulateSingle:
         assert result.recommended_version == "2.32.0"
         assert result.transitive_impacts == []
         assert result.is_actionable is True
-        assert result.fallback_version is None
 
     def test_unconstrained_requirements_add_no_impact(self):
         """tiktoken 0.14.0 needs `requests` and `regex` with no specifier: nothing to cascade."""
@@ -474,6 +472,39 @@ class TestSimulateSingle:
         # Without installed_version the old stale pin creates a false conflict (documents old behaviour).
         result_without_installed = simulate_single("vite", "8.0.15", transitive_by_name, registry)
         assert result_without_installed.is_actionable is False
+
+
+class TestPrereleaseRequirement:
+    """nuxt 4.7.1 needs `unenv ^2.0.0-rc.25`, which has no stable 2.x release."""
+
+    def simulate(self, spec: str, ecosystem: ProjectPackagesRegistry, **kwargs: Any) -> TransitiveImpact:
+        registry = make_registry(
+            versions_by_name={"env": [pv("1.0.0"), pv("2.0.0-rc.2", prerelease=True)]},
+            requires_by_pkg_ver={("host", "1.1.0"): {"env": spec}},
+        )
+        registry.package_registry = ecosystem
+        records = {"env": make_scan_record("env", "1.0.0")}
+        return simulate_single("host", "1.1.0", records, registry, **kwargs).transitive_impacts[0]
+
+    def test_npm_range_that_names_a_prerelease_admits_it(self):
+        impact = self.simulate("^2.0.0-rc.2", ProjectPackagesRegistry.NPM)
+
+        assert impact.has_conflict is False
+        assert impact.projected_version == "2.0.0-rc.2"
+
+    @pytest.mark.parametrize(
+        "prereleases, conflicts",
+        [
+            (Prereleases(), True),
+            (Prereleases(packages=frozenset({"other"})), True),
+            (Prereleases(packages=frozenset({"env"})), False),
+        ],
+    )
+    def test_per_package_flag_reaches_the_impact_check(self, prereleases: Prereleases, conflicts: bool):
+        """PyPI, where only the flag can admit it: `--allow-prerelease-package env` has to be enough."""
+        impact = self.simulate(">=2.0.0rc2", ProjectPackagesRegistry.PYPI, prereleases=prereleases)
+
+        assert impact.has_conflict is conflicts
 
 
 # ============================================================================

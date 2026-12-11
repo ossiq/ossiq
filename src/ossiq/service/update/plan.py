@@ -50,7 +50,7 @@ def build_update_plan(
 
     Withheld packages are listed on the plan (held_for_cooldown, held_for_widening,
     held_by_user_overrides, held_by_peers) so it can name what it skipped and why. Which packages carry a
-    recommendation was decided upstream by `service.project.strategy.apply_update_strategy`; this
+    recommendation was decided upstream by `service.project.strategy.apply.apply_update_strategy`; this
     function filters only by widening authorization and cooldown.
 
     Args:

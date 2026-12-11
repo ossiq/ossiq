@@ -323,7 +323,7 @@ def fetch_prospective_detail(
         [descriptor],
         sources.packages_registry,
         {},
-        allow_prerelease=sources.allow_prerelease,
+        prereleases=sources.prereleases,
         # Choosing from scratch, a deprecated release is never the answer - unless the registry has
         # retired the whole package, where every release is deprecated and there is no clean one to
         # prefer. The package-level rule stops the add then, and a forced add gets the usual pick.
@@ -463,7 +463,7 @@ def build_installed_detail(
             needs_solve,
             sources.packages_registry,
             scan_result.engine_context.versions,
-            allow_prerelease=sources.allow_prerelease,
+            prereleases=sources.prereleases,
             cooldown_period=settings.cooldown_period,
             release_cutoff=sources.release_cutoff,
         )
@@ -481,7 +481,7 @@ def build_installed_detail(
         clamp_recommendations(
             needs_solve,
             sources.packages_registry,
-            allow_prerelease=sources.allow_prerelease,
+            prereleases=sources.prereleases,
             cooldown_period=settings.cooldown_period,
             release_cutoff=sources.release_cutoff,
         )

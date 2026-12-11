@@ -6,11 +6,13 @@ from functools import cmp_to_key
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.domain.common import ConstraintType
+from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.update_plan import PeerRepair, TransitiveImpact
 from ossiq.domain.version import classify_npm_specifier
 from ossiq.service.project.models import ScanRecord
-from ossiq.service.update_impact import MAX_FAMILY_SIZE, PendingBump, resolve_override_bump
+from ossiq.service.update_impact.nested import MAX_FAMILY_SIZE
+from ossiq.service.update_impact.overrides import PendingBump, resolve_override_bump
 from ossiq.solver.version_matchers import version_satisfies_constraint
 
 RANGE_PREFIXES = ("~", "^")
@@ -22,7 +24,7 @@ def plan_peer_repairs(
     transitive: Sequence[ScanRecord],
     registry: AbstractPackageRegistryApi,
     *,
-    allow_prerelease: bool = False,
+    prereleases: Prereleases = NO_PRERELEASES,
     now: datetime | None = None,
     release_cutoff: ReleaseCutoff | None = None,
 ) -> list[PeerRepair]:
@@ -37,7 +39,7 @@ def plan_peer_repairs(
         direct: The project's direct records.
         transitive: The transitive records, for the target's family and its copies.
         registry: Registry with the scan's warm cache, for the family's pins.
-        allow_prerelease: Whether a family move may land on a prerelease.
+        prereleases: Which packages a family move may land on a prerelease of.
         now: Reference time for the projections.
         release_cutoff: The package manager's own limit on release age.
 
@@ -75,9 +77,7 @@ def plan_peer_repairs(
                 spec=f"{range_prefix(owners, by_name)}{version}",
                 is_dev=is_dev,
                 requirers=(record.package_name,),
-                family_moves=family_moves(
-                    owners, peer.package, by_name, registry, allow_prerelease, now, release_cutoff
-                ),
+                family_moves=family_moves(owners, peer.package, by_name, registry, prereleases, now, release_cutoff),
             )
     return sorted(repairs.values(), key=lambda repair: repair.package)
 
@@ -108,7 +108,7 @@ def family_moves(
     driven_by: str,
     by_name: dict[str, ScanRecord],
     registry: AbstractPackageRegistryApi,
-    allow_prerelease: bool,
+    prereleases: Prereleases,
     now: datetime | None,
     release_cutoff: ReleaseCutoff | None,
 ) -> tuple[TransitiveImpact, ...]:
@@ -148,7 +148,7 @@ def family_moves(
                 moved_requires,
                 driven_by,
                 registry,
-                allow_prerelease,
+                prereleases,
                 now,
                 release_cutoff,
             )

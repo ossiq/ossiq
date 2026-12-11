@@ -133,7 +133,7 @@ def compute_version_ladder(
 
     `releases_since_installed` is expected to already be floored at installed_version (as
     `PrefetchedData.versions_since_map` provides) and prerelease-filtered per the caller's
-    allow_prerelease setting — this function applies no further prerelease policy. It excludes
+    prerelease settings — this function applies no further prerelease policy. It excludes
     yanked/unpublished releases and, when `now` is given, releases published after it (so a rung
     never outruns a `--cutoff-date`-adjusted `latest_version`) — a rung must be a version you
     could actually install today.

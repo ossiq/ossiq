@@ -15,6 +15,7 @@ from ossiq.domain.common import ConstraintType, CveDatabase, DegradeReason, Proj
 from ossiq.domain.cve import CVE, Severity
 from ossiq.domain.package import Package
 from ossiq.domain.packages_manager import UV
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.project import ConstraintSource, Dependency, IncomingEdge, InstalledCopy, PeerRequirement, Project
 from ossiq.domain.repository import Repository
 from ossiq.domain.update_plan import ImpactKind, TransitiveImpact
@@ -29,17 +30,17 @@ from ossiq.risk.maintenance import DeprecationSignal
 from ossiq.service.project.models import DependencyDescriptor, ScanRecord
 from ossiq.service.project.prefetch import build_ignored_packages, get_package_versions_since, partition_git_hosted
 from ossiq.service.project.records import calculate_version_age_days, package_deprecation, scan_record, scan_sort_key
-from ossiq.service.project.scan import (
+from ossiq.service.project.scan import scan
+from ossiq.service.project.scan.descriptors import (
     ScanDescriptors,
     build_scan_descriptors,
     direct_descriptor,
-    held_transitive_versions,
     installed_package_names,
     leave_out_unavailable,
     requirement_scope_for,
-    scan,
-    solve_transitive_phase,
 )
+from ossiq.service.project.scan.solve import solve_transitive_phase
+from ossiq.service.project.scan.update_strategy import held_transitive_versions
 from ossiq.settings import Settings
 from ossiq.solver.dependencies_solver import EMPTY_OUTPUT, SolverOutput
 from ossiq.strategy.overrides import StrategyPlan
@@ -172,14 +173,16 @@ class TestGetPackageVersionsSince:
     """Test prerelease filtering in get_package_versions_since."""
 
     def test_retains_installed_prerelease_when_filtering(self, prerelease_registry):
-        """Installed prerelease is kept even when allow_prerelease=False."""
-        result = get_package_versions_since(prerelease_registry, "mylib", _PRERELEASE_VERSION, allow_prerelease=False)
+        """Installed prerelease is kept even when pre-releases are not allowed."""
+        result = get_package_versions_since(
+            prerelease_registry, "mylib", _PRERELEASE_VERSION, prereleases=Prereleases()
+        )
 
         assert any(pv.version == _PRERELEASE_VERSION for pv in result)
 
     def test_non_installed_prereleases_are_filtered(self, prerelease_registry):
-        """Prerelease versions other than the installed one are excluded when allow_prerelease=False."""
-        result = get_package_versions_since(prerelease_registry, "mylib", _STABLE_VERSION, allow_prerelease=False)
+        """Prerelease versions other than the installed one are excluded when pre-releases are not allowed."""
+        result = get_package_versions_since(prerelease_registry, "mylib", _STABLE_VERSION, prereleases=Prereleases())
 
         assert not any(pv.version == _PRERELEASE_VERSION for pv in result)
 
@@ -230,7 +233,7 @@ class TestScanRecord:
     def test_ladder_is_computed_against_the_declaration_not_the_lww_constraint(self, mock_package):
         """version_constraint is a last-writer-wins accumulator that a transitive consumer can
         overwrite; the declaration is what authorizes a manifest write. latest_in_range must be
-        computed against the same string service.project.strategy.classify_rung uses, or the rung
+        computed against the same string service.project.strategy.candidates.classify_rung uses, or the rung
         shown and the rung that gates `ossiq apply` disagree."""
         record = self._make_record(
             _REAL_PYPI,
@@ -845,8 +848,11 @@ class TestScanSetsTheRequirementScope:
         sources.packages_manager.project_info.return_value = pypi_project(root, python_floor="3.12")
 
         with (
-            patch("ossiq.service.project.scan.resolve_library_constraints", side_effect=lambda project, _: project),
-            patch("ossiq.service.project.scan.build_scan_descriptors", side_effect=self.StopScan),
+            patch(
+                "ossiq.service.project.scan.pipeline.resolve_library_constraints",
+                side_effect=lambda project, _: project,
+            ),
+            patch("ossiq.service.project.scan.pipeline.build_scan_descriptors", side_effect=self.StopScan),
             pytest.raises(self.StopScan),
         ):
             scan(sources)
@@ -869,7 +875,7 @@ class TestTransitivePhaseWarmsTheDirectRequirements:
             calls.append("solve")
             return EMPTY_OUTPUT
 
-        with patch("ossiq.service.project.scan.dependencies_solver.solve_transitive", side_effect=solve):
+        with patch("ossiq.service.project.scan.solve.dependencies_solver.solve_transitive", side_effect=solve):
             solve_transitive_phase(
                 [_make_scan_record("oauthlib")],
                 frozenset(),
@@ -898,7 +904,7 @@ class TestTransitivePhaseFollowsEachPackagesTier:
             names.extend(r.package_name for r in records_to_solve)
             return EMPTY_OUTPUT
 
-        with patch("ossiq.service.project.scan.dependencies_solver.solve_transitive", side_effect=solve):
+        with patch("ossiq.service.project.scan.solve.dependencies_solver.solve_transitive", side_effect=solve):
             solve_transitive_phase(
                 TestTransitivePhaseFollowsEachPackagesTier.tree(),
                 frozenset(),

@@ -9,6 +9,7 @@ from datetime import datetime
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.domain.common import CutoffHeldFix
 from ossiq.domain.cve import CVE
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.provenance import VersionBlocks
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.service.project.models import ScanRecord
@@ -52,7 +53,7 @@ def annotate_cutoff_held_fixes(
     registry: AbstractPackageRegistryApi,
     cutoff: ReleaseCutoff | None,
     *,
-    allow_prerelease: bool,
+    prereleases: Prereleases,
     now: datetime | None,
     version_blocks: VersionBlocks | None = None,
 ) -> None:
@@ -67,7 +68,7 @@ def annotate_cutoff_held_fixes(
         records: Direct and transitive records whose picks are final.
         registry: The registry the scan read; its cache is warm, so this fetches nothing new.
         cutoff: The package manager's release cutoff; None when it has none.
-        allow_prerelease: Whether pre-releases count as fixes.
+        prereleases: Which packages' pre-releases count as fixes.
         now: The scan's reference time; releases after it do not exist yet.
         version_blocks: Releases a supply-chain policy rules out; none is offered.
     """
@@ -84,9 +85,10 @@ def annotate_cutoff_held_fixes(
             for pv in filter_eligible_versions(
                 list(registry.package_versions(record.package_name)),
                 record.installed_version,
-                allow_prerelease,
+                prereleases,
                 registry,
                 now,
+                package_name=record.package_name,
                 blocked=(version_blocks or {}).get(record.package_name, {}),
             )
             if registry.compare_versions(pv.version, record.installed_version) > 0

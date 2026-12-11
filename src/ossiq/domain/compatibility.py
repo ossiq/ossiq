@@ -61,7 +61,7 @@ class CompatibilityFacts:
     breaking_change: str | None = None
     """Human-readable reason recommended_version is flagged as a known API/module-system break,
     e.g. "ESM-only from 5.0.0"; None when no known break applies. Never blanks recommended_version
-    on its own - see service.project.strategy.build_candidates's structural_gates."""
+    on its own - see service.project.strategy.candidates.build_candidates's structural_gates."""
 
     engine_requirement: dict[str, str] | None = None
     """recommended_version's own runtime_requirements (e.g. {"node": ">=20.19.0"}). None when

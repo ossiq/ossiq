@@ -39,7 +39,7 @@ class UpdateMotive(StrEnum):
 class PackageFacts:
     """Everything a strategy needs, and nothing more.
 
-    Built from a ScanRecord by `service.project.strategy.facts_from_record` — this package never
+    Built from a ScanRecord by `service.project.strategy.candidates.facts_from_record` — this package never
     sees a ScanRecord.
     """
 

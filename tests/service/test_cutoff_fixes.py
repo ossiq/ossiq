@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.cve import CVE, AffectedRange, CveDatabase, Severity
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.service.project.cutoff_fixes import annotate_cutoff_held_fixes, distinct_ids, exemption_command
 from tests.service.test_strategy_apply import make_record, make_registry, pv
@@ -46,7 +47,7 @@ def annotate(*cves: CVE, releases=RELEASES, cutoff: ReleaseCutoff | None = CUTOF
         [record],
         make_registry({"certifi": releases}),
         cutoff,
-        allow_prerelease=False,
+        prereleases=Prereleases(),
         now=NOW,
         version_blocks={"certifi": blocked} if blocked else None,
     )

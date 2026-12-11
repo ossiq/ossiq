@@ -183,7 +183,7 @@ def scan_record(
     ]
 
     # The declaration, not version_constraint's last-writer-wins accumulator: latest_in_range and
-    # service.project.strategy.classify_rung's IN_RANGE verdict must be computed against the same
+    # service.project.strategy.candidates.classify_rung's IN_RANGE verdict must be computed against the same
     # specifier, or the rung that authorizes a manifest write disagrees with the rung the ladder
     # shows. Falls back for transitive-only records, which have no declaration of their own.
     ladder = compute_version_ladder(

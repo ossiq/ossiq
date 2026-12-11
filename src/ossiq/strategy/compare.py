@@ -5,7 +5,7 @@ break and no rejected candidate read as approval - even a deprecated release old
 OSS IQ recommends. This module turns the facts about the target into one verdict.
 
 It compares against the recommendation; it never makes one. `recommended_version` has exactly one
-writer (`service.project.strategy.apply_update_strategy`), and a second target-picker here would be
+writer (`service.project.strategy.apply.apply_update_strategy`), and a second target-picker here would be
 a second answer to the same question.
 """
 

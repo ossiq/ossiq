@@ -28,6 +28,7 @@ from ossiq.domain.common import (
 from ossiq.domain.cve import CVE
 from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.package import Package
+from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import Dependency
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.repository import Repository
@@ -55,8 +56,7 @@ def get_package_versions_since(
     package_name: str,
     installed_version: str,
     *,
-    allow_prerelease: bool = False,
-    allow_prerelease_packages: tuple[str, ...] = (),
+    prereleases: Prereleases = NO_PRERELEASES,
 ) -> list[package_versions.PackageVersion]:
     """
     Calculate Package versions lag: delta between
@@ -68,7 +68,7 @@ def get_package_versions_since(
             for v in packages_registry.package_versions(package_name)
             if packages_registry.compare_versions(v.version, installed_version) >= 0
         ]
-        if not allow_prerelease and package_name not in allow_prerelease_packages:
+        if not prereleases.allowed(package_name):
             # Always retain the installed version so installed_release is never None,
             # even when the installed version itself is a prerelease.
             versions = [v for v in versions if not v.is_prerelease or v.version == installed_version]
@@ -81,12 +81,11 @@ def update_latest_versions_for_prerelease(
     packages_registry: AbstractPackageRegistryApi,
     packages_info: dict[str, Package],
     *,
-    allow_prerelease: bool,
-    allow_prerelease_packages: tuple[str, ...],
+    prereleases: Prereleases,
 ) -> None:
     """Update latest_version in-place for packages where prerelease should be considered."""
     for pkg in packages_info.values():
-        if not allow_prerelease and pkg.name not in allow_prerelease_packages:
+        if not prereleases.allowed(pkg.name):
             continue
         try:
             best = packages_registry.newest_version(packages_registry.package_versions(pkg.name))
@@ -102,8 +101,7 @@ def prefetch_versions_since(
     packages_registry: AbstractPackageRegistryApi,
     unique_pairs: Iterable[tuple[str, str]],
     *,
-    allow_prerelease: bool = False,
-    allow_prerelease_packages: tuple[str, ...] = (),
+    prereleases: Prereleases = NO_PRERELEASES,
 ) -> dict[tuple[str, str], list[package_versions.PackageVersion]]:
     """Pre-compute versions-since-installed for all unique (package_name, installed_version) pairs."""
     result: dict[tuple[str, str], list[package_versions.PackageVersion]] = {}
@@ -113,8 +111,7 @@ def prefetch_versions_since(
                 packages_registry,
                 name,
                 version,
-                allow_prerelease=allow_prerelease,
-                allow_prerelease_packages=allow_prerelease_packages,
+                prereleases=prereleases,
             )
     return result
 

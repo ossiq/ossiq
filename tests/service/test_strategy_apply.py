@@ -1,4 +1,4 @@
-"""Tests for service/project/strategy.py — the impure wiring around the pure selector."""
+"""Tests for service/project/strategy/ — the impure wiring around the pure selector."""
 
 import dataclasses
 from datetime import UTC, datetime
@@ -19,6 +19,7 @@ from ossiq.domain.common import (
     RejectionDetail,
 )
 from ossiq.domain.cve import CVE, AffectedRange, Severity
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.project import ConstraintSource, IncomingEdge, InstalledCopy
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.update_plan import ImpactKind, TransitiveImpact
@@ -26,16 +27,13 @@ from ossiq.domain.version import PackageVersion, PeerDependency, VersionsDiffere
 from ossiq.service.project.ladder import compute_version_ladder
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.project.next_action import WAIT_FOR_COOLDOWN, next_action_label
-from ossiq.service.project.strategy import (
-    PeerConflict,
-    apply_update_strategy,
-    build_candidates,
-    find_peer_conflict,
-    peer_hold,
-)
+from ossiq.service.project.strategy.apply import apply_update_strategy
+from ossiq.service.project.strategy.candidates import build_candidates
+from ossiq.service.project.strategy.conflicts import PeerConflict, find_peer_conflict
+from ossiq.service.project.strategy.rejections import peer_hold
 from ossiq.service.update.entries import entry_from_record
 from ossiq.service.update.holds import is_held_for_widening
-from ossiq.service.update_impact import DirectUpdateImpact, simulate_single
+from ossiq.service.update_impact.simulate import DirectUpdateImpact, simulate_single
 from ossiq.strategy.overrides import StrategyPlan
 from ossiq.strategy.pyramid import UpdateStrategy, withholds_widening
 
@@ -220,7 +218,6 @@ class TestBuildCandidatesRejections:
                 )
             ],
             is_actionable=False,
-            fallback_version=None,
         )
 
         built = build_candidates(
@@ -264,7 +261,6 @@ class TestBuildCandidatesRejections:
                 )
             ],
             is_actionable=False,
-            fallback_version=None,
         )
 
         built = build_candidates(
@@ -297,7 +293,6 @@ class TestBuildCandidatesRejections:
                 )
             ],
             is_actionable=False,
-            fallback_version=None,
         )
 
         built = build_candidates(
@@ -323,7 +318,6 @@ class TestBuildCandidatesRejections:
                 recommended_version=ver,
                 transitive_impacts=[],
                 is_actionable=False,
-                fallback_version=None,
             )
 
         built = build_candidates(
@@ -354,7 +348,7 @@ class TestApplyUpdateStrategy:
             versions_since={("a", "1.0.0"): list(registry.package_versions("a"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
         )
 
@@ -374,7 +368,7 @@ class TestApplyUpdateStrategy:
             versions_since={("pkg", "1.0.0"): []},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
         )
 
@@ -389,10 +383,9 @@ class TestApplyUpdateStrategy:
             recommended_version="1.1.0",
             transitive_impacts=[],
             is_actionable=True,
-            fallback_version=None,
         )
 
-        with patch("ossiq.service.project.strategy.simulate_single", return_value=impact) as mocked:
+        with patch("ossiq.service.project.strategy.apply.simulate_single", return_value=impact) as mocked:
             apply_update_strategy(
                 [record],
                 registry,
@@ -400,7 +393,7 @@ class TestApplyUpdateStrategy:
                 versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
                 transitive_by_name={},
                 installed_names=set(),
-                allow_prerelease=False,
+                prereleases=Prereleases(),
                 now=NOW,
             )
 
@@ -427,10 +420,9 @@ class TestApplyUpdateStrategy:
             recommended_version="1.1.0",
             transitive_impacts=[],
             is_actionable=False,
-            fallback_version=None,
         )
 
-        with patch("ossiq.service.project.strategy.simulate_single", return_value=impact):
+        with patch("ossiq.service.project.strategy.apply.simulate_single", return_value=impact):
             apply_update_strategy(
                 [record],
                 registry,
@@ -438,7 +430,7 @@ class TestApplyUpdateStrategy:
                 versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
                 transitive_by_name={},
                 installed_names=set(),
-                allow_prerelease=False,
+                prereleases=Prereleases(),
                 now=NOW,
             )
 
@@ -478,7 +470,7 @@ class TestApplyUpdateStrategy:
             versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
         )
 
@@ -500,7 +492,6 @@ class TestApplyUpdateStrategyRejectedCandidates:
                 recommended_version=ver,
                 transitive_impacts=[],
                 is_actionable=False,
-                fallback_version=None,
             )
 
         apply_update_strategy(
@@ -510,7 +501,7 @@ class TestApplyUpdateStrategyRejectedCandidates:
             versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             validator=validator,
         )
@@ -530,7 +521,6 @@ class TestApplyUpdateStrategyRejectedCandidates:
                 recommended_version=ver,
                 transitive_impacts=[],
                 is_actionable=accepted,
-                fallback_version=None,
             )
 
         apply_update_strategy(
@@ -540,7 +530,7 @@ class TestApplyUpdateStrategyRejectedCandidates:
             versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             validator=validator,
         )
@@ -571,7 +561,7 @@ class TestNestedCopiesAreNotRejected:
             versions_since={(record.package_name, "1.0.0"): list(registry.package_versions(record.package_name))},
             transitive_by_name={dependency.package_name: dependency},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             validator=validator,
         )
@@ -675,7 +665,7 @@ class TestApplyUpdateStrategyBreakingChange:
             versions_since={("chalk", "4.1.2"): list(registry.package_versions("chalk"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             project_declares_esm=False,
         )
@@ -700,7 +690,7 @@ class TestApplyUpdateStrategyBreakingChange:
             versions_since={("chalk", "4.1.2"): list(registry.package_versions("chalk"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             project_declares_esm=False,
         )
@@ -733,7 +723,7 @@ class TestApplyUpdateStrategyBreakingChange:
             versions_since={("uuid", "11.0.0"): list(registry.package_versions("uuid"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             project_declares_esm=False,
         )
@@ -755,7 +745,7 @@ class TestApplyUpdateStrategyBreakingChange:
             versions_since={("uuid", "8.3.2"): list(registry.package_versions("uuid"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             project_declares_esm=False,
         )
@@ -782,7 +772,7 @@ class TestApplyUpdateStrategyBreakingChange:
             versions_since={("chalk", "4.1.2"): list(registry.package_versions("chalk"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             project_declares_esm=True,
         )
@@ -814,7 +804,7 @@ class TestApplyUpdateStrategyEngineMismatch:
             versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             engine_context=EngineContext({"node": "18.0.0"}, EngineContextSource.DETECTED),
         )
@@ -846,7 +836,7 @@ class TestApplyUpdateStrategyEngineMismatch:
             versions_since={("sphinx", "8.1.0"): list(registry.package_versions("sphinx"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             engine_context=EngineContext({"python": "3.11"}, EngineContextSource.DECLARED),
         )
@@ -870,7 +860,7 @@ class TestApplyUpdateStrategyEngineMismatch:
             versions_since={("sphinx", "9.0.4"): list(registry.package_versions("sphinx"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             engine_context=EngineContext({"python": "3.11"}, EngineContextSource.DECLARED),
         )
@@ -892,7 +882,7 @@ class TestApplyUpdateStrategyEngineMismatch:
             versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             engine_context=EngineContext({"node": "18.0.0"}, EngineContextSource.DETECTED),
         )
@@ -918,7 +908,7 @@ class TestApplyUpdateStrategyEngineMismatch:
             versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             engine_context=EngineContext({"node": "18.0.0"}, EngineContextSource.DETECTED),
         )
@@ -939,7 +929,7 @@ class TestApplyUpdateStrategyEngineMismatch:
             versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
         )
 
@@ -976,7 +966,7 @@ class TestApplyUpdateStrategyCooldown:
             versions_since={("cel", "0.8.0"): list(registry.package_versions("cel"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             cooldown_period=7,
         )
@@ -998,7 +988,7 @@ class TestApplyUpdateStrategyCooldown:
             versions_since={("cel", "0.8.0"): list(registry.package_versions("cel"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             cooldown_period=7,
         )
@@ -1028,7 +1018,7 @@ class TestApplyUpdateStrategyCooldown:
             versions_since={("cel", "0.8.0"): list(registry.package_versions("cel"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
         )
 
@@ -1049,7 +1039,7 @@ class TestApplyUpdateStrategyCooldown:
             versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
         )
 
@@ -1075,7 +1065,7 @@ class TestApplyUpdateStrategyReleaseCutoff:
             },
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             release_cutoff=UV_CUTOFF,
             **kwargs,
@@ -1199,7 +1189,7 @@ class TestApplyUpdateStrategyPolicyBlocks:
             },
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             version_blocks=blocks,
             **kwargs,
@@ -1308,7 +1298,7 @@ class TestApplyUpdateStrategyInstallerCap:
             versions_since={("pkg", "1.0.0"): list(registry.package_versions("pkg"))},
             transitive_by_name={},
             installed_names=set(),
-            allow_prerelease=strategy == UpdateStrategy.CUTTING_EDGE,
+            prereleases=Prereleases(everywhere=strategy == UpdateStrategy.CUTTING_EDGE),
             now=NOW,
         )
         return record
@@ -1352,7 +1342,7 @@ def recommend_for_cjs_project(
         versions_since={(name, installed): [r for r in releases if Version(r.version) >= Version(installed)]},
         transitive_by_name={},
         installed_names=set(),
-        allow_prerelease=False,
+        prereleases=Prereleases(),
         now=NOW,
         project_declares_esm=False,
         engine_context=engine_context,
@@ -1543,7 +1533,7 @@ class TestPeerReconciliation:
                 (r.package_name, r.installed_version): list(registry.package_versions(r.package_name)) for r in records
             },
             installed_names=set(),
-            allow_prerelease=False,
+            prereleases=Prereleases(),
             now=NOW,
             **kwargs,
         )
@@ -1698,11 +1688,10 @@ class TestPeerReconciliation:
                 TransitiveImpact("@vue/server-renderer", "3.5.43", "3.5.44", "3.5.44", "vue", False, kind=kind)
             ],
             is_actionable=True,
-            fallback_version=None,
         )
         vue = make_record("vue", "3.5.43")
 
-        with patch("ossiq.service.project.strategy.simulate_single", return_value=moves):
+        with patch("ossiq.service.project.strategy.apply.simulate_single", return_value=moves):
             self.apply(
                 [vue],
                 registry,
@@ -1885,7 +1874,7 @@ class TestFindPeerConflict:
 class TestPeerHold:
     @staticmethod
     def impact(*blockers: TransitiveImpact) -> DirectUpdateImpact:
-        return DirectUpdateImpact("typescript", "7.0.2", list(blockers), is_actionable=False, fallback_version=None)
+        return DirectUpdateImpact("typescript", "7.0.2", list(blockers), is_actionable=False)
 
     @staticmethod
     def blocker(requirer: str, spec: str, kind: ImpactKind = ImpactKind.PEER) -> TransitiveImpact:

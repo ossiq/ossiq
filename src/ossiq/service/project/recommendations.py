@@ -7,12 +7,14 @@ from datetime import datetime
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.domain.common import ConstraintType, EngineContext, RecommendationRung, RejectedCandidate
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.update_plan import ImpactKind
 from ossiq.service.project.models import ScanRecord
-from ossiq.service.project.strategy import describe_rejection, peer_hold
+from ossiq.service.project.strategy.rejections import describe_rejection, peer_hold
 from ossiq.service.project.target_facts import annotate_target_facts, clear_target_facts
-from ossiq.service.update_impact import incoming_peer_edges, simulate_single
+from ossiq.service.update_impact.incoming_peers import incoming_peer_edges
+from ossiq.service.update_impact.simulate import simulate_single
 from ossiq.solver import dependencies_solver
 from ossiq.solver.universe import filter_eligible_versions
 from ossiq.solver.version_matchers import satisfies_all_constraints, version_satisfies_constraint
@@ -66,7 +68,7 @@ def apply_recommendations(
     When `registry` is given, also annotates the target-compatibility cluster via
     `target_facts.annotate_target_facts` — the shared writer. This is the only place a transitive
     record's recommendation is finalized in the main scan pipeline; direct records go through
-    `service.project.strategy.apply_update_strategy` afterward, so passing `registry` here for
+    `service.project.strategy.apply.apply_update_strategy` afterward, so passing `registry` here for
     them would just be redone work.
     """
     engine_context = engine_context or EngineContext()
@@ -91,7 +93,7 @@ def clamp_recommendations(
     records: list[ScanRecord],
     registry: AbstractPackageRegistryApi,
     *,
-    allow_prerelease: bool,
+    prereleases: Prereleases,
     now: datetime | None = None,
     rewrite_pinned: bool = False,
     cooldown_period: int = 0,
@@ -126,7 +128,7 @@ def clamp_recommendations(
         eligible = filter_eligible_versions(
             list(registry.package_versions(record.package_name)),
             record.installed_version,
-            allow_prerelease,
+            prereleases,
             registry,
             now,
             release_cutoff,
@@ -163,7 +165,7 @@ def settle_transitive_picks(
     records: list[ScanRecord],
     registry: AbstractPackageRegistryApi,
     *,
-    allow_prerelease: bool,
+    prereleases: Prereleases,
     installed_names: set[str],
     now: datetime | None = None,
     release_cutoff: ReleaseCutoff | None = None,
@@ -181,7 +183,7 @@ def settle_transitive_picks(
     Args:
         records: The transitive records, after the solver's picks were applied.
         registry: Registry with the scan's warm cache.
-        allow_prerelease: Whether the walk may project prereleases.
+        prereleases: Which packages the walk may project prereleases of.
         installed_names: Every package installed anywhere in the tree.
         now: Reference time for the projections.
         release_cutoff: The package manager's own limit on release age.
@@ -199,7 +201,7 @@ def settle_transitive_picks(
             pick,
             by_name,
             registry,
-            allow_prerelease,
+            prereleases,
             installed_names=installed_names,
             now=now,
             installed_version=record.installed_version,

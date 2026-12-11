@@ -3,7 +3,7 @@
 `select_target` does **no version parsing**. It is handed an ascending list of `Candidate`s, each
 already tagged with the lowest rung that reaches it and whether a qualifying CVE affects it. That
 is what keeps this module trivially testable and free of registry coupling — all version semantics
-live in `service.project.strategy.build_candidates`.
+live in `service.project.strategy.candidates.build_candidates`.
 """
 
 from collections.abc import Sequence
