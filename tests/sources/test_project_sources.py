@@ -13,6 +13,8 @@ from ossiq.domain.policy import Policy
 from ossiq.domain.provenance import TrustTier
 from ossiq.settings import Settings
 from ossiq.sources.project_sources import ProjectSources
+from ossiq.strategy.overrides import StrategyPlan
+from ossiq.strategy.pyramid import UpdateStrategy
 
 PEP621_NO_LOCKFILE_TESTDATA = Path(__file__).parents[2] / "testdata" / "pypi" / "pep621-no-lockfile"
 
@@ -51,6 +53,17 @@ class TestProjectSourcesIgnorePackages:
     def test_multiple_packages_all_normalized(self):
         sources = self.make_sources(("Sphinx", "requests_toolbelt", "urllib3"))
         assert set(sources.ignore_packages) == {"sphinx", "requests-toolbelt", "urllib3"}
+
+
+def test_prerelease_flag_and_cutting_edge_override_both_name_packages():
+    sources = ProjectSources(
+        settings=Settings(),
+        project_path="/tmp/fake",
+        allow_prerelease_packages=("a",),
+        strategy=StrategyPlan(default=UpdateStrategy.STANDARD, overrides={"b": UpdateStrategy.CUTTING_EDGE}),
+    )
+
+    assert [sources.prereleases.allowed(name) for name in ("a", "b", "c")] == [True, True, False]
 
 
 class TestProjectSourcesPep621Detection:

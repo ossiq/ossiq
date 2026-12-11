@@ -13,6 +13,7 @@ from ossiq.adapters.api_interfaces import (
 from ossiq.adapters.api_osv import CveApiOsv
 from ossiq.domain.common import ProjectPackagesRegistry, RepositoryProvider
 from ossiq.domain.policy import Policy
+from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import PrivateNames
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.settings import Settings
@@ -36,8 +37,7 @@ class AbstractProjectSources(abc.ABC):
     cve_database: CveApiOsv
     epss_score_database: EpssApiFirstOrg
     production: bool
-    allow_prerelease: bool
-    allow_prerelease_packages: tuple[str, ...]
+    prereleases: Prereleases
     strategy: StrategyPlan
     ignore_packages: tuple[str, ...]
     rewrite_versions: bool

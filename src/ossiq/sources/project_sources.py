@@ -16,6 +16,7 @@ from ossiq.adapters.package_managers.api import create_package_managers, inspect
 from ossiq.domain.common import ProjectPackagesRegistry, RepositoryProvider, normalize_dist_name
 from ossiq.domain.exceptions import UnknownProjectPackageManager
 from ossiq.domain.policy import Policy
+from ossiq.domain.prereleases import Prereleases
 from ossiq.messages import HINT_NO_PACKAGE_MANAGER, WARNING_MULTIPLE_REGISTRY_TYPES
 from ossiq.settings import Settings
 from ossiq.sources.core import AbstractProjectSources
@@ -63,8 +64,10 @@ class ProjectSources(AbstractProjectSources):
         self.strategy = strategy or StrategyPlan(default=DEFAULT_STRATEGY)
         # cutting-edge admits prereleases; handled at prefetch, not as a sixth ladder rung — see
         # strategy/README.md. A per-package override to cutting-edge only widens that package.
-        self.allow_prerelease = allow_prerelease or self.strategy.default in PRERELEASE_TIERS
-        self.allow_prerelease_packages = tuple(set(allow_prerelease_packages) | set(self.strategy.prerelease_packages))
+        self.prereleases = Prereleases(
+            everywhere=allow_prerelease or self.strategy.default in PRERELEASE_TIERS,
+            packages=frozenset(allow_prerelease_packages) | frozenset(self.strategy.prerelease_packages),
+        )
         self.rewrite_versions = rewrite_versions
         self.ignore_packages = tuple(normalize_dist_name(p) for p in ignore_packages)
         self.narrow_package_registry = narrow_package_registry
