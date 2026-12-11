@@ -288,7 +288,8 @@ flowchart TD
 
 `latest` and `cutting-edge` take the newest release on the whole ladder, and `apply` writes it.
 Neither tier withholds a package. The selector applies the same rules to both tiers.
-`cutting-edge` differs in one input: prereleases are among the candidates.
+`cutting-edge` differs in one input: prereleases are among the candidates. To add one package's
+prereleases at any tier, pass `--allow-prerelease-package <name>`.
 
 | The package has | Newer releases | Pick | Result |
 |---|---|---|---|
@@ -330,6 +331,9 @@ The selector answers one question for one package. Four decisions sit outside it
   ESM-only releases for a CommonJS project
   ([The module-system line](update-pyramid.md#the-module-system-line)), and releases that break a
   transitive dependency. `rejected_candidates` names the newest release they removed at each rung.
+  On npm and pnpm, a release whose dependency range names a prerelease (`^2.0.0-rc.25`) stays a
+  candidate, because they install that prerelease. On PyPI, it stays one only if you allow that
+  dependency's prereleases.
 - **Peers (npm and pnpm).** After every package has a pick, OSS IQ sends back any pick whose peer ranges
   clash with another package's final version. The selector then runs again without that release.
   See *Held by peer dependencies* in the [catalogue](catalogue.md#the-non-recommendations).
