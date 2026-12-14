@@ -73,7 +73,8 @@ def prospective_blocks(data: PackageDetailResult) -> Iterator[RenderableType]:
                 data.prospective_reason,
                 data.insight.recommended_version_age_days,
             )
-    yield security_advisories(data.prospective_cves)
+        # No insight means the registry has no such package: nothing was looked up, so there is no all-clear to give.
+        yield security_advisories(data.prospective_cves)
 
 
 class ConsoleInfoRenderer(AbstractUserInterfaceRenderer):
@@ -88,7 +89,9 @@ class ConsoleInfoRenderer(AbstractUserInterfaceRenderer):
 
     @staticmethod
     def supports(command: Command, user_interface_type: UserInterfaceType) -> bool:
-        return command in (Command.INFO, Command.ADD) and user_interface_type == UserInterfaceType.CONSOLE
+        return (
+            command in (Command.INFO, Command.ADD, Command.CHECK) and user_interface_type == UserInterfaceType.CONSOLE
+        )
 
     def render(self, data: PackageDetailResult, **kwargs) -> None:
         """Render single-package deep-dive to console, one blank line between blocks."""
