@@ -28,6 +28,8 @@ BINARY_BUILD_WORKFLOW = PROJECT_ROOT / ".github" / "workflows" / "reusable-build
 # Every non-Python file the package reads at runtime through importlib.resources.
 PACKAGED_DATA = [
     ("ossiq.data", "SKILL.md"),
+    ("ossiq.data", "popular_npm.json"),
+    ("ossiq.data", "popular_pypi.json"),
     ("ossiq.ui.html_templates", "spa_app.html"),
     ("ossiq.ui.html_templates", "filter_format_highlight_days.html"),
     ("ossiq.ui.html_templates", "tag_versions_difference.html"),

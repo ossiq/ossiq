@@ -155,6 +155,8 @@ jobs:
 
           REQUIRED = [
               "ossiq/data/SKILL.md",
+              "ossiq/data/popular_npm.json",
+              "ossiq/data/popular_pypi.json",
               "ossiq/ui/html_templates/spa_app.html",
               "ossiq/ui/renderers/export/schemas/export_schema_v1.5.json",
               "ossiq/ui/renderers/export/schemas/export_schema_v1.6.json",
@@ -184,6 +186,8 @@ jobs:
 
           RESOURCES = [
               ("ossiq.data", "SKILL.md"),
+              ("ossiq.data", "popular_npm.json"),
+              ("ossiq.data", "popular_pypi.json"),
               ("ossiq.ui.html_templates", "spa_app.html"),
               ("ossiq.ui.renderers.export.schemas", "export_schema_v1.5.json"),
               ("ossiq.ui.renderers.export.schemas", "export_schema_v1.6.json"),

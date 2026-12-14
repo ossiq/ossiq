@@ -88,6 +88,10 @@ qa-matrix *ARGS: qa-build
 calibrate-stability:
     uv run python qa/calibrate_stability.py
 
+# Rewrite the popular-name lists `ossiq check` compares look-alikes against (network; commit the diff)
+popular-refresh:
+    uv run python qa/refresh_popular.py
+
 # Profile scan command with cProfile + snakeviz; e.g. just profile testdata/npm/project1
 profile PATH:
     uv run python -m cProfile -o /tmp/ossiq_profile.prof -m ossiq.cli status {{PATH}}
