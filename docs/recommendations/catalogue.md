@@ -66,8 +66,8 @@ and the JSON export `dependency_health_action`. It answers "is this dependency h
 
 ## The add decision — `install` / `install with caution` / `do not install`
 
-Produced by `ossiq add` and the `ossiq_evaluate_dependency` MCP tool, for a package not yet in the
-tree. `do not install` on any critical warning; `--force` overrides it for `ossiq add`. A critical
+Produced by `ossiq check`, `ossiq add` and the `ossiq_evaluate_dependency` MCP tool, for a package
+not yet in the tree. `check` and `add --format agent` print it as `allow`, `warn` or `block`. `do not install` on any critical warning; `--force` overrides it for `ossiq add`. A critical
 warning is one of:
 
 - `PACKAGE_DEPRECATED`: npm deprecated the package's `latest` release, or PyPI marked the project
@@ -77,8 +77,13 @@ warning is one of:
 - `VERSION_DEPRECATED`: the release you asked for with `--version` is deprecated, and the package
   is otherwise live.
 - `SINGLE_VERSION`: only one version is published, a typosquatting signal.
+- `NOT_FOUND`: the registry has no package of that name.
+- `MAINTENANCE_DEPRECATED`: changelog IQ judges the package's upstream project deprecated. It does not
+  apply when the registry has retired the package, which `PACKAGE_DEPRECATED` already covers.
 
 `install with caution` covers the other warnings (`SINGLE_MAINTAINER`, `COOLDOWN_PERIOD`,
+`MAINTENANCE_ABANDONED` and `MAINTENANCE_WINDING_DOWN`, which are probabilities and so only warn,
+`LOOKALIKE` for a name within one edit of a popular package (two for names of 10 or more characters),
 `PRIVATE_NOT_CHECKED` for a private package OSS IQ didn't check against OSV), a CVE
 on the latest version, and a recommended version older than the latest.
 

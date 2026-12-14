@@ -254,7 +254,7 @@ Package name and installed version; role tags `DIRECT` and/or `TRANSITIVE` (both
 
 ### Warnings
 
-A panel of package health findings: `✗` marks critical findings (these block `ossiq add` unless `--force` is passed), `!` marks notices. Examples: a package its registry deprecated, archived or quarantined (critical; the finding quotes the registry's note), a deprecated release you asked for with `--version` (critical), a package with a single published version (critical; typosquatting risk), a single maintainer (bus-factor risk).
+A panel of package health findings: `✗` marks critical findings (these block `ossiq add` unless `--force` is passed), `!` marks notices. Examples: a package its registry deprecated, archived or quarantined (critical; the finding quotes the registry's note), a deprecated release you asked for with `--version` (critical), a package with a single published version (critical; typosquatting risk), a package name the registry does not have (critical), a package whose upstream repository changelog IQ judges deprecated (critical), one it judges abandoned or winding down (notice), a name close to a popular package (notice; the finding names it), a single maintainer (bus-factor risk).
 
 ### Health Metrics
 

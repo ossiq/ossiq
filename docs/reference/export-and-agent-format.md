@@ -216,9 +216,28 @@ place of the console report. `ossiq update-context` always prints one. The
 [MCP tools](#mcp-tools) return the same shapes. To set an agent up, see
 [Coding agents](../getting-started.md#coding-agents).
 
-`info`, `add`, `status` and `upgrade` print `schema_version`, `1` today, as their first field, and so do
+`info`, `check`, `add`, `status` and `upgrade` print `schema_version`, `1` today, as their first field, and so do
 the MCP tools that return those decisions. It goes up when a release renames or removes a field an
 agent reads, or changes what one means. A new field leaves it alone. `update-context` has no version yet.
+
+### Check and add decisions
+
+`ossiq check --format agent` and `ossiq add --yes --format agent` print one JSON object that answers
+"may I install this?". It carries no `next_action`. Read `verdict`.
+
+| Field | Meaning |
+|---|---|
+| `operation` | `check` or `add` |
+| `registry`, `package` | The registry (`npm` or `pypi`) and the package name |
+| `version` | The version to install: the recommended one, or null when none qualifies |
+| `verdict` | `allow`, `warn` or `block`. A critical warning gives `block`, any other warning or a CVE gives `warn` |
+| `status` | `not_found`, `deprecated` or `quarantined` (the registry's verdict, which wins), else changelog IQ's `maintained`, `winding_down`, `abandoned` or `deprecated`, else `unknown` |
+| `reason` | One line: the first critical warning, else the first reason of any kind, else null |
+| `warnings` | The rule ids that fired, such as `LOOKALIKE` |
+| `installed` | `add` only. The version asked of the package manager, or null when the package was blocked or no version was picked |
+
+`status` is `unknown` when changelog IQ gave no verdict. Its API is off, the package's repository is not
+on GitHub, the name is private, or the request failed. `check` and `add` exit with status 3 on `block`.
 
 ### `next_action`
 

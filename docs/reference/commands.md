@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: "Every ossiq command with its arguments, options and exit codes: status, info, add, update-context, plan, apply, upgrade, export, html, install skills, auth and mcp."
+description: "Every ossiq command with its arguments, options and exit codes: status, info, check, add, update-context, plan, apply, upgrade, export, html, install skills, auth and mcp."
 ---
 
 # Commands
@@ -12,7 +12,8 @@ Every `ossiq` command, with its arguments, options and exit codes. Part of the
 |---|---|---|
 | [`status`](#status) | Reports drift, CVEs and a recommendation for every dependency | Nothing |
 | [`info`](#info) | Reports one package in depth | Nothing |
-| [`add`](#add) | Checks a package's health, then installs it after you confirm | Manifest and lockfile |
+| [`check`](#check) | Judges one package before you install it: allow, warn or block | Nothing |
+| [`add`](#add) | Checks a package's health, then installs it after you confirm, or with `--yes` | Manifest and lockfile |
 | [`update-context`](#update-context) | Compares a package's installed version with a target you name | Nothing |
 | [`plan`](#plan-and-apply) | Previews the updates `apply` would make | Nothing |
 | [`apply`](#plan-and-apply) | Shows the plan, then writes it after you confirm | Manifest and lockfile |
@@ -74,6 +75,32 @@ exactly, ignoring case. For a package that is not installed, `info` evaluates it
 | `--allow-prerelease-package NAME` | Include pre-release versions for one package (repeatable) |
 | `--ignore NAME`, `-i` | Leave a package out of the recommendations (repeatable) |
 
+(cmd-check)=
+## `check`
+
+```bash
+ossiq check [OPTIONS] PACKAGE [PROJECT_PATH]
+```
+
+Returns one verdict for one package before you install it: `allow`, `warn` or `block`. It reads the
+registry, advisories, changelog IQ's maintenance verdict and the project's `.ossiq.yaml`. It does not
+scan the project and never waits for a GitHub login, so a coding agent can run it before every install.
+
+`PACKAGE` is a name or `name@range`, such as `left-pad`, `@scope/pkg@^2` or `requests@>=2,<3`.
+With a range, `check` judges the newest release inside it, and the version it prints comes from it.
+
+| Option | Description |
+|---|---|
+| `--format console\|agent`, `-f` | Print the console report (default) or the [check decision](export-and-agent-format.md#check-and-add-decisions) as JSON |
+| `--registry-type npm\|pypi`, `-r` | Analyze one ecosystem of a polyglot repository |
+
+A critical warning gives `block`, and `check` exits with status 3. Any other warning, a CVE on the
+release or a recommendation older than the latest release gives `warn`. The
+[catalogue](../recommendations/catalogue.md#the-add-decision--install--install-with-caution--do-not-install)
+lists which warnings are critical. A name the registry does not have is a `block` with status
+`not_found`. A registry that does not answer, or a range no release satisfies, is an error with
+a hint (exit 1), never a verdict.
+
 (cmd-add)=
 ## `add`
 
@@ -83,16 +110,20 @@ ossiq add [OPTIONS] PACKAGE_NAME [PROJECT_PATH]
 
 Shows the package's CVEs, downloads, maintainers and health warnings, then asks before it
 installs. Without `--version`, it installs the recommended version, which is not always the
-newest. A critical warning blocks the install.
+newest. A critical warning blocks the install. `add` runs the same gate as [`check`](#check), and
+`PACKAGE_NAME` takes the same `name@range` form.
 
 | Option | Description |
 |---|---|
-| `--version VERSION`, `-v` | Install this exact version, for example `1.2.3` |
+| `--version VERSION`, `-v` | Install this exact version, for example `1.2.3`. Not with a range in `PACKAGE_NAME` |
+| `--yes`, `-y` | Install without asking, when the package passes the gate |
+| `--format console\|agent`, `-f` | Print the console report (default) or [one JSON object](export-and-agent-format.md#check-and-add-decisions): the verdict and the version installed. Needs `--yes` |
 | `--force` | Install even when a critical warning is present |
 | `--registry-type npm\|pypi`, `-r` | Analyze one ecosystem of a polyglot repository |
 
-`add` exits with status 1 when a critical warning blocks it. The
-[Warnings](reports.md#warnings) section of the `info` report lists what counts as critical.
+`add` exits with status 3 when a critical warning blocks it. The
+[Warnings](reports.md#warnings) section of the `info` report lists what counts as critical. With
+`--format agent`, the package manager's own output goes to stderr, so stdout carries only the JSON.
 
 (cmd-update-context)=
 ## `update-context`
@@ -412,9 +443,9 @@ the [JSON export](export-and-agent-format.md#json-export) yourself.
 | Status | Meaning | Commands |
 |---|---|---|
 | `0` | The command finished | All |
-| `1` | An error stopped the command. The message has a title and a hint. This includes "Security Data Incomplete" and a critical warning that blocks `add` | All |
+| `1` | An error stopped the command. The message has a title and a hint. This includes "Security Data Incomplete" | All |
 | `2` | A usage error: an unknown option, or `--override` naming a package that is not in the project | All |
-| `3` | An `upgrade` step needs attention: its tests failed, its install was refused, or the versions to install changed since the preview | `upgrade` |
+| `3` | An `upgrade` step needs attention: its tests failed, its install was refused, or the versions to install changed since the preview. For `check` and `add`, a critical warning blocks the package | `upgrade`, `check`, `add` |
 | `75` | A GitHub login is waiting for approval. A scan that shows a login code without a terminal exits this way too | `auth login`, scanning commands |
 
 Pass the global `--traceback` option to print a full traceback in place of the error message.
