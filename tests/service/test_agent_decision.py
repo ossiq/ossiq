@@ -44,8 +44,11 @@ from ossiq.domain.version import (
 )
 from ossiq.risk.maintenance import MaintenanceAssessment, MaintenanceState
 from ossiq.risk.triage import ACTION_REFACTOR, ACTION_RETAIN, TriageResult
-from ossiq.service.agent import NO_ACTION, build_add_decide, build_update_decide
+from ossiq.service.agent import NO_ACTION, build_add_decide, build_check_decide, build_update_decide
 from ossiq.service.package import (
+    RULE_LOOKALIKE,
+    RULE_MAINTENANCE_ABANDONED,
+    RULE_NOT_FOUND,
     RULE_PACKAGE_DEPRECATED,
     RULE_SINGLE_MAINTAINER,
     RULE_SINGLE_VERSION,
@@ -180,6 +183,88 @@ def test_add_caution_when_cve_present():
     decision = build_add_decide(detail)
     assert decision["next_action"] == "install with caution"
     assert decision["cves"][0]["id"] == "CVE-2023-0001"
+
+
+# --- check decision ------------------------------------------------------------
+
+
+def check_of(
+    warnings: list[PackageWarning],
+    cves: list[CVE] | None = None,
+    *,
+    maintenance_state: str | None = None,
+    registry_status: RegistryStatus | None = None,
+) -> dict:
+    insight = dataclasses.replace(make_insight(), maintenance_state=maintenance_state, registry_status=registry_status)
+    return build_check_decide(make_detail(insight, warnings, cves or []))
+
+
+def test_check_allows_a_clean_package_and_names_the_version_to_install():
+    decision = check_of([], maintenance_state="maintained")
+
+    assert list(decision)[0] == "schema_version"
+    assert (decision["operation"], decision["verdict"], decision["status"]) == ("check", "allow", "maintained")
+    assert (decision["package"], decision["version"], decision["reason"], decision["warnings"]) == (
+        "somepkg",
+        "2.0.0",
+        None,
+        [],
+    )
+
+
+def test_check_warns_on_a_warning_and_gives_it_as_the_reason():
+    warning = PackageWarning(RULE_MAINTENANCE_ABANDONED, "Maintenance: its upstream project looks abandoned", "warning")
+
+    decision = check_of([warning], maintenance_state="abandoned")
+
+    assert (decision["verdict"], decision["status"]) == ("warn", "abandoned")
+    assert decision["reason"] == warning.message
+    assert decision["warnings"] == [RULE_MAINTENANCE_ABANDONED]
+
+
+def test_check_warns_on_a_cve_alone_and_still_has_a_reason():
+    decision = check_of([], [make_cve()])
+
+    assert decision["verdict"] == "warn"
+    assert "CVE-2023-0001" in decision["reason"]
+
+
+def test_check_blocks_on_a_critical_warning_and_gives_the_critical_one_as_the_reason():
+    caution = PackageWarning(RULE_LOOKALIKE, "Name is close to 'react'", "warning")
+    critical = PackageWarning(RULE_SINGLE_VERSION, "Only one version — typosquat risk", "critical")
+
+    decision = check_of([caution, critical])
+
+    assert (decision["verdict"], decision["reason"]) == ("block", critical.message)
+
+
+def test_check_reports_the_registrys_retirement_before_the_maintenance_verdict():
+    warning = PackageWarning(RULE_PACKAGE_DEPRECATED, "Deprecated on npm", "critical")
+
+    decision = check_of([warning], maintenance_state="maintained", registry_status=RegistryStatus.DEPRECATED)
+
+    assert (decision["verdict"], decision["status"]) == ("block", "deprecated")
+
+
+def test_check_has_status_unknown_when_nobody_judged_the_maintenance():
+    assert check_of([])["status"] == "unknown"
+
+
+def test_check_blocks_a_missing_name_with_no_version():
+    detail = PackageDetailResult(
+        records=[],
+        transitive_cve_groups=[],
+        project_name="",
+        packages_registry="npm",
+        warnings=[PackageWarning(RULE_NOT_FOUND, "Not found on npm", "critical")],
+        is_prospective=True,
+        prospective_name="no-such-pkg",
+    )
+
+    decision = build_check_decide(detail, "add")
+
+    assert (decision["operation"], decision["package"], decision["version"]) == ("add", "no-such-pkg", None)
+    assert (decision["verdict"], decision["status"], decision["reason"]) == ("block", "not_found", "Not found on npm")
 
 
 # --- update decision ----------------------------------------------------------

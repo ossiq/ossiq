@@ -15,6 +15,7 @@ from packaging.version import Version
 
 from ossiq.domain.common import (
     ConstraintType,
+    DataSourceStatus,
     DegradeReason,
     EngineContext,
     ProjectPackagesRegistry,
@@ -24,7 +25,7 @@ from ossiq.domain.common import (
     SourceFetch,
 )
 from ossiq.domain.compatibility import CompatibilityFacts
-from ossiq.domain.exceptions import RegistryAuthError
+from ossiq.domain.exceptions import PackageNotOnRegistry, RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.package import Package
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.prereleases import Prereleases
@@ -32,8 +33,14 @@ from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import SourceLevel, TrustTier
 from ossiq.domain.version import PackageVersion, VersionsDifference
+from ossiq.risk.maintenance import MaintenanceAssessment
 from ossiq.service.agent import build_add_decide
 from ossiq.service.package import (
+    RULE_LOOKALIKE,
+    RULE_MAINTENANCE_ABANDONED,
+    RULE_MAINTENANCE_DEPRECATED,
+    RULE_MAINTENANCE_WINDING_DOWN,
+    RULE_NOT_FOUND,
     RULE_PACKAGE_DEPRECATED,
     RULE_PACKAGE_QUARANTINED,
     RULE_POLICY_VIOLATION,
@@ -45,6 +52,7 @@ from ossiq.service.package import (
     build_package_insight,
     evaluate_package_rules,
     fetch_prospective_detail,
+    parse_package_spec,
     registry_status_note,
 )
 from ossiq.service.project.models import ScanRecord, ScanResult
@@ -184,6 +192,17 @@ class TestDirectRecordsAreNotReDecided:
         assert record.recommended_from_rung == RecommendationRung.IN_RANGE
         assert detail.insight is not None
         assert detail.insight.recommended_version == "1.5.0"
+
+    def test_the_scans_maintenance_verdict_reaches_the_rules(self) -> None:
+        record = make_record(recommended="1.5.0")
+        record.maintenance = MaintenanceAssessment(
+            posterior={"deprecated": 1.0}, state="deprecated", p_not_maintained=1.0, observations={}
+        )
+        sources = make_sources([pv("1.0.0"), pv("1.5.0"), pv("2.0.0")])
+
+        detail = build_installed_detail([record], make_scan([record]), "pkg", sources, Settings())
+
+        assert RULE_MAINTENANCE_DEPRECATED in {warning.rule_id for warning in detail.warnings}
 
     def test_no_prerelease_can_be_surfaced_that_status_would_not_show(self) -> None:
         """The old synthetic versions_since came straight from package_versions(), which is not
@@ -608,3 +627,147 @@ class TestProspectiveAddUnderAPolicy:
             self.fetch(DROPPED_PROVENANCE, repo_url="https://github.com/org/pkg")
 
         fetch_level.assert_not_called()
+
+
+class TestParsePackageSpec:
+    @pytest.mark.parametrize(
+        ("spec", "expected"),
+        [
+            ("left-pad", ("left-pad", None)),
+            ("left-pad@^1.2", ("left-pad", "^1.2")),
+            ("@scope/pkg", ("@scope/pkg", None)),
+            ("@scope/pkg@^2", ("@scope/pkg", "^2")),
+            ("requests@>=2,<3", ("requests", ">=2,<3")),
+            ("pkg@", ("pkg", None)),
+        ],
+    )
+    def test_the_range_starts_at_the_last_at_sign_past_the_first_character(self, spec, expected) -> None:
+        assert parse_package_spec(spec) == expected
+
+
+class TestMaintenanceAndLookalikeRules:
+    @staticmethod
+    def rules(**insight_kwargs) -> dict[str, PackageWarning]:
+        package = make_package(insight_kwargs.pop("status", RegistryStatus.ACTIVE))
+        insight = build_package_insight(package, [pv("1.0.0"), pv("2.0.0")], Settings(), **insight_kwargs)
+        return {warning.rule_id: warning for warning in evaluate_package_rules(insight, Settings())}
+
+    @pytest.mark.parametrize(
+        ("state", "rule", "severity"),
+        [
+            ("deprecated", RULE_MAINTENANCE_DEPRECATED, "critical"),
+            ("abandoned", RULE_MAINTENANCE_ABANDONED, "warning"),
+            ("winding_down", RULE_MAINTENANCE_WINDING_DOWN, "warning"),
+        ],
+    )
+    def test_only_a_deprecated_verdict_blocks(self, state, rule, severity) -> None:
+        assert self.rules(maintenance_state=state)[rule].severity == severity
+
+    def test_a_maintained_or_unmeasured_package_raises_no_maintenance_rule(self) -> None:
+        for state in ("maintained", None):
+            assert not {r for r in self.rules(maintenance_state=state) if r.startswith("MAINTENANCE_")}
+
+    def test_a_retired_package_is_not_blamed_twice(self) -> None:
+        rules = self.rules(maintenance_state="deprecated", status=RegistryStatus.DEPRECATED)
+
+        assert RULE_PACKAGE_DEPRECATED in rules
+        assert RULE_MAINTENANCE_DEPRECATED not in rules
+
+    def test_a_lookalike_warns_and_names_the_package_it_resembles(self) -> None:
+        warning = self.rules(lookalike_of="react")[RULE_LOOKALIKE]
+
+        assert warning.severity == "warning"
+        assert "'react'" in warning.message
+
+
+class TestProspectiveCheck:
+    """What `ossiq check` adds to `fetch_prospective_detail`: a range, a missing name, a maintenance verdict."""
+
+    RELEASES = [pv("1.0.0"), pv("1.5.0"), pv("2.0.0")]
+
+    def test_a_range_stands_in_for_latest_and_bounds_the_pick(self) -> None:
+        sources = prospective_sources(make_package(None, latest="2.0.0"), self.RELEASES)
+
+        detail = fetch_prospective_detail("pkg", sources, Settings(), version_range="^1")
+
+        assert detail.insight is not None
+        assert (detail.insight.latest_version, recommended_of(detail)) == ("1.5.0", "1.5.0")
+
+    def test_a_range_no_release_satisfies_is_an_error_not_a_verdict(self) -> None:
+        sources = prospective_sources(make_package(None, latest="2.0.0"), self.RELEASES)
+
+        with pytest.raises(UnknownPackageVersion):
+            fetch_prospective_detail("pkg", sources, Settings(), version_range="^9")
+
+    def test_a_range_and_a_cap_both_bind(self) -> None:
+        # Caps exist only for PyPI (uv, pip), where a comma joins specifiers into one set.
+        sources = prospective_sources(
+            make_package(None, registry=ProjectPackagesRegistry.PYPI, latest="2.0.0"), self.RELEASES
+        )
+        sources.packages_registry.package_registry = ProjectPackagesRegistry.PYPI
+        sources.packages_manager.installer_caps.return_value = {"pkg": "<1.5.0"}
+
+        assert recommended_of(fetch_prospective_detail("pkg", sources, Settings(), version_range=">=1")) == "1.0.0"
+
+    def test_a_name_the_registry_does_not_have_is_a_critical_warning_and_no_insight(self) -> None:
+        sources = prospective_sources(make_package(None), [])
+        sources.packages_registry.packages_info_batch.side_effect = lambda names: SourceFetch(
+            {}, DataSourceStatus.UNREACHABLE, failed={name: DegradeReason.NOT_FOUND for name in names}
+        )
+
+        detail = fetch_prospective_detail("pkg", sources, Settings())
+
+        assert detail.insight is None
+        assert [(w.rule_id, w.severity) for w in detail.warnings] == [(RULE_NOT_FOUND, "critical")]
+        assert "Not found on npm" in detail.warnings[0].message
+
+    def test_an_unreachable_registry_is_still_an_error(self) -> None:
+        sources = prospective_sources(make_package(None), [])
+        sources.packages_registry.packages_info_batch.side_effect = lambda names: SourceFetch(
+            {}, DataSourceStatus.UNREACHABLE, failed={name: DegradeReason.UNAVAILABLE for name in names}
+        )
+
+        with pytest.raises(UnableLoadPackage) as error:
+            fetch_prospective_detail("pkg", sources, Settings())
+
+        assert not isinstance(error.value, PackageNotOnRegistry)
+
+    @staticmethod
+    def maintained_by(state: str | None) -> MagicMock:
+        verdict = MagicMock()
+        verdict.maintenance.state = state
+        return MagicMock(data={"pkg": verdict} if state else {})
+
+    def test_the_maintenance_verdict_of_a_github_package_reaches_the_rules(self) -> None:
+        sources = prospective_sources(make_package(None, repo_url="https://github.com/o/pkg"), self.RELEASES)
+
+        with patch("ossiq.service.package.prefetch_remote_maintenance", return_value=self.maintained_by("deprecated")):
+            detail = fetch_prospective_detail("pkg", sources, Settings())
+
+        assert RULE_MAINTENANCE_DEPRECATED in {w.rule_id for w in detail.warnings}
+
+    @pytest.mark.parametrize(
+        ("repo_url", "settings", "private"),
+        [
+            ("https://gitlab.com/o/pkg", Settings(), PrivateNames()),
+            ("https://github.com/o/pkg", Settings(disable_ossiq_api=True), PrivateNames()),
+            ("https://github.com/o/pkg", Settings(), PrivateNames(patterns=("pkg",))),
+        ],
+        ids=["not on GitHub", "changelog IQ switched off", "name kept private"],
+    )
+    def test_changelog_iq_is_not_asked_when_it_should_not_be(self, repo_url, settings, private) -> None:
+        sources = prospective_sources(make_package(None, repo_url=repo_url), self.RELEASES)
+        sources.private_names = private
+
+        with patch("ossiq.service.package.prefetch_remote_maintenance") as asked:
+            fetch_prospective_detail("pkg", sources, settings)
+
+        asked.assert_not_called()
+
+    def test_a_failed_maintenance_fetch_is_no_verdict(self) -> None:
+        sources = prospective_sources(make_package(None, repo_url="https://github.com/o/pkg"), self.RELEASES)
+
+        with patch("ossiq.service.package.prefetch_remote_maintenance", return_value=self.maintained_by(None)):
+            detail = fetch_prospective_detail("pkg", sources, Settings())
+
+        assert detail.insight is not None and detail.insight.maintenance_state is None

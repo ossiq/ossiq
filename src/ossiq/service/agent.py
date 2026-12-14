@@ -10,6 +10,7 @@ from typing import Any
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.domain.common import (
+    END_OF_LIFE_STATUSES,
     ENGINE_CONTEXT_KEY_BY_REGISTRY,
     INACTIVE_STATUSES,
     WIDENING_RUNGS,
@@ -17,6 +18,7 @@ from ossiq.domain.common import (
     DataCompleteness,
     EngineContext,
     ProjectPackagesRegistry,
+    RegistryStatus,
     SignalCoverage,
 )
 from ossiq.domain.compatibility import CompatibilityFacts
@@ -26,7 +28,7 @@ from ossiq.domain.project import UnresolvedPeer
 from ossiq.domain.update_plan import PeerRepair, TransitiveImpact
 from ossiq.domain.version import VERSION_DIFF_MAJOR, VERSION_DIFF_MINOR, VERSION_DIFF_PATCH, PackageVersion
 from ossiq.risk.maintenance import NOT_MAINTAINED
-from ossiq.service.package import PackageDetailResult, registry_status_note
+from ossiq.service.package import RULE_NOT_FOUND, PackageDetailResult, registry_status_note
 from ossiq.service.project.breaking_changes import (
     compute_latest_compatible_major,
     esm_interop_note,
@@ -102,8 +104,9 @@ def held_cve_fix_summary(fix: CutoffHeldFix, project_path: str, update_strategy:
 def build_add_decide(detail: PackageDetailResult, requested_version: str | None = None) -> AgentDecision:
     """Decision for adding a single package (prospective or already installed).
 
-    No triage/stability signal here by design: the `add` path has no installed repository history
-    to sample, so there is nothing for the dormancy or maintenance-state channels to measure.
+    No triage signal here by design: the `add` path has no installed repository history to sample for
+    dormancy. A prospective package's maintenance verdict from changelog IQ arrives as a rule in
+    `detail.warnings` instead, so it reads like every other reason.
     """
     insight = detail.insight
     recommended = insight.recommended_version if insight else None
@@ -156,6 +159,47 @@ def build_add_decide(detail: PackageDetailResult, requested_version: str | None 
     if requested_version:
         result["requested_version"] = requested_version
     return result
+
+
+CHECK_VERDICTS = {INSTALL: "allow", INSTALL_WITH_CAUTION: "warn", DO_NOT_INSTALL: "block"}
+
+
+def build_check_decide(detail: PackageDetailResult, operation: str = "check") -> AgentDecision:
+    """The install gate's answer for one package: `allow`, `warn` or `block`, and the one line why.
+
+    Built on `build_add_decide`, so `check`, `add` and the MCP tool never disagree about a package.
+
+    Args:
+        detail: The prospective detail of the package.
+        operation: What the payload answers for: `check`, or `add` when it reports an install.
+
+    Returns:
+        `status` is `not_found`, `deprecated` or `quarantined` (the registry's word, which wins), else
+        changelog IQ's `maintained`, `winding_down`, `abandoned` or `deprecated`, else `unknown`.
+        `reason` is the first critical warning, else the first reason of any kind, else None.
+    """
+    add = build_add_decide(detail)
+    insight = detail.insight
+    if RULE_NOT_FOUND in add["warnings"]:
+        status = "not_found"
+    elif insight and insight.registry_status in END_OF_LIFE_STATUSES:
+        status = RegistryStatus.DEPRECATED.value
+    elif insight and insight.registry_status == RegistryStatus.QUARANTINED:
+        status = RegistryStatus.QUARANTINED.value
+    else:
+        status = (insight.maintenance_state if insight else None) or "unknown"
+    critical = next((warning.message for warning in detail.warnings if warning.severity == "critical"), None)
+    return {
+        "schema_version": AGENT_SCHEMA_VERSION,
+        "operation": operation,
+        "registry": add["registry"],
+        "package": add["package"],
+        "version": add["recommended_version"],
+        "verdict": CHECK_VERDICTS[add["next_action"]],
+        "status": status,
+        "reason": critical or next(iter(add["reasons"]), None),
+        "warnings": add["warnings"],
+    }
 
 
 DEPENDENCY_HEALTH_QUESTION = "Is this dependency healthy long-term? Advisory; next_action says what to do now."
