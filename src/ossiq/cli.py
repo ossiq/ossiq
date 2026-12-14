@@ -23,6 +23,7 @@ from ossiq.commands.auth import (
     command_auth_status,
     resolve_github_login,
 )
+from ossiq.commands.check import CommandCheckOptions, command_check
 from ossiq.commands.export import CommandExportOptions, command_export
 from ossiq.commands.html import CommandHtmlOptions, command_html
 from ossiq.commands.info import CommandInfoOptions, command_info
@@ -62,9 +63,13 @@ from ossiq.messages import (
     ARGS_HELP_STABILITY_CACHE_TTL,
     ARGS_HELP_STABILITY_RESPONSIVENESS,
     HELP_ADD_FORCE,
+    HELP_ADD_FORMAT,
     HELP_ADD_PACKAGE_NAME,
     HELP_ADD_VERSION,
+    HELP_ADD_YES,
     HELP_ALLOW_PARTIAL,
+    HELP_CHECK_FORMAT,
+    HELP_CHECK_SPEC,
     HELP_EXPORT_FULL,
     HELP_IGNORE_PACKAGE,
     HELP_LAG_THRESHOULD,
@@ -91,6 +96,7 @@ from ossiq.messages import (
     HELP_UPGRADE_TEST_COMMAND,
 )
 from ossiq.service.github_auth import find_token_source
+from ossiq.service.package import parse_package_spec
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import engine as upgrade_engine
 from ossiq.service.upgrade.view import UpgradeView
@@ -751,7 +757,38 @@ def info(
 
 
 @app.command()
-@requires_github_login
+def check(
+    context: typer.Context,
+    spec: Annotated[str, typer.Argument(help=HELP_CHECK_SPEC)],
+    project_path: Annotated[str, typer.Argument()] = ".",
+    registry_type: Annotated[
+        Literal["npm", "pypi"] | None,
+        typer.Option("--registry-type", "-r", help=HELP_REGISTRY_TYPE),
+    ] = None,
+    output_format: Annotated[
+        Literal["console", "agent"],
+        typer.Option("--format", "-f", help=HELP_CHECK_FORMAT),
+    ] = "console",
+):
+    """
+    Judge one package before installing it: allow, warn or block.
+
+    Reads the registry, advisories, maintenance verdict and `.ossiq.yaml` for the package alone, without
+    scanning the project, and never waits on a GitHub login. Exits with status 3 when the verdict is block.
+    """
+    if registry_type and registry_type.lower() not in ["npm", "pypi"]:
+        raise typer.BadParameter("Only `npm` and `pypi` allowed")
+
+    with error_boundary(context.obj):
+        command_check(
+            ctx=context,
+            options=CommandCheckOptions(
+                spec=spec, project_path=project_path, registry_type=registry_type, output_format=output_format
+            ),
+        )
+
+
+@app.command()
 def add(
     context: typer.Context,
     package_name: Annotated[str, typer.Argument(help=HELP_ADD_PACKAGE_NAME)],
@@ -768,25 +805,41 @@ def add(
         bool,
         typer.Option("--force", help=HELP_ADD_FORCE),
     ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", "-y", help=HELP_ADD_YES),
+    ] = False,
+    output_format: Annotated[
+        Literal["console", "agent"],
+        typer.Option("--format", "-f", help=HELP_ADD_FORMAT),
+    ] = "console",
 ):
     """
     Preview package health metrics and add it to your project after confirmation.
 
     Fetches CVEs, download counts, maintainer info, and health warnings before
-    prompting. Blocks on critical warnings unless --force is passed.
+    prompting. Blocks on critical warnings unless --force is passed, with exit status 3.
     """
     if registry_type and registry_type.lower() not in ["npm", "pypi"]:
         raise typer.BadParameter("Only `npm` and `pypi` allowed")
+    name, version_range = parse_package_spec(package_name)
+    if version_range and version:
+        raise typer.BadParameter("Give a range in the package (name@range) or --version, not both")
+    if output_format == "agent" and not yes:
+        raise typer.BadParameter("--format agent needs --yes: nobody can answer the confirmation")
 
     with error_boundary(context.obj):
         command_add(
             ctx=context,
             options=CommandAddOptions(
                 project_path=project_path,
-                package_name=package_name,
+                package_name=name,
                 registry_type=registry_type,
                 version=version,
+                version_range=version_range,
                 force=force,
+                yes=yes,
+                output_format=output_format,
             ),
         )
 

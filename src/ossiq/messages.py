@@ -419,7 +419,17 @@ such as a package its registry deprecated, archived or quarantined.
 Use --version to pin an exact version.
 """
 
-HELP_ADD_PACKAGE_NAME = "Name of the package to inspect and add."
+HELP_ADD_PACKAGE_NAME = (
+    "Package to inspect and add, as `name` or `name@range` (a range picks the newest release inside it)."
+)
+
+HELP_CHECK_SPEC = "Package to judge, as `name` or `name@range`, e.g. `left-pad`, `@scope/pkg@^2`, `requests@>=2,<3`."
+
+HELP_CHECK_FORMAT = "Output format: console (human) or agent (compact JSON verdict)."
+
+HELP_ADD_YES = "Install without asking, once the package passes the checks. Required with --format agent."
+
+HELP_ADD_FORMAT = "Output format: console (human) or agent (one JSON object: the verdict and the installed version)."
 
 HELP_ADD_VERSION = "Pin to a specific version (e.g. 1.2.3). Default: latest recommended."
 

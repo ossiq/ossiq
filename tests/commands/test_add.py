@@ -4,12 +4,14 @@ the module boundary and the real renderer and rule evaluation in between."""
 from __future__ import annotations
 
 import dataclasses
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
 import typer
 
 from ossiq.commands.add import CommandAddOptions, command_add
+from ossiq.commands.upgrade import NEEDS_ATTENTION_EXIT
 from ossiq.domain.common import ProjectPackagesRegistry, RegistryStatus
 from ossiq.domain.package import Package
 from ossiq.domain.version import PackageVersion
@@ -95,7 +97,7 @@ def test_a_package_the_registry_deprecated_is_blocked_and_nothing_is_installed(a
     with pytest.raises(typer.Exit) as blocked:
         command_add(make_context(), make_options())
 
-    assert blocked.value.exit_code == 1
+    assert blocked.value.exit_code == NEEDS_ATTENTION_EXIT
     install.assert_not_called()
     confirm.assert_not_called()
     captured = capsys.readouterr()
@@ -142,3 +144,48 @@ def test_no_named_version_is_passed_on_as_none(add_environment):
     command_add(make_context(), make_options())
 
     assert fetch.call_args.kwargs["requested_version"] is None
+
+
+def test_yes_installs_without_asking(add_environment):
+    fetch, install, confirm = add_environment
+    fetch.return_value = make_detail(RegistryStatus.ACTIVE)
+
+    command_add(make_context(), make_options(yes=True))
+
+    confirm.assert_not_called()
+    install.assert_called_once_with("left-pad", "1.3.0")
+
+
+def test_a_range_in_the_spec_reaches_the_prospective_fetch(add_environment):
+    fetch, _, _ = add_environment
+    fetch.return_value = make_detail(RegistryStatus.ACTIVE)
+
+    command_add(make_context(), make_options(version_range="^1"))
+
+    assert fetch.call_args.kwargs["version_range"] == "^1"
+
+
+def test_the_agent_format_prints_the_verdict_and_what_was_installed(add_environment, capsys):
+    fetch, install, confirm = add_environment
+    fetch.return_value = make_detail(RegistryStatus.ACTIVE)
+
+    command_add(make_context(), make_options(yes=True, output_format="agent"))
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["schema_version"] == 1
+    assert (payload["operation"], payload["verdict"], payload["installed"]) == ("add", "allow", "1.3.0")
+    confirm.assert_not_called()
+    install.assert_called_once_with("left-pad", "1.3.0")
+
+
+def test_a_blocked_package_in_the_agent_format_reports_the_block_and_installs_nothing(add_environment, capsys):
+    fetch, install, _ = add_environment
+    fetch.return_value = make_detail(RegistryStatus.DEPRECATED, LEFT_PAD_NOTE)
+
+    with pytest.raises(typer.Exit) as blocked:
+        command_add(make_context(), make_options(yes=True, output_format="agent"))
+
+    assert blocked.value.exit_code == NEEDS_ATTENTION_EXIT
+    payload = json.loads(capsys.readouterr().out)
+    assert (payload["verdict"], payload["status"], payload["installed"]) == ("block", "deprecated", None)
+    install.assert_not_called()
