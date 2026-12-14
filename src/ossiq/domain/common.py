@@ -108,6 +108,7 @@ class Command(Enum):
     HTML = "html"
     INFO = "info"
     ADD = "add"
+    CHECK = "check"
     PLAN = "plan"
     APPLY = "apply"
     UPDATE_CONTEXT = "update-context"

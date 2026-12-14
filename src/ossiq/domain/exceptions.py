@@ -120,6 +120,13 @@ class UnableLoadPackage(ApplicationError):
         super().__init__(f"Unable to load package: {package}")
 
 
+class PackageNotOnRegistry(UnableLoadPackage):
+    """Every registry answered "not found" for the one package asked about: the name is wrong, or private."""
+
+    title = "Package Not Found"
+    hint = "Check the spelling. A private package needs the registry login its project already uses."
+
+
 class RegistryAuthError(ApplicationError):
     """A registry refused every package request, so the credential (or the lack of one) is the cause."""
 
