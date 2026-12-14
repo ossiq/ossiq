@@ -20,7 +20,7 @@ from ossiq.domain.common import (
     SourceFetch,
 )
 from ossiq.domain.cve import CVE, Severity
-from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
+from ossiq.domain.exceptions import PackageNotOnRegistry, RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.package import Package
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import EgressService, PrivateNames
@@ -892,8 +892,18 @@ class TestPrefetchPackagesInfoStopRule:
     def test_a_registry_that_found_nothing_keeps_the_old_error(self):
         registry = self.registry({"a": DegradeReason.NOT_FOUND, "b": DegradeReason.REJECTED})
 
-        with pytest.raises(UnableLoadPackage):
+        with pytest.raises(UnableLoadPackage) as raised:
             prefetch_packages_info(registry, ["a", "b"])
+
+        assert not isinstance(raised.value, PackageNotOnRegistry)
+
+    def test_a_name_every_registry_answered_not_found_for_says_so(self):
+        registry = self.registry({"a": DegradeReason.NOT_FOUND})
+
+        with pytest.raises(PackageNotOnRegistry) as raised:
+            prefetch_packages_info(registry, ["a"])
+
+        assert raised.value.package == "a"
 
     def test_a_registry_that_delivered_something_does_not_stop_the_scan(self):
         registry = MagicMock()

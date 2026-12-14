@@ -26,7 +26,7 @@ from ossiq.domain.common import (
     normalize_dist_name,
 )
 from ossiq.domain.cve import CVE
-from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
+from ossiq.domain.exceptions import PackageNotOnRegistry, RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.package import Package
 from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import Dependency
@@ -147,7 +147,8 @@ def prefetch_packages_info(
     Raises:
         RegistryAuthError: A registry answered 401 to the packages it was asked about and served
             none, even when another registry (the default one, beside a scoped one) served the rest.
-        UnableLoadPackage: The registries returned none for another reason (not found, unreachable).
+        PackageNotOnRegistry: Every package asked about came back "not found" and none was served.
+        UnableLoadPackage: The registries returned none for another reason (unreachable, refused).
     """
     unique = list(dict.fromkeys(canonical_names))
     fetch = packages_registry.packages_info_batch(unique)
@@ -166,7 +167,10 @@ def prefetch_packages_info(
             raise RegistryAuthError(urlsplit(url).hostname or url, registry_refusal_hint(packages_registry, url))
     if unique and not fetch.data:
         # Nothing came back: one error beats a report with no packages in it.
-        raise UnableLoadPackage(next(iter(fetch.failed)))
+        first = next(iter(fetch.failed))
+        if all(reason is DegradeReason.NOT_FOUND for reason in fetch.failed.values()):
+            raise PackageNotOnRegistry(first)
+        raise UnableLoadPackage(first)
     return fetch
 
 
