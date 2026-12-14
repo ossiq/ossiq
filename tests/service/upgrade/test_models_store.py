@@ -77,6 +77,16 @@ def test_a_session_file_written_by_0_1_15_still_loads() -> None:
     assert session_from_json(json.dumps(data)) == original
 
 
+def test_a_session_file_written_before_the_step_flags_still_loads_with_both_off() -> None:
+    original = session(StepStatus.COMPLETED, StepStatus.PENDING)
+    data = json.loads(session_to_json(original))
+    for step in data["steps"]:
+        for package in step["packages"]:
+            del package["crosses_major"], package["widens_constraint"]
+
+    assert session_from_json(json.dumps(data)) == original
+
+
 def test_the_current_step_is_the_first_one_not_finished() -> None:
     current = session(
         StepStatus.COMPLETED, StepStatus.SKIPPED, StepStatus.AWAITING_REFACTOR, StepStatus.PENDING

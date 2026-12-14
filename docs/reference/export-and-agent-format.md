@@ -216,6 +216,10 @@ place of the console report. `ossiq update-context` always prints one. The
 [MCP tools](#mcp-tools) return the same shapes. To set an agent up, see
 [Coding agents](../getting-started.md#coding-agents).
 
+`info`, `add`, `status` and `upgrade` print `schema_version`, `1` today, as their first field, and so do
+the MCP tools that return those decisions. It goes up when a release renames or removes a field an
+agent reads, or changes what one means. A new field leaves it alone. `update-context` has no version yet.
+
 ### `next_action`
 
 Every decision leads with a `next_action` string.

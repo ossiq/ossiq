@@ -61,3 +61,5 @@ class UpgradeView:
     """The step needs the user: tests failed, the install was refused, or the target moved."""
     plan: UpdatePlan | None = None
     """The plan the queue came from, so a renderer can show what it holds back. Set by `plan` and `start`."""
+    lists_steps: bool = False
+    """Show every step of the session, not only the open one. Set by `plan` and `status`."""

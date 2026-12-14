@@ -221,8 +221,9 @@ uv and your test command goes to stderr, so stdout stays valid JSON.
 The loop for an agent:
 
 1. `ossiq upgrade start --format agent --test-command "npm test"`, then read `step.packages`. Each
-   direct package carries `update` (the entry `status --format agent` prints), `update_context` and
-   `changelog` with its `breaking` items and `migration_guides`.
+   package has `from`, `to`, `cves` and the flags `is_security`, `needs_ack`, `crosses_major` and
+   `requires_constraint_widening`. A direct package also has `breaking_change`, `engine_compatible`
+   and a `changelog` summary: `risk_level`, `breaking_change` and `migration_guides`.
 2. `ossiq upgrade apply --format agent`.
 3. On exit status 3, read `step.last_test.output_tail`, fix the code, and run
    `ossiq upgrade test --format agent` until it exits 0.
@@ -231,8 +232,13 @@ The loop for an agent:
    that make sense next.
 
 `outcome` is `IN_PROGRESS` while a step is open and `COMPLETED` once you have kept or skipped every step.
-The session ends as `FINISHED` or `ABORTED`. `NOTHING_TO_DO` means the plan is empty. `ossiq upgrade changelog --format agent` adds the whole
-changelog as `changelogs[].markdown`. [`ossiq install skills`](../reference/commands.md#install-skills)
+The session ends as `FINISHED` or `ABORTED`. `NOTHING_TO_DO` means the plan is empty.
+`ossiq upgrade changelog --format agent` adds the breaking items (`changelogs[].breaking`) and the
+whole changelog (`changelogs[].markdown`).
+
+Every document starts with `schema_version`, which is `1`. `steps` lists the whole queue only in
+the output of `plan` and `status`; elsewhere it is `null`, and `session.pending` counts the steps
+left. [`ossiq install skills`](../reference/commands.md#install-skills)
 teaches Claude Code, Codex and Copilot this loop.
 
 ## Set defaults for the project

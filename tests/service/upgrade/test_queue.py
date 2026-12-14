@@ -233,3 +233,28 @@ def test_a_step_remembers_a_cve_fix_and_a_move_that_needs_acknowledging() -> Non
     flags = {p.name: (p.is_security, p.needs_ack) for step in queue_of(plan) for p in step}
 
     assert flags == {"fix": (True, False), "wide": (False, True), "broken": (False, True), "plain": (False, False)}
+
+
+def test_a_step_remembers_whether_a_move_crosses_a_major_and_whether_it_widens_the_range() -> None:
+    plan = plan_of(
+        [
+            entry("minor", target="1.1.0"),
+            entry("major"),
+            entry("wide", target="1.2.0", widens_constraint=True),
+            entry("broken", target="1.3.0", carries_known_break=True),
+        ]
+    )
+    sizes = {"1.1.0": MINOR, "1.2.0": MINOR, "1.3.0": MINOR}
+
+    flags = {p.name: (p.crosses_major, p.widens_constraint) for step in queue_of(plan, sizes=sizes) for p in step}
+
+    # A known break asks for acknowledgement (needs_ack) without widening the range.
+    assert flags == {"minor": (False, False), "major": (True, False), "wide": (False, True), "broken": (False, False)}
+
+
+def test_a_peer_repair_never_crosses_a_major_for_its_target_is_a_range() -> None:
+    repair = PeerRepair(package="peer", spec="^9", is_dev=False, requirers=("a",))
+
+    ((step,),) = queue_of(plan_of([], peer_repairs=[repair]))
+
+    assert (step.crosses_major, step.widens_constraint) == (False, False)

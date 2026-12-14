@@ -91,7 +91,12 @@ def require_step(session: UpgradeSession, *statuses: StepStatus) -> UpgradeStep:
     return step
 
 
-def sync_step(step: UpgradeStep, plan: UpdatePlan) -> UpgradeStep:
+def version_bump(sources: ProjectSources) -> Callable[[str, str], int]:
+    """The size of a move as a version-difference index, by the project's own registry rules."""
+    return lambda current, target: sources.packages_registry.difference_versions(current, target).diff_index
+
+
+def sync_step(step: UpgradeStep, plan: UpdatePlan, bump: Callable[[str, str], int]) -> UpgradeStep:
     """Bring a step in line with a fresh plan; a step left with nothing to move is skipped.
 
     An earlier step may already have moved a package, and a newer release may have appeared. That
@@ -104,7 +109,7 @@ def sync_step(step: UpgradeStep, plan: UpdatePlan) -> UpgradeStep:
         if not still:
             return dataclasses.replace(step, status=StepStatus.SKIPPED, note="no longer needed")
         return dataclasses.replace(step, removes_overrides=still)
-    fresh = step_packages(plan, plan.all_entries)
+    fresh = step_packages(plan, plan.all_entries, bump)
     kept = [fresh[package.move_key] for package in step.packages if package.move_key in fresh]
     if not kept:
         return dataclasses.replace(step, status=StepStatus.SKIPPED, note="no longer recommended")
@@ -147,7 +152,7 @@ def pending_view(
     sources, scan, plan = planned or env.plan(session.options)
     notes = []
     while (step := session.current) is not None:
-        synced = sync_step(step, plan)
+        synced = sync_step(step, plan, version_bump(sources))
         session = session.with_step(synced)
         if synced.status is not StepStatus.SKIPPED:
             break
@@ -255,7 +260,7 @@ def queue_session(
     steps = build_queue(
         plan,
         epss,
-        lambda current, target: sources.packages_registry.difference_versions(current, target).diff_index,
+        version_bump(sources),
         parents,
         package=package,
         limit=None if limit is None else max(0, limit - len(cleanup)),
@@ -349,7 +354,7 @@ def plan(env: UpgradeEnv, options: PlanOptions, planned: Planned | None = None) 
     session, planned = queue_session(env, options, planned=planned)
     if not session.steps:
         return nothing_to_do(planned[2])
-    return UpgradeView(Outcome.PLANNED, session, None, plan=planned[2])
+    return UpgradeView(Outcome.PLANNED, session, None, plan=planned[2], lists_steps=True)
 
 
 def start(
@@ -389,13 +394,14 @@ def start(
 
 
 def status(env: UpgradeEnv, path: str) -> UpgradeView:
-    """Show the current step: its preview while pending, its test result once applied."""
+    """Show the current step: its preview while pending, its test result once applied; with the whole queue."""
     root = Path(path)
     session = store.load(root)
     step = session.current
-    if step is None or step.status is StepStatus.PENDING:
-        return pending_view(env, root, session)
-    return applied_view(session)
+    view = (
+        pending_view(env, root, session) if step is None or step.status is StepStatus.PENDING else applied_view(session)
+    )
+    return dataclasses.replace(view, lists_steps=True)
 
 
 def changelog(env: UpgradeEnv, path: str) -> UpgradeView:
@@ -457,7 +463,7 @@ def apply(env: UpgradeEnv, path: str) -> UpgradeView:
     planned = env.plan(session.options)
     sources, _, plan = planned
 
-    synced = sync_step(step, plan)
+    synced = sync_step(step, plan, version_bump(sources))
     if (synced.status, moves_of(synced)) != (step.status, moves_of(step)):
         return pending_view(
             env,

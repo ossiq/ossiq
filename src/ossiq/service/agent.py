@@ -53,6 +53,10 @@ from ossiq.strategy.motive import is_qualifying_score
 # (and lazy) carrier; the type alias documents intent without a dataclass.
 AgentDecision = dict[str, Any]
 
+# The skills ship apart from the CLI (skills.sh), so they check this before trusting a payload's shape.
+# Bump it when a key an agent reads is renamed, removed or changes meaning; adding a key does not.
+AGENT_SCHEMA_VERSION = 1
+
 DO_NOT_INSTALL = "do not install"
 INSTALL_WITH_CAUTION = "install with caution"
 INSTALL = "install"
@@ -134,6 +138,7 @@ def build_add_decide(detail: PackageDetailResult, requested_version: str | None 
     ladder = first.compatibility if (not detail.is_prospective and first) else CompatibilityFacts()
 
     result: AgentDecision = {
+        "schema_version": AGENT_SCHEMA_VERSION,
         "operation": "add",
         "registry": detail.packages_registry.lower(),
         "package": package_name,
@@ -538,6 +543,7 @@ def build_update_decide(scan: ScanResult, update_strategy: str | None = None) ->
     direct_records = scan.production_packages + scan.optional_packages
     entries = [build_update_entry(record, scan.engine_context) for record in direct_records]
     result: AgentDecision = {
+        "schema_version": AGENT_SCHEMA_VERSION,
         "operation": "update",
         "registry": scan.packages_registry.lower(),
         "next_action": headline_next_action(entries),

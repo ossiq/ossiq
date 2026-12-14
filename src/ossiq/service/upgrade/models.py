@@ -48,6 +48,10 @@ class StepPackage:
     """The scan kept the package's name off public services, whatever the project's config says now."""
     needs_ack: bool = False
     """The move widens the declared range or carries a known break: what `upgrade all` asks about once."""
+    widens_constraint: bool = False
+    """The target lies outside the declared range. Kept apart from `needs_ack`, which a known break sets too."""
+    crosses_major: bool = False
+    """The move changes the major version; set once by the queue, so no surface recomputes it."""
 
 
 @dataclass(frozen=True)

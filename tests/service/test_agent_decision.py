@@ -156,6 +156,8 @@ def test_add_install_when_clean_and_at_latest():
     assert decision["recommended_version"] == "2.0.0"
     assert decision["operation"] == "add"
     assert decision["registry"] == "pypi"
+    # The skills ship apart from the CLI, so the version leads: a reader checks it before the rest.
+    assert list(decision)[0] == "schema_version" and decision["schema_version"] == 1
 
 
 def test_add_caution_on_single_maintainer():
@@ -212,6 +214,7 @@ def test_update_no_action_when_nothing_actionable():
     assert entry["reasons"] == []
     assert entry["cves"] == []
     assert "verdict" not in decision
+    assert list(decision)[0] == "schema_version" and decision["schema_version"] == 1
 
 
 def test_update_no_action_entry_still_carries_the_full_version_picture():

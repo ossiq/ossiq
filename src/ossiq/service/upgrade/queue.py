@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from ossiq.domain.update_plan import PeerRepair, TransitiveImpact, UpdateEntry, UpdatePlan
+from ossiq.domain.version import VERSION_DIFF_MAJOR
 from ossiq.sequence.steps import group_steps
 from ossiq.service.upgrade.models import StepPackage
 
@@ -14,7 +15,7 @@ def repair_key(repair: PeerRepair) -> str:
     return f"peer-repair:{repair.package}"
 
 
-def step_package(entry: UpdateEntry) -> StepPackage:
+def step_package(entry: UpdateEntry, bump: Callable[[str, str], int]) -> StepPackage:
     return StepPackage(
         move_key=entry.move_key,
         name=entry.identity,
@@ -25,6 +26,8 @@ def step_package(entry: UpdateEntry) -> StepPackage:
         is_security=entry.is_security,
         is_private=entry.is_private,
         needs_ack=entry.widens_constraint or entry.carries_known_break,
+        widens_constraint=entry.widens_constraint,
+        crosses_major=bump(entry.current_version, entry.recommended_version) >= VERSION_DIFF_MAJOR,
     )
 
 
@@ -41,9 +44,11 @@ def repair_package(repair: PeerRepair) -> StepPackage:
     )
 
 
-def step_packages(plan: UpdatePlan, entries: Iterable[UpdateEntry]) -> dict[str, StepPackage]:
+def step_packages(
+    plan: UpdatePlan, entries: Iterable[UpdateEntry], bump: Callable[[str, str], int]
+) -> dict[str, StepPackage]:
     """Every move of the plan by move key: *entries* in the order given, then the peer repairs."""
-    packages = {entry.move_key: step_package(entry) for entry in entries}
+    packages = {entry.move_key: step_package(entry, bump) for entry in entries}
     packages.update({repair_key(repair): repair_package(repair) for repair in plan.peer_repairs})
     return packages
 
@@ -114,7 +119,7 @@ def build_queue(
         return (e.install_pass, not e.is_security, -epss.get(e.package_name, 0.0), bump_size, e.identity, e.move_key)
 
     entries = {e.move_key: e for e in sorted(plan.all_entries, key=order)}
-    packages = step_packages(plan, entries.values())
+    packages = step_packages(plan, entries.values(), bump)
     repairs = {repair_key(repair): repair for repair in plan.peer_repairs}
     ranked = list(enumerate(group_steps(list(packages), step_links(plan))))
 

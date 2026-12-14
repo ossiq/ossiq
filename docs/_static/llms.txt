@@ -10,7 +10,7 @@ OSS IQ is a Software Composition Analysis (SCA) tool for platform engineers and 
 - Cross-references the registry the project installs from (npm, PyPI, or a private registry or mirror), CVE databases, GitHub repository details and changelog IQ maintenance verdicts; `--disable-ossiq-api` keeps a scan on the registries, OSV, EPSS and GitHub and measures maintenance on your machine
 - Reports a next action per package, plus a repository-stability verdict (`retain`, `patch`, `refactor` or `evict`) built from exploit probability and upstream maintenance
 - Supports JavaScript (npm, pnpm) and Python (uv, pip lock, pip) ecosystems
-- Outputs reports as terminal console, HTML, JSON, or a compact agent format
+- Outputs reports as terminal console, HTML, JSON, or a versioned, compact agent format
 - Findings never change the exit code; gate CI with your own check over the `ossiq export` JSON
 
 ## Commands

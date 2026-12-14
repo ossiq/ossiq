@@ -359,6 +359,21 @@ def test_status_survives_a_new_process(project: Project) -> None:
     assert "test" in view.commands
 
 
+def test_a_step_keeps_crosses_major_through_a_re_plan_and_only_plan_and_status_list_the_queue(
+    project: Project,
+) -> None:
+    started = start(project)
+    assert started.step is not None and not started.lists_steps
+    assert all(p.crosses_major for p in started.step.packages)
+
+    shown = engine.status(env_for(project), str(project.root))
+
+    # `status` re-plans through sync_step, which rebuilds each package: the flag must come out of that too.
+    assert shown.lists_steps and shown.step is not None
+    assert all(p.crosses_major for p in shown.step.packages)
+    assert engine.plan(env_for(project), options(project)).lists_steps
+
+
 def test_changelog_fetches_the_range_of_each_direct_package_of_the_step(project: Project) -> None:
     from ossiq.domain.changelog import ChangelogStatus, RangeChangelog
 

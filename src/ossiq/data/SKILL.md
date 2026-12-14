@@ -66,6 +66,7 @@ Example output:
 
 ```json
 {
+  "schema_version": 1,
   "operation": "add",
   "registry": "pypi",
   "package": "requests",
@@ -111,6 +112,7 @@ Example output:
 
 ```json
 {
+  "schema_version": 1,
   "operation": "update",
   "registry": "npm",
   "update_strategy": "standard",
@@ -374,19 +376,26 @@ apply the whole plan at once. Step through it, so one failing package stops one 
 ```
 
 Every `upgrade` subcommand takes `--format agent` and prints one JSON document on stdout; npm,
-uv and the test command write to stderr. `start` runs the test command once first and refuses to
+uv and the test command write to stderr. Every agent document starts with `schema_version`; this
+guide describes version `1`, so stop and tell the user if you read another. `start` runs the test command once first and refuses to
 begin if it already fails, so a failure later always belongs to the step you just applied. Ask the
 user to commit or stash first, so your code edits are easy to revert: `rollback` and `abort`
 restore only the manifest and the lockfile, never code.
 
-Read `step.packages` before you apply. Each direct package carries `update` (the entry
-`{{ossiq}} status --format agent` prints), `update_context` (module-system and engine breaks)
-and `changelog`: `risk_level`, the `breaking` items by version, and `migration_guides` to open
-when the step is a major bump. `changelog.status` other than `ok` means the changelog was not
-available; read the release notes yourself. `off` means changelog IQ is switched off
-(`--disable-ossiq-api`) and `changelog.web_url` is the registry's release history: open it and read
-the changes between the installed and target versions. Run `{{ossiq}} upgrade changelog --format agent`
-for the whole text as `changelogs[].markdown`.
+Read `step.packages` before you apply. Each package has `from`, `to`, `cves` (ids), `is_security`
+(a CVE fix), `needs_ack` (it widens the declared range or carries a known break),
+`requires_constraint_widening` (`to` lies outside the declared range), `crosses_major` and
+`is_repair` (it adds a missing peer, and `to` is a range). A direct package also has
+`breaking_change` (the module-system break the target carries, or `null`), `engine_compatible`
+(`false` when the runtime the scan checked does not meet the target's engine requirement) and
+`changelog`: `risk_level`, `breaking_change` and `migration_guides` to open when `crosses_major`
+is `true`. `changelog.status` other than `ok` means the changelog was not available; read the
+release notes yourself. `off` means changelog IQ is switched off (`--disable-ossiq-api`) and
+`changelog.web_url` is the registry's release history: open it and read the changes between the
+installed and target versions. When `changelog.breaking_change` is `true`, run
+`{{ossiq}} upgrade changelog --format agent` for the breaking items by version
+(`changelogs[].breaking`) and the whole text (`changelogs[].markdown`). The full entry of a
+package, with its ladder, motives and health, is what `{{ossiq}} status --format agent` prints.
 
 Then loop:
 
@@ -409,6 +418,8 @@ is still open then, and `commands` is `finish` and `abort`. Run `finish` to keep
 it holds the session.
 
 To see the steps without starting a session, run `{{ossiq}} upgrade plan <project_path> --format agent`.
-It prints `outcome` `PLANNED` and `steps`, each package with `is_security` (a CVE fix) and
-`needs_ack` (it widens the declared range or carries a known break), and changes nothing. Every
-`upgrade` response also carries `held_cve_fixes`; ask the user before you run its `command`.
+It prints `outcome` `PLANNED` and `steps`, each package with `is_security` (a CVE fix),
+`needs_ack` (it widens the declared range or carries a known break) and `crosses_major`, and
+changes nothing. `steps` is `null` in a response that is not asked for the queue; only `plan` and
+`status` list it, and `session.pending` counts the steps left. Every `upgrade` response also
+carries `held_cve_fixes`; ask the user before you run its `command`.

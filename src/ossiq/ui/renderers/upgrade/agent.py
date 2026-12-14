@@ -9,14 +9,14 @@ from typing import Any
 
 from ossiq.domain.changelog import RangeChangelog
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.service.agent import build_update_entry, cve_summary, held_cve_fix_summary
+from ossiq.service.agent import AGENT_SCHEMA_VERSION, held_cve_fix_summary
 from ossiq.service.upgrade.models import StepPackage, StepStatus, UpgradeSession, UpgradeStep
 from ossiq.service.upgrade.view import PackagePreview, StepPreview, UpgradeView
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
 
 
 def changelog_payload(changelog: RangeChangelog, *, full: bool = False) -> dict[str, Any]:
-    """The summary of a changelog; the whole UCS document too when *full* (it is inert text, safe to read)."""
+    """The flags of a changelog; with *full*, its breaking items and the whole UCS document (inert text) too."""
     payload: dict[str, Any] = {
         "status": changelog.status.value,
         "detail": changelog.detail,
@@ -24,15 +24,15 @@ def changelog_payload(changelog: RangeChangelog, *, full: bool = False) -> dict[
         "breaking_change": changelog.breaking_change,
         "security_fix": changelog.security_fix,
         "cve_references": list(changelog.cve_references),
-        "breaking": [
-            {"version": i.version, "category": i.category, "text": i.text, "references": list(i.references)}
-            for i in changelog.breaking_items
-        ],
         "migration_guides": [dataclasses.asdict(guide) for guide in changelog.guides],
-        "source_url": changelog.source_url,
         "web_url": changelog.web_url,
     }
     if full:
+        payload["breaking"] = [
+            {"version": i.version, "category": i.category, "text": i.text, "references": list(i.references)}
+            for i in changelog.breaking_items
+        ]
+        payload["source_url"] = changelog.source_url
         payload["markdown"] = changelog.markdown
     return payload
 
@@ -44,29 +44,36 @@ def move_payload(package: StepPackage) -> dict[str, Any]:
         "is_repair": package.is_repair,
         "is_security": package.is_security,
         "needs_ack": package.needs_ack,
+        "crosses_major": package.crosses_major,
+        "requires_constraint_widening": package.widens_constraint,
         "from": package.current,
         "to": package.target,
     }
 
 
-def package_payload(item: PackagePreview, preview: StepPreview) -> dict[str, Any]:
+def package_payload(item: PackagePreview) -> dict[str, Any]:
+    """A move plus what the next decision needs; the rest is `ossiq status` and `upgrade changelog`."""
     payload = move_payload(item.package)
     if item.record is None:
         return payload
+    payload["cves"] = [cve.id for cve in item.record.cve]
     if item.package.is_direct:
-        payload["update"] = build_update_entry(item.record, preview.engine_context)
-        payload["update_context"] = item.update_context
+        context = item.update_context
+        # Same guard as the console's "What changes" block; null here reads as it does for a clean target.
+        if context and "error" not in context:
+            payload["breaking_change"] = context["breaking_change"]
+            payload["engine_compatible"] = context["engine"]["compatible"]
+        else:
+            payload["breaking_change"] = payload["engine_compatible"] = None
         payload["changelog"] = changelog_payload(item.changelog) if item.changelog else None
-    else:
-        payload["cves"] = [cve_summary(cve) for cve in item.record.cve]
-        if item.changelog:
-            payload["changelog"] = changelog_payload(item.changelog)
+    elif item.changelog:
+        payload["changelog"] = changelog_payload(item.changelog)
     return payload
 
 
 def step_payload(step: UpgradeStep, preview: StepPreview | None) -> dict[str, Any]:
     if preview:
-        packages = [package_payload(item, preview) for item in preview.packages]
+        packages = [package_payload(item) for item in preview.packages]
     else:
         packages = [move_payload(package) for package in step.packages]
     payload: dict[str, Any] = {
@@ -98,11 +105,15 @@ def session_payload(session: UpgradeSession, step: UpgradeStep | None) -> dict[s
 
 def view_payload(view: UpgradeView) -> dict[str, Any]:
     return {
+        "schema_version": AGENT_SCHEMA_VERSION,
         "outcome": view.outcome.value,
         "needs_attention": view.attention,
         "message": view.message,
         "session": session_payload(view.session, view.step) if view.session else None,
-        "steps": [step_payload(step, None) for step in view.session.steps] if view.session else [],
+        # Null, not empty: an empty list would read as "no steps left". `session.pending` counts them.
+        "steps": [step_payload(step, None) for step in view.session.steps]
+        if view.session and view.lists_steps
+        else None,
         "step": step_payload(view.step, view.preview) if view.step else None,
         "changelogs": [
             {"name": package.name, "from": package.current, "to": package.target, **changelog_payload(c, full=True)}

@@ -6,6 +6,7 @@ import dataclasses
 import json
 import os
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any, cast
 
 from ossiq.domain.changelog import ChangelogItem, ChangelogStatus, MigrationGuide, RangeChangelog
@@ -73,7 +74,7 @@ def held_plan() -> UpdatePlan:
 
 
 def planned_view(*steps: UpgradeStep, plan: UpdatePlan | None = None) -> UpgradeView:
-    return UpgradeView(Outcome.PLANNED, session(*steps), None, plan=plan)
+    return UpgradeView(Outcome.PLANNED, session(*steps), None, plan=plan, lists_steps=True)
 
 
 def marked_steps() -> tuple[UpgradeStep, ...]:
@@ -124,6 +125,7 @@ def test_agent_output_has_the_same_top_level_keys_in_every_state(capsys) -> None
 
     assert shapes == {
         (
+            "schema_version",
             "outcome",
             "needs_attention",
             "message",
@@ -153,6 +155,9 @@ def test_agent_planned_view_lists_every_step_with_its_markers(capsys) -> None:
 def test_agent_pending_step_lists_every_package_with_its_move(capsys) -> None:
     payload = render_agent(pending_view(), capsys)
 
+    assert payload["schema_version"] == 1
+    # The queue is for `plan` and `status`; an open step already says how many are left.
+    assert payload["steps"] is None
     assert payload["session"]["step"] == 1 and payload["session"]["total_steps"] == 2
     assert payload["session"]["pending"] == 2
     assert [(p["name"], p["is_direct"], p["from"], p["to"]) for p in payload["step"]["packages"]] == [
@@ -196,6 +201,57 @@ def test_agent_changelog_view_carries_the_whole_document(capsys) -> None:
         }
     ]
     assert entry["migration_guides"] == [{"version": "2.0.0", "title": "Upgrading", "url": "https://example.com/up"}]
+
+
+def previewed_package(item: PackagePreview, capsys) -> dict[str, Any]:
+    step = UpgradeStep(1, StepStatus.PENDING, (item.package,))
+    preview = StepPreview(packages=(item,), engine_context=cast(Any, None))
+    view = UpgradeView(Outcome.IN_PROGRESS, session(step), step, preview=preview, commands=("apply",))
+    return render_agent(view, capsys)["step"]["packages"][0]
+
+
+def test_agent_direct_package_carries_the_decision_fields_and_not_the_blobs(capsys) -> None:
+    record = cast(Any, SimpleNamespace(cve=[SimpleNamespace(id="CVE-2024-1")]))
+    context = {"breaking_change": "cjs -> esm", "engine": {"compatible": False}}
+    move = dataclasses.replace(package("zod"), crosses_major=True, widens_constraint=True)
+
+    item = previewed_package(PackagePreview(move, record, None, context, CHANGELOG), capsys)
+
+    assert (item["crosses_major"], item["requires_constraint_widening"]) == (True, True)
+    assert (item["breaking_change"], item["engine_compatible"]) == ("cjs -> esm", False)
+    assert item["cves"] == ["CVE-2024-1"]
+    assert not {"update", "update_context"} & item.keys()
+
+
+def test_agent_step_changelog_keeps_the_flags_and_leaves_the_text_to_upgrade_changelog(capsys) -> None:
+    record = cast(Any, SimpleNamespace(cve=[]))
+
+    changelog = previewed_package(PackagePreview(package("zod"), record, None, None, CHANGELOG), capsys)["changelog"]
+
+    assert (changelog["risk_level"], changelog["breaking_change"], changelog["security_fix"]) == ("HIGH", True, True)
+    assert changelog["migration_guides"] == [
+        {"version": "2.0.0", "title": "Upgrading", "url": "https://example.com/up"}
+    ]
+    assert changelog["web_url"] == CHANGELOG.web_url
+    assert not {"breaking", "source_url", "markdown"} & changelog.keys()
+
+
+def test_agent_package_without_a_usable_context_has_null_verdict_fields(capsys) -> None:
+    record = cast(Any, SimpleNamespace(cve=[]))
+    context = {"package": "zod", "error": "no recommendation available"}
+
+    item = previewed_package(PackagePreview(package("zod"), record, None, context), capsys)
+
+    assert item["breaking_change"] is None and item["engine_compatible"] is None
+
+
+def test_agent_transitive_package_carries_its_cves_and_no_verdict_fields(capsys) -> None:
+    record = cast(Any, SimpleNamespace(cve=[SimpleNamespace(id="CVE-2024-2")]))
+
+    item = previewed_package(PackagePreview(package("helper", direct=False), record, None, None), capsys)
+
+    assert item["cves"] == ["CVE-2024-2"]
+    assert not {"breaking_change", "engine_compatible", "changelog"} & item.keys()
 
 
 def test_console_shows_the_queue_the_changelog_summary_and_the_next_commands(capsys) -> None:
