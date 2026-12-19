@@ -154,9 +154,13 @@ jobs:
           import zipfile
 
           REQUIRED = [
-              "ossiq/data/SKILL.md",
-              "ossiq/data/popular_npm.json",
-              "ossiq/data/popular_pypi.json",
+              "ossiq/data/skills/ossiq-add/SKILL.md",
+              "ossiq/data/skills/ossiq-status/SKILL.md",
+              "ossiq/data/skills/ossiq-security/SKILL.md",
+              "ossiq/data/skills/ossiq-upgrade/SKILL.md",
+              "ossiq/data/skills/shared/no_raw_installs.md",
+              "ossiq/data/skills/shared/session_loop.md",
+              "ossiq/data/skills/shared/github_login.md",
               "ossiq/ui/html_templates/spa_app.html",
               "ossiq/ui/renderers/export/schemas/export_schema_v1.5.json",
               "ossiq/ui/renderers/export/schemas/export_schema_v1.6.json",
@@ -185,9 +189,13 @@ jobs:
           from importlib.resources import files
 
           RESOURCES = [
-              ("ossiq.data", "SKILL.md"),
-              ("ossiq.data", "popular_npm.json"),
-              ("ossiq.data", "popular_pypi.json"),
+              ("ossiq.data", "skills/ossiq-add/SKILL.md"),
+              ("ossiq.data", "skills/ossiq-status/SKILL.md"),
+              ("ossiq.data", "skills/ossiq-security/SKILL.md"),
+              ("ossiq.data", "skills/ossiq-upgrade/SKILL.md"),
+              ("ossiq.data", "skills/shared/no_raw_installs.md"),
+              ("ossiq.data", "skills/shared/session_loop.md"),
+              ("ossiq.data", "skills/shared/github_login.md"),
               ("ossiq.ui.html_templates", "spa_app.html"),
               ("ossiq.ui.renderers.export.schemas", "export_schema_v1.5.json"),
               ("ossiq.ui.renderers.export.schemas", "export_schema_v1.6.json"),

@@ -15,7 +15,7 @@ PROJECT_ROOT = Path(SPECPATH).parent.parent
 ENTRYPOINT = PROJECT_ROOT / "packaging" / "pyinstaller" / "entrypoint.py"
 
 # The package reads these through importlib.resources, so PyInstaller's import
-# analysis cannot see them. Covers ossiq/data/SKILL.md, the HTML templates
+# analysis cannot see them. Covers ossiq/data/skills/, the HTML templates
 # (including the ~640 KB spa_app.html) and the JSON export schemas.
 datas = collect_data_files("ossiq")
 

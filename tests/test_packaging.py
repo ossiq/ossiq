@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from ossiq.commands.install import SKILL_FRAGMENTS, SKILL_NAMES
 from ossiq.ui.auth import BACKEND_LABELS
 from ossiq.ui.renderers.export.json_schema_registry import SchemaRegistry
 
@@ -27,9 +28,8 @@ BINARY_BUILD_WORKFLOW = PROJECT_ROOT / ".github" / "workflows" / "reusable-build
 
 # Every non-Python file the package reads at runtime through importlib.resources.
 PACKAGED_DATA = [
-    ("ossiq.data", "SKILL.md"),
-    ("ossiq.data", "popular_npm.json"),
-    ("ossiq.data", "popular_pypi.json"),
+    *(("ossiq.data", f"skills/{name}/SKILL.md") for name in SKILL_NAMES),
+    *(("ossiq.data", f"skills/shared/{name}.md") for name in SKILL_FRAGMENTS),
     ("ossiq.ui.html_templates", "spa_app.html"),
     ("ossiq.ui.html_templates", "filter_format_highlight_days.html"),
     ("ossiq.ui.html_templates", "tag_versions_difference.html"),
@@ -48,7 +48,7 @@ def test_console_script_is_named_ossiq():
     """The command must match the distribution name so `uvx ossiq` resolves it."""
     scripts = [ep for ep in importlib.metadata.entry_points(group="console_scripts") if ep.name == "ossiq"]
     assert scripts, "no `ossiq` console script is registered"
-    assert scripts[0].value == "ossiq.cli:app"
+    assert scripts[0].value == "ossiq.__main__:main"
 
 
 def test_console_script_loads():
