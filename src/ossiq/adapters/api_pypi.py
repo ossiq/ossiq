@@ -449,7 +449,7 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
             deprecation_message=(project_status or {}).get("reason"),
             # license intentionally omitted — PyPI classifiers map is unreliable
             # (e.g. "BSD License" → BSD-2-Clause, wrong for BSD-3-Clause packages like Django).
-            # ScanRecord falls back to prefetched_repository.license (GitHub) which is accurate.
+            # ScanRecord falls back to the repository's license from changelog IQ, which is accurate.
             # maintainers_count omitted — PyPI only exposes author_email metadata,
             # not actual upload collaborators. npm exposes real accounts; PyPI does not.
         )

@@ -22,8 +22,8 @@ from ossiq.domain.package import Package
 from ossiq.domain.packages_manager import PackageManagerCli
 from ossiq.domain.privacy import PrivateNames
 from ossiq.domain.project import ConstraintSource, InstalledCopy, PeerRequirement, UnresolvedPeer
-from ossiq.domain.provenance import ProvenanceFacts, SourceLevel
-from ossiq.domain.repository import Repository
+from ossiq.domain.provenance import ProvenanceFacts
+from ossiq.domain.repository import PackageMeta, Repository
 from ossiq.domain.update_plan import PeerRepair, RecommendationReason, TransitiveImpact
 from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.risk.maintenance import DeprecationEvidence, MaintenanceAssessment
@@ -132,13 +132,13 @@ class ScanRecord:
     """SPDX license identifiers, parsed from the package's declared license expression."""
 
     repo_url: str | None = None
-    """Source repository URL reported by the package registry."""
+    """Source repository URL: changelog IQ's when it resolved one, else what the package registry reports."""
 
     repository: Repository | None = None
     """Fetched repository metadata (stars, activity, etc.) for repo_url, if resolved."""
 
     signal_coverage: SignalCoverage = SignalCoverage.FULL
-    """Whether the GitHub-only activity channels could be read for this package, and if not, why.
+    """Whether changelog IQ could read this package's repository signals, and if not, why.
     Written once, in service.project.records.scan_record, beside repo_url and repository. Defaults
     to FULL on the same "absent means ok" convention as DataCompleteness.status_for."""
 
@@ -222,16 +222,16 @@ class ScanRecord:
     """Highest EPSS score among this package's CVEs. Computed in ossiq.risk.epss.package_epss."""
 
     stability: RepositoryStability | None = None
-    """Commit-gap dormancy and engagement-flow signals for the upstream repository. None when no
-    commit was sampled - no repo URL, a non-GitHub host, or a rate-limited fetch."""
+    """Commit-gap dormancy and engagement-flow signals for the upstream repository, as changelog IQ measured
+    them. None when it gave no verdict: a transitive dependency, a host it does not measure, the API off."""
 
     deprecation: DeprecationEvidence | None = None
     """Explicit end-of-life markers found in registry / repo metadata and the README. Populated
     in service.project.records.scan_record; None only when package metadata was unavailable."""
 
     maintenance: MaintenanceAssessment | None = None
-    """Naive-Bayes maintenance-state posterior (risk/maintenance.py). None when not one
-    observation was available. Populated in service.project.stability.populate_stability."""
+    """Maintenance-state posterior as changelog IQ measured it. None without a verdict.
+    Populated in service.project.stability.populate_stability."""
 
     triage: TriageResult | None = None
     """Recommended action from the EPSS x maintenance matrix. Populated in service.project.stability."""
@@ -290,23 +290,12 @@ class PrefetchedData:
     packages_info: dict[str, Package]
     cve_map: dict[tuple[str, str], set[CVE]]
     versions_since_map: dict[tuple[str, str], list[PackageVersion]]
-    repositories_info: dict[str, Repository]
-    commits: dict[str, list[dict]] = field(default_factory=dict)
-    """Repo URL -> last 100 commits (event-censored sample), feeding the gap-based stability
-    estimator. Absent keys are unmeasured."""
-    activity: dict[str, dict] = field(default_factory=dict)
-    """Repo URL -> {issues, pulls, mentionable_users, pinned_titles} from the GraphQL activity
-    sample, feeding the engagement-flow trends. Absent keys are unmeasured (no token, non-GitHub
-    host, or --no-stability-responsiveness)."""
-    readmes: dict[str, str] = field(default_factory=dict)
-    """Repo URL -> the first few KB of the README, scanned for a deprecation banner. Absent keys
-    are unmeasured (no repo, non-GitHub host, or --no-stability)."""
-    source_levels: dict[str, SourceLevel] = field(default_factory=dict)
-    """Repo URL -> how well the default branch protects its history. Absent keys are unmeasured (a
-    transitive's repo, a non-GitHub host, a failed lookup, or neither --stability nor a source policy)."""
+    meta: dict[str, PackageMeta] = field(default_factory=dict)
+    """Canonical package name -> what changelog IQ says about its repository. An absent name is private or got
+    no answer."""
     remote_maintenance: dict[str, RemoteMaintenance] | None = None
-    """Canonical package name -> the verdict changelog IQ measured. None when the API was not asked
-    (--disable-ossiq-api, --cutoff-date, --no-stability); {} when it was asked and nothing came back."""
+    """Canonical package name -> the verdict changelog IQ measured. None when it was not asked
+    (--cutoff-date, --no-stability); {} when it was asked and nothing came back."""
     data_completeness: DataCompleteness = field(default_factory=DataCompleteness)
     """B4: per-step status (ok/partial/unreachable/rate_limited) for the data sources fetched
     above - see prefetch_scan_data. Carried onto ScanResult so the CLI, export, and exit-code

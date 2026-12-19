@@ -1,28 +1,30 @@
-"""Which packages the GitHub-only activity channels could say nothing about, and why.
+"""Which packages changelog IQ could say nothing about, and why.
 
-Commits, engagement flow and the README banner all come from GitHub, so `prefetch.github_only`
-drops everything else before a single request is made. That is the right call - a GitLab-hosted
-package is unmeasured, not unhealthy - but it used to leave no trace: `ScanRecord.stability`,
-`.maintenance` and `.triage` all came back None whether the package had no repository, sat on
-another host, or was a GitHub repo whose fetch failed. This module is where those three are told
-apart, once, so every surface can name the packages behind `ProjectStability.unknown_packages`.
+A package it cannot read is unmeasured, not unhealthy, but that must not be silent: `ScanRecord.stability`,
+`.maintenance` and `.triage` all come back None whether the package has no repository, sits on a host the
+server cannot read, or could not be fetched. This module is where those are told apart, once, so every surface
+can name the packages behind `ProjectStability.unknown_packages`.
 """
 
 from collections import defaultdict
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from ossiq.adapters.detectors import is_github_url
 from ossiq.domain.common import SignalCoverage
-from ossiq.domain.repository import Repository
+from ossiq.domain.repository import RepositoryStatus
 
 if TYPE_CHECKING:
     from ossiq.service.project import models
 
+UNREAD_COVERAGE = {
+    RepositoryStatus.NO_REPOSITORY: SignalCoverage.NO_REPOSITORY,
+    RepositoryStatus.UNSUPPORTED_HOST: SignalCoverage.UNSUPPORTED_HOST,
+    RepositoryStatus.UNAVAILABLE: SignalCoverage.REPOSITORY_UNAVAILABLE,
+}
+
 
 def classify_signal_coverage(
-    repo_url: str | None,
-    repository: Repository | None,
+    status: RepositoryStatus | None,
     *,
     commits_expected: bool = False,
     has_commits: bool = False,
@@ -30,33 +32,23 @@ def classify_signal_coverage(
 ) -> SignalCoverage:
     """Say whether this package's upstream signals were readable, and if not, what stopped it.
 
-    Covers both GitHub fetches a package can lose, because both count toward the scan's degraded
-    warning and neither used to be attributable: the `/repos` call every package in the graph
-    gets, and the commit history only direct dependencies get.
-
-    The repository test is keyed off `repository` rather than `stability`, which is also empty
-    under `--no-stability`. A flag the user set is not a gap in the data - which is also why
-    `commits_expected` exists rather than being inferred from an empty commit map.
+    `commits_expected` exists rather than being inferred from a missing commit sample, because a flag the
+    user set (`--no-stability`) is not a gap in the data.
 
     Args:
-        repo_url: The source repository URL the registry reported, if any.
-        repository: The fetched repository metadata for that URL, if it came back.
-        commits_expected: Whether the commit channel ran for this package at all - true only for
-            a direct dependency on a scan where stability sampling was enabled.
-        has_commits: Whether that channel returned anything for this package.
-        withheld: Whether the project keeps this package's name off GitHub, so nothing was asked.
+        status: What changelog IQ said about the repository, None when it gave no answer.
+        commits_expected: Whether a maintenance verdict was asked for this package at all - true only for
+            a direct dependency on a scan that reads verdicts.
+        has_commits: Whether that verdict came with commit statistics.
+        withheld: Whether nothing was asked, because the name is kept private.
 
     Returns:
         The coverage state, FULL when nothing was missing.
     """
     if withheld:
         return SignalCoverage.WITHHELD
-    if not repo_url:
-        return SignalCoverage.NO_REPOSITORY
-    if not is_github_url(repo_url):
-        return SignalCoverage.UNSUPPORTED_HOST
-    if repository is None:
-        return SignalCoverage.REPOSITORY_UNAVAILABLE
+    if status is not RepositoryStatus.FOUND:
+        return UNREAD_COVERAGE.get(status, SignalCoverage.REPOSITORY_UNAVAILABLE)
     if commits_expected and not has_commits:
         return SignalCoverage.ACTIVITY_UNAVAILABLE
     return SignalCoverage.FULL

@@ -10,13 +10,10 @@ GITHUB_HOSTNAME = "github.com"
 def is_github_url(repo_url: str | None) -> bool:
     """True when this URL points at github.com itself.
 
-    The single definition of the host test, shared by everything that has to agree on which
-    packages GitHub can answer for: `prefetch.github_only` decides what to fetch with it,
-    `coverage.classify_signal_coverage` decides what to report with it, and `get_repo_url` decides
-    what counts as a repository with it.
+    `is_repository_root_url` uses it to pick a repository out of PyPI's `project_urls`, and the changelog IQ
+    server uses it to decide which repositories it can measure.
 
-    Subdomains (gist., raw.githubusercontent.) are excluded: they serve neither the commits nor
-    the activity API, so treating them as GitHub would promise data no fetch can deliver.
+    Subdomains (gist., raw.githubusercontent.) are excluded: they serve no repository.
     """
     if not repo_url:
         return False

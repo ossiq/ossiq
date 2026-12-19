@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ossiq.adapters.api_npm import NPM_REGISTRY_FRONT
-from ossiq.adapters.api_pypi import PYPI_REGISTRY_FRONT
 from ossiq.clients.client_changelogiq import API_URL, fetch_range_changelog
 from ossiq.clients.common import make_session
-from ossiq.domain.changelog import ChangelogStatus, RangeChangelog
+from ossiq.domain.changelog import RangeChangelog
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.service.package import build_installed_detail, matches
 from ossiq.service.project.models import ScanRecord, ScanResult
@@ -93,25 +91,4 @@ def changelog_fetcher(
     session = make_session(pool_size)
     return lambda ecosystem, package: fetch_range_changelog(
         session, ecosystem, package.registry_name, package.current, package.target, base_url=base_url, on_wait=on_wait
-    )
-
-
-def release_history_url(ecosystem: str, registry_name: str) -> str:
-    """The registry's own page of a package's releases: where to read the changes without changelog IQ.
-
-    One rule for every package, so it needs no repository lookup. The registry page links on to the
-    repository and, where the maintainers keep one, to their changelog.
-    """
-    if ecosystem == "pypi":
-        return f"{PYPI_REGISTRY_FRONT}/project/{registry_name}/#history"
-    return f"{NPM_REGISTRY_FRONT}/package/{registry_name}?activeTab=versions"
-
-
-def release_history_fetcher() -> ChangelogFetcher:
-    """A fetcher for --disable-ossiq-api: no request, only a pointer to the registry's release history."""
-    return lambda ecosystem, package: RangeChangelog(
-        status=ChangelogStatus.OFF,
-        source_url="",
-        web_url=release_history_url(ecosystem, package.registry_name),
-        detail="changelog IQ is switched off with --disable-ossiq-api",
     )

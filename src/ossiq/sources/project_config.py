@@ -233,7 +233,10 @@ def load_private_names(path: Path | None, settings: Settings) -> PrivateNames:
         patterns=tuple(registries.get("private-packages", ())),
         routed=routed_globs(settings),
         public=tuple(registries.get("public-packages", ())),
-        shared_with=frozenset(EgressService(service) for service in registries.get("share-private-names-with", ())),
+        # shortcut: "github" is accepted and ignored, so old configs load; drop it from the schema at the next major.
+        shared_with=frozenset(
+            EgressService(service) for service in registries.get("share-private-names-with", ()) if service != "github"
+        ),
     )
 
 

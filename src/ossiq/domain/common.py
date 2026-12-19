@@ -12,17 +12,12 @@ from enum import Enum, StrEnum
 from urllib.parse import quote
 
 
-class RepositoryProvider(StrEnum):
-    PROVIDER_GITHUB = "GITHUB"
-    PROVIDER_UNKNOWN = "UNKNOWN"
-
-
 class SignalCoverage(StrEnum):
     """Whether a package's upstream-activity signals could be read at all, and if not, why.
 
-    The commit, engagement and README channels are GitHub-only, so a package hosted elsewhere is
-    unmeasured rather than unhealthy - a distinction a bare `stability is None` cannot carry, which
-    is why a scan could report "7 unassessed" without being able to name one of the seven.
+    A package changelog IQ cannot read is unmeasured rather than unhealthy - a distinction a bare
+    `stability is None` cannot carry, which is why a scan could report "7 unassessed" without being able
+    to name one of the seven.
     """
 
     FULL = "full"
@@ -30,13 +25,14 @@ class SignalCoverage(StrEnum):
     """The registry declared no source repository for this package."""
 
     UNSUPPORTED_HOST = "unsupported_host"
-    """A repository, but not on GitHub - GitLab, Codeberg, self-hosted. Never fetched."""
+    """A repository on a host changelog IQ cannot read."""
 
     REPOSITORY_UNAVAILABLE = "repository_unavailable"
-    """A GitHub repository that returned nothing: renamed, private, deleted, or rate-limited."""
+    """A repository that could not be read (renamed, private, deleted, or the host was down), or no answer
+    came back about it."""
 
     WITHHELD = "withheld"
-    """A private package whose repository was never asked for, because the project keeps its name off GitHub."""
+    """Nothing was asked: the project keeps the name off changelog IQ."""
 
     ACTIVITY_UNAVAILABLE = "activity_unavailable"
     """The repository answered, but its commit history did not, so the package has metadata and
@@ -503,7 +499,7 @@ class ScanStep(StrEnum):
 
     Only PACKAGES, REPOSITORIES, MAINTENANCE, VULNERABILITIES and EPSS report a DataSourceStatus.
     MAINTENANCE is changelog IQ's verdicts and exists only in a scan that asks for them (not
-    --disable-ossiq-api):
+    --no-stability or --cutoff-date):
 
     - PACKAGES is the registry batch (`packages_info_batch`). A package the registry does not
       return is left out of the scan and listed under the ignored dependencies.
@@ -523,7 +519,7 @@ class ScanStep(StrEnum):
 
 
 class DataSourceStatus(StrEnum):
-    """Whether an external data source (OSV, GitHub, ...) actually delivered data for this scan.
+    """Whether an external data source (OSV, changelog IQ, ...) actually delivered data for this scan.
 
     B4: a scan step reaching completion is not the same as it succeeding. These are the explicit
     per-source states the defect report calls for, replacing a checkmark that previously meant
@@ -700,8 +696,8 @@ class PypiIndex:
 def combine_statuses(statuses: Iterable[DataSourceStatus]) -> DataSourceStatus:
     """Merge several fetches' outcomes into one status for the source they came from.
 
-    A mix of success and failure is PARTIAL rather than the worse of the two: one failed GitHub
-    stream out of four does not mean GitHub was unreachable. RATE_LIMITED wins outright, because
+    A mix of success and failure is PARTIAL rather than the worse of the two: one failed request
+    out of four does not mean the source was unreachable. RATE_LIMITED wins outright, because
     the cause is a quota that applies to every later call as well.
 
     Distinct from DataCompleteness.overall, which asks the project-level question ("is this whole

@@ -26,8 +26,9 @@ class TrustTier(StrEnum):
 class SourceLevel(StrEnum):
     """How well a package's source repository protects its history. Definition order is the ranking.
 
-    Read from the repository's current default-branch controls, not from a signed source attestation
-    (GitHub publishes none), so it says what is enforced now rather than what held when a release was cut.
+    changelog IQ reads it from the repository's current default-branch controls, not from a signed source
+    attestation (no host publishes one), so it says what is enforced now rather than what held when a release
+    was cut.
     """
 
     VERSION_CONTROLLED = "version-controlled"
@@ -64,7 +65,7 @@ class ProvenanceFacts:
 
     source_level: SourceLevel | None = None
     """How well the package's source repository protects its history. None when it was not read: the
-    package is transitive, the repository is not on GitHub, or the lookup failed."""
+    package is transitive, or changelog IQ could not say."""
 
     violations: tuple[str, ...] = ()
     """Why the package breaks the configured policy; empty when it passes or no rule is on."""

@@ -8,21 +8,10 @@ from ossiq.adapters.api_epss import EpssApiFirstOrg
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.api_osv import CveApiOsv
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.domain.common import ProjectPackagesRegistry, RegistryCredential, RepositoryProvider
+from ossiq.domain.common import ProjectPackagesRegistry, RegistryCredential
 from ossiq.settings import Settings
 
-from .api_github import SourceCodeProviderApiGithub
-from .api_interfaces import AbstractPackageRegistryApi, AbstractSourceCodeProviderApi
-
-
-def create_source_code_provider(provider_type: RepositoryProvider, settings: Settings) -> AbstractSourceCodeProviderApi:
-    """
-    Return source code provider (like Github) using factory and respective type
-    """
-    if provider_type == RepositoryProvider.PROVIDER_GITHUB:
-        return SourceCodeProviderApiGithub(settings)
-    else:
-        raise ValueError(f"Unknown source code provider type: {provider_type}")
+from .api_interfaces import AbstractPackageRegistryApi
 
 
 def create_package_registry_api(

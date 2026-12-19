@@ -1,8 +1,9 @@
 """
-Bulk pre-fetch helpers: package info, repositories, versions-since-installed,
+Bulk pre-fetch helpers: package info, repository facts, versions-since-installed,
 and classification of dependencies that must be excluded from the scan.
 """
 
+import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
@@ -12,16 +13,15 @@ from urllib.parse import urlsplit
 from packaging.version import InvalidVersion
 
 from ossiq.adapters.api_epss import EpssApiFirstOrg
-from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi, AbstractSourceCodeProviderApi
-from ossiq.adapters.detectors import is_git_hosted_source, is_github_url
-from ossiq.clients.client_changelogiq import fetch_package_batch
+from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
+from ossiq.adapters.detectors import is_git_hosted_source
+from ossiq.clients.client_changelogiq import fetch_meta_batch, fetch_package_batch
 from ossiq.clients.common import make_session, nerf_dart
 from ossiq.domain.common import (
     DataSourceStatus,
     DegradeReason,
     FetchDiagnostics,
     ProjectPackagesRegistry,
-    RateLimitBudget,
     SourceFetch,
     normalize_dist_name,
 )
@@ -31,7 +31,7 @@ from ossiq.domain.package import Package
 from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import Dependency
 from ossiq.domain.provenance import SourceLevel
-from ossiq.domain.repository import Repository
+from ossiq.domain.repository import PackageMeta, Repository, RepositoryStatus
 from ossiq.domain.version import PackageVersion
 from ossiq.messages import (
     HINT_INDEX_NO_LOGIN,
@@ -41,11 +41,16 @@ from ossiq.messages import (
     IGNORE_REASON_IGNORE_FLAG,
     IGNORE_REASON_NON_REGISTRY,
 )
-from ossiq.risk.stability import engagement_window_since
 from ossiq.service.project.models import DependencyDescriptor, IgnoredDependency, ScanRecord
-from ossiq.service.project.stability import RemoteMaintenance, remote_maintenance
-from ossiq.sources.core import AbstractProjectSources
-from ossiq.timeutil import age_days_from_iso
+from ossiq.service.project.stability import (
+    RemoteMaintenance,
+    mapping_of,
+    optional_text,
+    remote_maintenance,
+)
+from ossiq.timeutil import age_days_from_iso, parse_iso_datetime
+
+logger = logging.getLogger(__name__)
 
 # The host npm treats as "the default registry" in a lockfile; see `registry_moves`.
 NPMJS_HOST = "registry.npmjs.org"
@@ -355,147 +360,61 @@ def enrich_cves_with_epss_and_fix_age(
     return SourceFetch(enriched_map, epss_fetch.status)
 
 
-def prefetch_source_code_repositories_info(
-    provider: AbstractSourceCodeProviderApi,
-    repo_urls: Iterable[str],
-) -> SourceFetch[dict[str, Repository]]:
-    """
-    Pre-fetch repository info for all unique GitHub repo URLs in parallel.
-    Returns a mapping of url -> Repository; non-GitHub URLs are skipped.
+def package_meta(payload: object) -> PackageMeta | None:
+    """Rebuild the `meta` object of changelog IQ's answer about one package.
 
-    Takes an already-constructed provider (rather than `sources`) so every GitHub fetch in one
-    scan shares a single session instead of opening a fresh one per call.
-    """
-
-    github_urls = github_only(repo_urls)
-    if not github_urls:
-        # Nothing to ask for is not a data-source failure.
-        return SourceFetch({})
-    return provider.repositories_info_batch(github_urls)
-
-
-def github_only(repo_urls: Iterable[str]) -> list[str]:
-    """Keep only github.com URLs. Everything else (GitLab, Codeberg, no URL at all) stays
-    unmeasured rather than being reported as a negative signal.
-
-    What that costs the user is reported by `coverage.classify_signal_coverage`, which shares
-    `is_github_url` with this filter so the two agree on who was left out."""
-
-    return [url for url in repo_urls if is_github_url(url)]
-
-
-# What one scan spends per repository, by quota. REST: one /repos call for every repo in the
-# graph, plus a commits and a README call for each direct dependency. GraphQL: one query per
-# stream (issues, pulls) per direct dependency, before any pagination. Deliberately an upper
-# bound - it ignores the HTTP cache, so a warm scan is forecast to cost more than it will.
-REST_REQUESTS_PER_REPO = 1
-REST_REQUESTS_PER_DIRECT_REPO = 2
-REST_REQUESTS_PER_SOURCE_REPO = 2
-"""Default-branch protection (classic) and rulesets, one request each."""
-GRAPHQL_REQUESTS_PER_DIRECT_REPO = 2
-
-
-def forecast_github_budget(
-    provider: AbstractSourceCodeProviderApi,
-    repo_urls: Iterable[str],
-    direct_repo_urls: Iterable[str],
-    *,
-    stability: bool,
-    responsiveness: bool,
-    source_controls: bool = False,
-) -> tuple[RateLimitBudget, ...]:
-    """Read GitHub's remaining quota before the scan spends it, against what the scan will need.
-
-    The quota check itself is free and uncached. Without it, an exhausted quota only shows up
-    once the scan has spent minutes pausing and retrying into a wall - and a warm cache can hide
-    it entirely, since the run never touches the network to find out.
+    This is the trust boundary for the server's JSON: the repository status and source level must be known
+    ones, every fact must have its type, and only an http(s) URL is kept, since it becomes a link in reports.
+    A null fact stays unknown. Unknown keys are ignored so a newer server stays readable.
 
     Args:
-        provider: The GitHub provider the scan's fetches will use.
-        repo_urls: Every repository URL in the dependency graph.
-        direct_repo_urls: The direct dependencies' repositories, which alone get the stability
-            channels.
-        stability: Whether the commits and README fetches will run.
-        responsiveness: Whether the GraphQL activity fetch will run.
-        source_controls: Whether the default-branch protection fetches will run.
+        payload: The `meta` object of an `ok` item.
 
     Returns:
-        One budget per metered resource with `needed` filled in, or an empty tuple when there is
-        nothing to fetch or GitHub didn't answer.
+        The facts, or None when anything in them is malformed.
     """
-    repo_count = len(github_only(repo_urls))
-    if not repo_count:
-        return ()
-    direct_count = len(github_only(direct_repo_urls))
+    try:
+        facts = mapping_of(mapping_of(payload)["repository"])
+        status = RepositoryStatus(facts["status"])
+        url = optional_text(facts.get("url"))
+        if url is not None and urlsplit(url).scheme not in ("http", "https"):
+            url = None
+        if status is not RepositoryStatus.FOUND:
+            return PackageMeta(status, url)
 
-    needed = {
-        "core": repo_count * REST_REQUESTS_PER_REPO
-        + (direct_count * REST_REQUESTS_PER_DIRECT_REPO if stability else 0)
-        + (direct_count * REST_REQUESTS_PER_SOURCE_REPO if source_controls else 0),
-        "graphql": direct_count * GRAPHQL_REQUESTS_PER_DIRECT_REPO if stability and responsiveness else 0,
-    }
-    return tuple(
-        replace(budget, needed=needed.get(budget.resource))
-        for budget in provider.rate_limit_budgets()
-        if needed.get(budget.resource)
-    )
+        archived, pushed_at = facts.get("archived"), optional_text(facts.get("pushed_at"))
+        topics, level = facts.get("topics") or [], facts.get("source_level")
+        if archived is not None and not isinstance(archived, bool):
+            raise TypeError(f"archived is not a flag: {archived!r}")
+        if not all(isinstance(topic, str) for topic in topics):
+            raise TypeError(f"topics are not all text: {topics!r}")
+        pushed = parse_iso_datetime(pushed_at)
+        if pushed is not None and pushed.tzinfo is None:
+            raise ValueError(f"pushed_at has no time zone: {pushed_at!r}")
 
-
-def prefetch_repository_commits(
-    provider: AbstractSourceCodeProviderApi, sources: AbstractProjectSources, repo_urls: Iterable[str]
-) -> SourceFetch[dict[str, list[dict]]]:
-    """
-    Pre-fetch the last 100 commits for all unique GitHub repo URLs in parallel.
-
-    One request per repository, cached like every other call. Feeds the gap-based stability
-    estimator; see risk/stability.py.
-    """
-
-    github_urls = github_only(repo_urls)
-    if not github_urls:
-        return SourceFetch({})
-    until = sources.settings.cutoff_date.strftime("%Y-%m-%dT%H:%M:%SZ") if sources.settings.cutoff_date else None
-    return provider.commits_batch(github_urls, until)
-
-
-def prefetch_repository_activity(
-    provider: AbstractSourceCodeProviderApi, sources: AbstractProjectSources, repo_urls: Iterable[str]
-) -> SourceFetch[dict[str, dict]]:
-    """Pre-fetch issue / PR activity for all unique GitHub repo URLs via GraphQL.
-
-    Covers the engagement look-back window ending at the cutoff date (or now). Feeds the
-    engagement-flow trends and the pinned-notice deprecation signal; see risk/stability.py.
-    """
-
-    github_urls = github_only(repo_urls)
-    if not github_urls:
-        return SourceFetch({})
-    since = engagement_window_since(sources.settings.cutoff_date)
-    return provider.repository_activity_batch(github_urls, since)
+        licenses = (optional_text(mapping_of(entry).get("spdx_id")) for entry in facts.get("licenses") or [])
+        owner, _, name = urlsplit(url or "").path.strip("/").rpartition("/")
+        repository = Repository(
+            provider=optional_text(facts.get("provider")) or "unknown",
+            name=name,
+            owner=owner,
+            description=optional_text(facts.get("description")),
+            html_url=url,
+            license=next((spdx for spdx in licenses if spdx), None),
+            archived=archived,
+            pushed_at=pushed_at,
+            topics=list(topics),
+        )
+        return PackageMeta(status, url, repository, SourceLevel(level) if level is not None else None)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        logger.debug("Ignoring a malformed repository answer from changelog IQ: %r", exc)
+        return None
 
 
-def prefetch_repository_readmes(
-    provider: AbstractSourceCodeProviderApi, repo_urls: Iterable[str]
-) -> SourceFetch[dict[str, str]]:
-    """Pre-fetch the top of each GitHub repo's README, for the deprecation-banner scan.
-
-    One request per repository, cached at the stability TTL; see risk/maintenance.py.
-    """
-
-    github_urls = github_only(repo_urls)
-    if not github_urls:
-        return SourceFetch({})
-    return provider.readmes_batch(github_urls)
-
-
-def prefetch_remote_maintenance(
+def prefetch_package_meta(
     ecosystem: str, names: Iterable[str], base_url: str, pool_size: int
-) -> SourceFetch[dict[str, RemoteMaintenance]]:
-    """Ask changelog IQ for the weekly maintenance verdict of each direct dependency.
-
-    Replaces the commit, README and activity fetches of a local measurement: the server ran them
-    once for everyone. An answer that fails validation counts as a failed fetch, so the package stays
-    unmeasured and the step reports it, rather than the scan trusting a payload it cannot read.
+) -> SourceFetch[dict[str, PackageMeta]]:
+    """Ask changelog IQ what each package's source repository says about it, in bulk and for any host.
 
     Args:
         ecosystem: "npm" or "pypi".
@@ -504,7 +423,46 @@ def prefetch_remote_maintenance(
         pool_size: Connections to keep open to changelog IQ; `Settings.http_pool_size`.
 
     Returns:
-        Verdicts keyed by the name asked for; the status says how many came back usable.
+        Facts keyed by the name asked for. A name the server does not know is absent but not a failure; an
+        answer that fails validation counts as one.
+    """
+    wanted = list(dict.fromkeys(names))
+    if not wanted:
+        return SourceFetch({})
+    fetch = fetch_meta_batch(make_session(pool_size), ecosystem, wanted, base_url=base_url)
+    answers: dict[str, PackageMeta] = {}
+    unreadable = 0
+    for name, item in fetch.data.items():
+        if item.get("status") != "ok":
+            continue
+        if (meta := package_meta(item.get("meta"))) is None:
+            unreadable += 1
+        else:
+            answers[name] = meta
+    if not unreadable:
+        return SourceFetch(answers, fetch.status, fetch.diagnostics)
+    status = DataSourceStatus.PARTIAL if answers else DataSourceStatus.UNREACHABLE
+    diagnostics = fetch.diagnostics.merge(FetchDiagnostics(failures=((DegradeReason.UNKNOWN, unreadable),)))
+    return SourceFetch(answers, status, diagnostics)
+
+
+def prefetch_remote_maintenance(
+    ecosystem: str, names: Iterable[str], base_url: str, pool_size: int
+) -> SourceFetch[dict[str, RemoteMaintenance]]:
+    """Ask changelog IQ for the weekly maintenance verdict of each direct dependency.
+
+    A package the server does not know (404), such as an internal one, is an answer and not a failure. An
+    answer that fails validation is one, so the package stays unmeasured and the step reports it, rather
+    than the scan trusting a payload it cannot read.
+
+    Args:
+        ecosystem: "npm" or "pypi".
+        names: Canonical package names; the server normalises them the way the registry does.
+        base_url: The changelog IQ API root.
+        pool_size: Connections to keep open to changelog IQ; `Settings.http_pool_size`.
+
+    Returns:
+        Verdicts keyed by the name asked for; the status says how many names got a usable answer.
     """
     wanted = list(dict.fromkeys(names))
     if not wanted:
@@ -512,42 +470,16 @@ def prefetch_remote_maintenance(
     fetch = fetch_package_batch(make_session(pool_size), ecosystem, "maintenance", wanted, base_url=base_url)
     verdicts = {name: verdict for name, payload in fetch.data.items() if (verdict := remote_maintenance(payload))}
     unreadable = len(fetch.data) - len(verdicts)
-    if len(verdicts) == len(wanted):
+    failures = dict(fetch.diagnostics.failures)
+    answered = len(verdicts) + failures.pop(DegradeReason.NOT_FOUND, 0)
+    if answered == len(wanted):
         status = DataSourceStatus.OK
     else:
-        status = DataSourceStatus.PARTIAL if verdicts else DataSourceStatus.UNREACHABLE
-    diagnostics = fetch.diagnostics
+        status = DataSourceStatus.PARTIAL if answered else DataSourceStatus.UNREACHABLE
+    diagnostics = replace(fetch.diagnostics, failures=tuple(failures.items()))
     if unreadable:
         diagnostics = diagnostics.merge(FetchDiagnostics(failures=((DegradeReason.UNKNOWN, unreadable),)))
     return SourceFetch(verdicts, status, diagnostics)
-
-
-def prefetch_repository_source_levels(
-    provider: AbstractSourceCodeProviderApi,
-    repositories: Mapping[str, Repository],
-    repo_urls: Iterable[str],
-) -> SourceFetch[dict[str, SourceLevel]]:
-    """Pre-fetch how each GitHub repo protects its default branch.
-
-    Needs the repository metadata first, since that is where the default branch's name comes from;
-    a repository that metadata fetch lost has no branch to ask about and is simply not measured.
-
-    Args:
-        provider: The GitHub provider the scan's other fetches use.
-        repositories: Repository metadata by URL, from `prefetch_source_code_repositories_info`.
-        repo_urls: The repositories to measure.
-
-    Returns:
-        Source level per repository URL; repositories that could not be measured are absent.
-    """
-    branches: dict[str, str] = {}
-    for url in github_only(repo_urls):
-        repository = repositories.get(url)
-        if repository is not None and repository.default_branch:
-            branches[url] = repository.default_branch
-    if not branches:
-        return SourceFetch({})
-    return provider.branch_controls_batch(branches)
 
 
 def partition_git_hosted(deps: Iterable[Dependency], enabled: bool) -> tuple[list[Dependency], list[Dependency]]:

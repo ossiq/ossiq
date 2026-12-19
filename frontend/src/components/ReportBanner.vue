@@ -6,7 +6,7 @@ const store = useOssiqStore()
 
 const SOURCE_LABELS: Record<string, string> = {
   packages: 'Package registry (package metadata)',
-  repositories: 'GitHub (repository info, commits, activity, READMEs)',
+  repositories: 'changelog IQ (repository facts)',
   maintenance: 'changelog IQ (maintenance verdicts)',
   vulnerabilities: 'OSV.dev (vulnerabilities)',
   epss: 'api.first.org (EPSS scores)',
@@ -54,7 +54,7 @@ function statusLabel(status: string | undefined): string {
       <p class="text-sm text-slate-700 leading-relaxed">
         Some data sources did not fully respond, so this report may be based on incomplete data.
         A missing source does not read as a clean result: with vulnerabilities unreachable no CVE
-        can be reported, and with GitHub degraded no upstream can be found unmaintained.
+        can be reported, and with changelog IQ degraded no upstream can be found unmaintained.
       </p>
 
       <ul v-if="degraded.length" class="mt-4 space-y-1">

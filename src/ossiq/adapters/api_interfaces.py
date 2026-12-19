@@ -14,7 +14,6 @@ from ossiq.domain.common import (
     DataSourceStatus,
     DegradeReason,
     FetchDiagnostics,
-    RateLimitBudget,
     RegistryCredential,
     SourceFetch,
 )
@@ -22,68 +21,11 @@ from ossiq.domain.exceptions import PackageManagerOperationUnsupported, UnableLo
 from ossiq.domain.package import Package
 from ossiq.domain.packages_manager import PackageManagerType
 from ossiq.domain.project import Project
-from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.requirement_scope import RequirementScope
 from ossiq.domain.update_plan import UpdatePlan
 from ossiq.settings import Settings
 from ossiq.solver.ports import RegistryReader
-
-from ..domain.repository import Repository
-
-
-class AbstractSourceCodeProviderApi(abc.ABC):
-    """
-    Abstract client to communicate with source code repositories like GitHub
-
-    Every batch method returns its payload wrapped in a `SourceFetch`, so a caller can tell
-    "checked, found nothing" apart from "couldn't check at all" without interrogating the
-    instance afterwards. The port deliberately speaks `DataSourceStatus`, not the `clients/`
-    batch-run type it happens to be derived from.
-    """
-
-    @abc.abstractmethod
-    def repositories_info_batch(self, repo_urls: list[str]) -> SourceFetch[dict[str, Repository]]:
-        """Fetch metadata for multiple repos in parallel. Returns url -> Repository."""
-        raise NotImplementedError
-
-    @abc.abstractmethod
-    def commits_batch(self, repo_urls: list[str], until: str | None = None) -> SourceFetch[dict[str, list[dict]]]:
-        """Fetch recent commits for multiple repos in parallel. Feeds the stability estimator."""
-        raise NotImplementedError
-
-    @abc.abstractmethod
-    def repository_activity_batch(self, repo_urls: list[str], since: str | None = None) -> SourceFetch[dict[str, dict]]:
-        """Fetch issue / PR activity for multiple repos in parallel."""
-        raise NotImplementedError
-
-    @abc.abstractmethod
-    def readmes_batch(self, repo_urls: list[str]) -> SourceFetch[dict[str, str]]:
-        """Fetch the top of each repo's README in parallel, for the deprecation-banner scan."""
-        raise NotImplementedError
-
-    def branch_controls_batch(self, branches: dict[str, str]) -> SourceFetch[dict[str, SourceLevel]]:
-        """Read how each repository protects its default branch.
-
-        Not abstract: a provider that cannot say simply reports nothing, which every surface shows as
-        "unknown" rather than "unprotected".
-
-        Args:
-            branches: Repository URL -> the name of its default branch.
-
-        Returns:
-            Source level per repository; a repository that could not be read is absent.
-        """
-        return SourceFetch({})
-
-    @abc.abstractmethod
-    def rate_limit_budgets(self) -> tuple[RateLimitBudget, ...]:
-        """Report the provider's remaining quota, without spending any of it."""
-        raise NotImplementedError
-
-    @abc.abstractmethod
-    def __repr__(self):
-        raise NotImplementedError
 
 
 class AbstractPackageRegistryApi(RegistryReader, abc.ABC):

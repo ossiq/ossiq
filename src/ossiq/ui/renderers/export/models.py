@@ -402,8 +402,7 @@ def stability_export_fields(record) -> dict:
     """Flatten a record's repository-stability, deprecation and maintenance signals for export.
 
     Every value stays None when the repository could not be measured - unknown is never rendered
-    as a zero score or a negative flag. `flow_trend` is None unless the GraphQL activity sample
-    ran (`--stability-responsiveness`, needs a token).
+    as a zero score or a negative flag.
     """
     stability = record.stability
     maintenance = record.maintenance
@@ -434,7 +433,7 @@ def engagement_buckets(stability: RepositoryStability | None) -> list[list[int]]
     """The raw ~30-day flow buckets as fixed-order int rows, oldest first, for offline recalibration.
 
     Rows rather than named keys: the same payload is embedded in the single-file HTML report, where
-    six named objects per package cost several times the bytes. None without a GraphQL sample.
+    six named objects per package cost several times the bytes. None when changelog IQ measured none.
     """
     if stability is None or stability.engagement is None:
         return None
@@ -582,7 +581,7 @@ class PrivacyFields(BaseModel):
     is_private: bool = Field(
         default=False,
         description=(
-            "Whether the project keeps this package's name off public services (OSV, GitHub, changelog IQ and "
+            "Whether the project keeps this package's name off public services (OSV, changelog IQ and "
             "download counts) unless it shares the name with them. A private package has no CVE data unless the "
             "project shares its name with OSV"
         ),
@@ -606,10 +605,10 @@ class ProvenanceFields(BaseModel):
     source_level: str | None = Field(
         default=None,
         description=(
-            "How well the package's source repository protects its default branch, read from GitHub as it is "
-            "now rather than as it was when the release was cut: version-controlled, protected-history (force-pushes "
+            "How well the package's source repository protects its default branch, as changelog IQ read it recently "
+            "rather than as it was when the release was cut: version-controlled, protected-history (force-pushes "
             "and deletion blocked) or reviewed (protected history, and a pull request with an approval is required). "
-            "Null for transitive packages and for repositories that are not on GitHub or could not be read"
+            "Null for transitive packages and for repositories changelog IQ could not read"
         ),
         json_schema_extra={**FULL_ONLY, **SINCE_V1_7},
     )
@@ -973,14 +972,14 @@ class PackageMetrics(
     flow_trend: str | None = Field(
         default=None,
         description="Direction of the issue/PR flow ratio over the engagement window: improving, stable "
-        "or declining. Null without the GraphQL activity sample",
+        "or declining. Null when changelog IQ measured none",
         json_schema_extra=FULL_ONLY,
     )
     engagement_buckets: list[list[int]] | None = Field(
         default=None,
         description="Raw flow buckets behind flow_trend, oldest ~30-day bucket first: one "
         "[issues_opened, issues_closed, prs_opened, prs_closed] row per bucket, kept for offline "
-        "recalibration. Null without the GraphQL activity sample",
+        "recalibration. Null when changelog IQ measured none",
         json_schema_extra=FULL_ONLY,
     )
     deprecation_signals: list[str] = Field(
@@ -1306,14 +1305,14 @@ class TransitivePackageMetrics(
     flow_trend: str | None = Field(
         default=None,
         description="Direction of the issue/PR flow ratio over the engagement window: improving, stable "
-        "or declining. Null without the GraphQL activity sample",
+        "or declining. Null when changelog IQ measured none",
         json_schema_extra=FULL_ONLY,
     )
     engagement_buckets: list[list[int]] | None = Field(
         default=None,
         description="Raw flow buckets behind flow_trend, oldest ~30-day bucket first: one "
         "[issues_opened, issues_closed, prs_opened, prs_closed] row per bucket, kept for offline "
-        "recalibration. Null without the GraphQL activity sample",
+        "recalibration. Null when changelog IQ measured none",
         json_schema_extra=FULL_ONLY,
     )
     deprecation_signals: list[str] = Field(

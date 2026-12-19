@@ -115,7 +115,7 @@ const engagementTrends = computed(() => {
   return flow != null ? [{ label: 'Issue / PR flow', value: flow }] : null
 })
 
-// Maintenance-state verdict (risk/maintenance.py) plus the observations behind it.
+// Maintenance-state verdict from changelog IQ plus the observations behind it.
 const maintenance = computed(() => {
   const n = props.node
   if (!n || n.maintenance_state == null) return null
@@ -383,7 +383,7 @@ const transitiveCVEGroups = computed<TransitiveCVEGroup[]>(() => {
             </div>
             <div v-if="maintenance" class="pt-3 border-t border-slate-100 space-y-1.5">
               <div class="flex items-baseline justify-between">
-                <span class="text-[10px] text-slate-400 uppercase font-bold" title="Most probable maintenance state from the naive-Bayes model in risk/maintenance.py">Maintenance</span>
+                <span class="text-[10px] text-slate-400 uppercase font-bold" title="Most probable maintenance state, from changelog IQ's maintenance model">Maintenance</span>
                 <span class="flex items-baseline gap-2">
                   <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide" :class="maintenance.pill">{{ maintenance.state.replace(/_/g, ' ') }}</span>
                   <span v-if="maintenance.risk != null" class="font-mono text-[11px] font-bold text-slate-700">risk {{ maintenance.risk.toFixed(2) }}</span>
@@ -605,7 +605,7 @@ const transitiveCVEGroups = computed<TransitiveCVEGroup[]>(() => {
                 <span v-else class="text-[10px] font-mono text-slate-300">—</span>
               </div>
               <p class="text-[10px] text-slate-500 leading-snug">
-                {{ sourceProvenance ? sourceProvenance.meaning : 'Not read: a transitive dependency, a repository not on GitHub, or GitHub could not say.' }}
+                {{ sourceProvenance ? sourceProvenance.meaning : 'Not read: a transitive dependency, or changelog IQ could not say.' }}
               </p>
             </div>
             <div v-if="policyViolations.length > 0" class="py-2" data-testid="provenance-violations">

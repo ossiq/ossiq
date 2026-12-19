@@ -11,7 +11,6 @@ class EgressService(StrEnum):
 
     OSV = "osv"
     CHANGELOG_IQ = "changelog-iq"
-    GITHUB = "github"
     DOWNLOADS = "downloads"
 
 

@@ -59,10 +59,9 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
 
         # Judged once over each package's whole history, so the solver, the strategy and provenance agree on a release.
         source_levels_by_name = {
-            dep.canonical_name: prefetched.source_levels[repo_url]
+            dep.canonical_name: meta.source_level
             for dep in all_deps
-            if dep.dependency_path is None
-            and (repo_url := prefetched.packages_info[dep.canonical_name].repo_url) in prefetched.source_levels
+            if dep.dependency_path is None and (meta := prefetched.meta.get(dep.canonical_name)) and meta.source_level
         }
         policy = registry_policy(sources.policy, project_info.package_registry)
         version_blocks = compute_version_blocks(
@@ -141,9 +140,7 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
         vulnerabilities_status = prefetched.data_completeness.status_for(ScanStep.VULNERABILITIES)
         project_stability = populate_stability(
             all_records,
-            prefetched.commits,
             now,
-            prefetched.activity,
             cve_data_unavailable=vulnerabilities_status != DataSourceStatus.OK,
             remote=prefetched.remote_maintenance,
         )

@@ -1,6 +1,9 @@
-"""
-Module to define abstract code Registryike github
-"""
+"""A package's source repository, and what changelog IQ says about it."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from ossiq.domain.provenance import SourceLevel
 
 
 class Repository:
@@ -51,3 +54,27 @@ class Repository:
   owner='{self.owner}'
   url='{self.html_url}'
 )"""
+
+
+class RepositoryStatus(StrEnum):
+    """Whether changelog IQ could read a package's repository, spelled as its API spells it."""
+
+    FOUND = "found"
+    NO_REPOSITORY = "no_repository"
+    UNSUPPORTED_HOST = "unsupported_host"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True)
+class PackageMeta:
+    """changelog IQ's answer about one package's source repository."""
+
+    status: RepositoryStatus
+    url: str | None = None
+    """The canonical repository URL, set for every status but `no_repository`."""
+
+    repository: Repository | None = None
+    """The repository's facts, only when the status is `found`."""
+
+    source_level: SourceLevel | None = None
+    """How the default branch keeps its history; None when the server could not tell."""

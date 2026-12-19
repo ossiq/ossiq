@@ -2,7 +2,7 @@
 Building and sorting ScanRecord instances from dependency descriptors and pre-fetched data.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from ossiq.domain.common import EngineContext, build_purl, parse_spdx_expression
@@ -11,7 +11,7 @@ from ossiq.domain.cve import CVE
 from ossiq.domain.package import Package
 from ossiq.domain.privacy import EgressService
 from ossiq.domain.project import ConstraintSource, InstalledCopy, PeerRequirement, UnresolvedPeer
-from ossiq.domain.repository import Repository
+from ossiq.domain.repository import PackageMeta, Repository
 from ossiq.domain.version import PackageVersion
 from ossiq.risk.maintenance import DeprecationEvidence, deprecation_evidence
 from ossiq.service.project.breaking_changes import (
@@ -85,22 +85,14 @@ def calculate_version_age_days(
     return None
 
 
-def package_deprecation(
-    package: Package,
-    repository: Repository | None,
-    readme_head: str | None,
-    pinned_titles: Sequence[str] | None,
-) -> DeprecationEvidence:
-    """Collect every deprecation marker for one package into a `DeprecationEvidence`.
+def package_deprecation(package: Package, repository: Repository | None) -> DeprecationEvidence:
+    """Collect the deprecation markers this machine holds for one package into a `DeprecationEvidence`.
 
-    The one place that maps a package, its repository and the repository's README / pinned issues
-    onto `deprecation_evidence`, shared by `scan_record` and the changelog IQ server.
+    changelog IQ's verdict carries more (the README banner and pinned issues) and replaces this when present.
 
     Args:
         package: Registry metadata for the package.
-        repository: Its GitHub repository, None when it has none or was not fetched.
-        readme_head: The top of the README, already truncated, None when not fetched.
-        pinned_titles: Titles of the repository's pinned issues, None when not fetched.
+        repository: Its repository facts, None when it has none or they were not read.
 
     Returns:
         The signals found and the successor the package names, if any.
@@ -114,8 +106,8 @@ def package_deprecation(
         repo_description=repository.description if repository else None,
         summary=package.description,
         topics=repository.topics if repository else [],
-        readme_head=readme_head,
-        pinned_titles=pinned_titles or [],
+        readme_head=None,
+        pinned_titles=[],
     )
 
 
@@ -132,12 +124,10 @@ def scan_record(
     dependency_path: list[str] | None = None,
     version_constraint: str | None = None,
     version_constraint_declared: str | None = None,
-    prefetched_repository: Repository | None = None,
+    meta: PackageMeta | None = None,
     extras: list[str] | None = None,
     all_constraints: list[str] | None = None,
     peer_requirements: list[PeerRequirement] | None = None,
-    readme_head: str | None = None,
-    pinned_titles: list[str] | None = None,
     *,
     commits_expected: bool = False,
     has_commits: bool = False,
@@ -153,8 +143,8 @@ def scan_record(
     """
     Factory to generate ScanRecord instances
 
-    `remote_deprecation` is changelog IQ's evidence for this package; it replaces the local collection,
-    which cannot see the README or pinned issues in a scan that never fetched them.
+    `meta` is changelog IQ's answer about the source repository. `remote_deprecation` is its evidence for this
+    package; it replaces the local collection, which sees neither the README nor pinned issues.
     """
     releases_since_installed = prefetched_versions_since
 
@@ -224,9 +214,8 @@ def scan_record(
         node_version=node_version,
     )
 
-    deprecation = remote_deprecation or package_deprecation(
-        package_info, prefetched_repository, readme_head, pinned_titles
-    )
+    repository = meta.repository if meta else None
+    deprecation = remote_deprecation or package_deprecation(package_info, repository)
 
     return ScanRecord(
         package_name=canonical_name,
@@ -258,11 +247,10 @@ def scan_record(
         ),
         extras=extras,
         constraint_info=constraint_info,
-        repo_url=package_info.repo_url,
-        repository=prefetched_repository,
+        repo_url=(meta.url if meta else None) or package_info.repo_url,
+        repository=repository,
         signal_coverage=classify_signal_coverage(
-            package_info.repo_url,
-            prefetched_repository,
+            meta.status if meta else None,
             commits_expected=commits_expected,
             has_commits=has_commits,
             withheld=repository_withheld,
@@ -271,9 +259,7 @@ def scan_record(
         homepage_url=package_info.homepage_url,
         package_url=None if is_private else package_info.package_url,
         is_private=is_private,
-        license=parse_spdx_expression(
-            package_info.license or (prefetched_repository.license if prefetched_repository else None)
-        ),
+        license=parse_spdx_expression(package_info.license or (repository.license if repository else None)),
         purl=build_purl(version_rules.package_registry, canonical_name, package_version),
         all_constraints=all_constraints or [],
         installed_copies=list(installed_copies or []),
@@ -319,19 +305,16 @@ def build_records(
 ) -> list[ScanRecord]:
     """Build ScanRecord instances from dependency descriptors and pre-fetched data."""
 
-    def repo_url_of(dep: DependencyDescriptor) -> str:
-        return prefetched.packages_info[dep.canonical_name].repo_url or ""
-
-    # Whether the commit channel ran at all this scan, rather than whether it ran for any one
-    # package: under --no-stability it is switched off for everyone, and a channel the user
-    # turned off is not missing data. Direct dependencies are the only ones it covers. Asking
-    # changelog IQ for the verdict is that channel too, even when every answer failed.
+    meta = prefetched.meta
+    # Whether verdicts were asked for at all this scan, rather than whether any one package got one: under
+    # --no-stability nothing is asked, and a channel the user turned off is not missing data. Only direct
+    # dependencies are asked about.
     remote = prefetched.remote_maintenance
-    commits_ran = bool(prefetched.commits) or remote is not None
+    commits_ran = remote is not None
 
     def has_commits_for(dep: DependencyDescriptor) -> bool:
         verdict = (remote or {}).get(dep.canonical_name)
-        return bool(prefetched.commits.get(repo_url_of(dep))) or (verdict is not None and verdict.stability is not None)
+        return verdict is not None and verdict.stability is not None
 
     return [
         scan_record(
@@ -347,12 +330,10 @@ def build_records(
             dep.dependency_path,
             dep.version_constraint,
             dep.version_constraint_declared,
-            prefetched.repositories_info.get(repo_url_of(dep)),
+            meta.get(dep.canonical_name),
             dep.extras,
             dep.all_constraints,
             dep.peer_requirements,
-            prefetched.readmes.get(repo_url_of(dep)),
-            (prefetched.activity.get(repo_url_of(dep)) or {}).get("pinned_titles"),
             commits_expected=commits_ran and dep.dependency_path is None,
             has_commits=has_commits_for(dep),
             now=now,
@@ -362,7 +343,7 @@ def build_records(
             unresolved_peers=dep.unresolved_peers,
             remote_deprecation=verdict_deprecation(remote, dep.canonical_name),
             is_private=prefetched.private_names.covers(dep.canonical_name),
-            repository_withheld=prefetched.private_names.holds_back(EgressService.GITHUB, dep.canonical_name),
+            repository_withheld=prefetched.private_names.holds_back(EgressService.CHANGELOG_IQ, dep.canonical_name),
         )
         for dep in descriptors
     ]

@@ -1,7 +1,8 @@
-"""Client for changelog IQ (https://changelogiq.dev): the changelog between two versions, as UCS v1 markdown.
+"""Client for changelog IQ (https://changelogiq.dev): changelogs, maintenance verdicts, repository facts and
+look-alike names.
 
-The format is specified at https://changelogiq.dev/ucs. A response is generated on first request, so
-the API answers `429` with `Retry-After` until it is ready.
+A changelog is UCS v1 markdown (https://changelogiq.dev/ucs). Most answers are prepared on first request: a
+single-package endpoint answers `429` with `Retry-After` until then, a bulk one marks the item `pending`.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import requests
 from ossiq.clients.batch import BatchClient, BatchStrategy, BatchStrategySettings, ChunkResult, retry_delay
 from ossiq.clients.common import get_user_agent
 from ossiq.domain.changelog import ChangelogItem, ChangelogStatus, MigrationGuide, RangeChangelog
-from ossiq.domain.common import DegradeReason, SourceFetch
+from ossiq.domain.common import DataSourceStatus, DegradeReason, FetchDiagnostics, SourceFetch
 
 API_URL = "https://api.changelogiq.dev"
 WEB_URL = "https://changelogiq.dev"
@@ -29,6 +30,8 @@ WAIT_BUDGET_SECONDS = 900.0
 MAINTENANCE_WAIT_BUDGET_SECONDS = 180.0
 # "Still in progress, retry later": 429 is the current answer; earlier deploys sent 202.
 PENDING_STATUSES = (202, 429)
+META_BULK_LIMIT = 500
+"""Names one `bulk/packages/meta` request may carry; the API refuses a longer list."""
 
 BREAKING_PREFIX = "**Breaking:** "
 FRONT_MATTER_KEY = re.compile(r"^(\w+): (.*)$")
@@ -334,3 +337,114 @@ def fetch_package_batch(
     for answers in client.run_batch(dict.fromkeys(names)):
         found.update(answers)
     return SourceFetch(found, client.last_summary.status, client.last_summary.diagnostics)
+
+
+class MetaBatchStrategy(BatchStrategy):
+    """POST names to `bulk/packages/meta`, which answers each on its own: one bad name costs only itself.
+
+    While any item is `pending` the request is made again after the shortest `retry_after`, until the wait
+    budget ends; the last answer is then read as it is.
+    """
+
+    # shortcut: a re-ask repeats the answered names of its chunk too; ask for the pending ones only if a
+    # cold scan of a big project moves too many bytes.
+
+    def __init__(
+        self,
+        session: requests.Session,
+        ecosystem: str,
+        base_url: str = API_URL,
+        budget: float = MAINTENANCE_WAIT_BUDGET_SECONDS,
+    ):
+        self.session = session
+        self.ecosystem = ecosystem
+        self.base_url = base_url
+        self.budget = budget
+
+    @property
+    def config(self) -> BatchStrategySettings:
+        return BatchStrategySettings(
+            chunk_size=META_BULK_LIMIT,
+            max_retries=3,
+            max_workers=4,
+            request_timeout=REQUEST_TIMEOUT,
+            wait_budget=self.budget,
+        )
+
+    def retry_after(self, resp: requests.Response) -> float | None:
+        if resp.status_code != 200:
+            return None
+        try:
+            delays = [
+                float(item.get("retry_after") or 1)
+                for item in resp.json()["results"].values()
+                if item.get("status") == "pending"
+            ]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None  # decode_response reports the unreadable body
+        return min(delays, default=None)
+
+    def prepare_item(self, item: str) -> str:
+        return item
+
+    def perform_request(self, chunk: list[str]) -> requests.Response:
+        return self.session.post(
+            f"{self.base_url}/v1/{self.ecosystem}/bulk/packages/meta",
+            json={"packages": chunk},
+            headers={"Accept": "application/json", "User-Agent": get_user_agent()},
+            timeout=self.config.request_timeout,
+        )
+
+    def decode_response(self, resp: requests.Response) -> dict:
+        payload = resp.json()
+        results = payload.get("results") if isinstance(payload, dict) else None
+        if not isinstance(results, dict):
+            raise ValueError("the bulk meta answer has no results")
+        return results
+
+    def process_response(self, source_items: list[str], response: ChunkResult) -> dict[str, dict]:
+        results = response.data[0]
+        return {
+            name: item
+            for name in source_items
+            if isinstance(item := results.get(name), dict) and item.get("status") != "pending"
+        }
+
+
+def fetch_meta_batch(
+    session: requests.Session,
+    ecosystem: str,
+    names: Iterable[str],
+    *,
+    base_url: str = API_URL,
+    budget: float = MAINTENANCE_WAIT_BUDGET_SECONDS,
+) -> SourceFetch[dict[str, dict]]:
+    """Fetch the repository facts of many packages, `META_BULK_LIMIT` to a request.
+
+    Args:
+        session: The HTTP session to use.
+        ecosystem: "npm" or "pypi".
+        names: Registry names; repeats are asked once.
+        base_url: The API root; replaced in tests.
+        budget: Seconds to wait on pending names before they are given up on.
+
+    Returns:
+        The raw item (`status`, and `meta` when it is `ok`) of each name that was answered. The status is
+        OK when every name was, PARTIAL when some were, UNREACHABLE when none were.
+    """
+    wanted = list(dict.fromkeys(names))
+    client = BatchClient(MetaBatchStrategy(session, ecosystem, base_url, budget))
+    found: dict[str, dict] = {}
+    for answers in client.run_batch(wanted):
+        found.update(answers)
+
+    diagnostics = client.last_summary.diagnostics
+    # A request that succeeded can still leave names unanswered: the ones pending when the budget ended.
+    unanswered = len(wanted) - len(found) - len(client.last_summary.failed_items)
+    if unanswered:
+        diagnostics = diagnostics.merge(FetchDiagnostics(failures=((DegradeReason.EMPTY_RESPONSE, unanswered),)))
+    if len(found) == len(wanted):
+        status = DataSourceStatus.OK
+    else:
+        status = DataSourceStatus.PARTIAL if found else DataSourceStatus.UNREACHABLE
+    return SourceFetch(found, status, diagnostics)

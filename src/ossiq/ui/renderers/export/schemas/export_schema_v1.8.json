@@ -364,7 +364,7 @@
         "packages_stability_unknown": {
           "type": "integer",
           "minimum": 0,
-          "description": "Packages with no measurement: no repository URL, a non-GitHub host, or statistics unavailable"
+          "description": "Packages with no maintenance verdict: transitive dependencies, and direct ones changelog IQ could not measure or was not asked about"
         }
       }
     },
@@ -637,7 +637,7 @@
         },
         "is_private": {
           "type": "boolean",
-          "description": "Whether the project keeps this package's name off public services (OSV, GitHub, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV"
+          "description": "Whether the project keeps this package's name off public services (OSV, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV"
         },
         "cutoff_held_fix": {
           "oneOf": [
@@ -975,7 +975,7 @@
             "reviewed",
             null
           ],
-          "description": "How well the package's source repository protects its default branch, read from GitHub as it is now rather than as it was when the release was cut: version-controlled, protected-history (force-pushes and deletion blocked) or reviewed (protected history, and a pull request with an approval is required). Null for transitive packages and for repositories that are not on GitHub or could not be read"
+          "description": "How well the package's source repository protects its default branch, as changelog IQ read it recently rather than as it was when the release was cut: version-controlled, protected-history (force-pushes and deletion blocked) or reviewed (protected history, and a pull request with an approval is required). Null for transitive packages and for repositories changelog IQ could not read"
         },
         "policy_violations": {
           "type": "array",
@@ -1278,7 +1278,7 @@
         },
         "is_private": {
           "type": "boolean",
-          "description": "Whether the project keeps this package's name off public services (OSV, GitHub, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV"
+          "description": "Whether the project keeps this package's name off public services (OSV, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV"
         },
         "cutoff_held_fix": {
           "oneOf": [
@@ -1557,7 +1557,7 @@
             "reviewed",
             null
           ],
-          "description": "How well the package's source repository protects its default branch, read from GitHub as it is now rather than as it was when the release was cut: version-controlled, protected-history (force-pushes and deletion blocked) or reviewed (protected history, and a pull request with an approval is required). Null for transitive packages and for repositories that are not on GitHub or could not be read"
+          "description": "How well the package's source repository protects its default branch, as changelog IQ read it recently rather than as it was when the release was cut: version-controlled, protected-history (force-pushes and deletion blocked) or reviewed (protected history, and a pull request with an approval is required). Null for transitive packages and for repositories changelog IQ could not read"
         },
         "policy_violations": {
           "type": "array",

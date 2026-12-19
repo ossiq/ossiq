@@ -53,7 +53,7 @@ const SOURCE: Record<string, Badge> = {
   'version-controlled': badge(
     'vcs',
     QUIET,
-    'The source is on GitHub, but its default branch does not protect its history',
+    'The source repository could be read, but its default branch does not protect its history',
   ),
 }
 
@@ -64,7 +64,7 @@ export function buildBadge(pkg: ProvenanceFields): Badge | null {
   return known ? violationBadge(known, buildViolations(pkg)) : null
 }
 
-// A badge for the package's source repository; null for transitives and for repositories GitHub could not say.
+// A badge for the package's source repository; null for transitives and for repositories changelog IQ could not read.
 export function sourceBadge(pkg: ProvenanceFields): Badge | null {
   const known = pkg.source_level ? SOURCE[pkg.source_level] : undefined
   return known ? violationBadge(known, sourceViolations(pkg)) : null

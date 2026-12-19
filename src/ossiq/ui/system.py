@@ -14,7 +14,6 @@ from ossiq.domain.common import (
     RateLimitBudget,
     ScanStep,
 )
-from ossiq.domain.github_auth import RAISE_LIMIT_ADVICE, TokenSource
 from ossiq.messages import (
     DEGRADE_REASON_LABELS,
     HELP_WARNING_COUNTS_ARE_REQUESTS,
@@ -44,7 +43,7 @@ except ImportError:
 SCAN_STEPS: list[tuple[ScanStep, str]] = [
     (ScanStep.PROJECT, "Reading project dependencies"),
     (ScanStep.PACKAGES, "Fetching package metadata"),
-    (ScanStep.REPOSITORIES, "Fetching repository info and activity from GitHub"),
+    (ScanStep.REPOSITORIES, "Reading repository facts from changelog IQ"),
     (ScanStep.MAINTENANCE, "Fetching maintenance verdicts from changelog IQ"),
     (ScanStep.VULNERABILITIES, "Checking for vulnerabilities via OSV.dev"),
     (ScanStep.EPSS, "Fetching EPSS scores via api.first.org"),
@@ -97,18 +96,16 @@ def show_scan_progress(settings: Settings):
     """
     Show an animated vertical stepper while a scan runs, or one spinner line with `settings.silent`.
 
-    Yields a `ScanProgress` whose callbacks do three different jobs:
+    Yields a `ScanProgress` whose callbacks do two jobs:
       on_step_start(step)                       - advance the spinner to this step.
       on_step_done(step, status, diagnostics)   - record this step's final outcome and what
                                      degraded it, without moving the spinner. Steps that never
                                      report one render as ok once passed; see ScanStep for which
                                      steps can report and why the rest can't.
-      on_budget(budgets)           - a pre-flight quota reading, warned about immediately when it
-                                     doesn't cover the scan, and repeated in the closing warning.
 
     B4: previously a step was drawn as a green checkmark purely because the scan had moved past
     it - there was no feedback loop from whether the underlying fetch actually succeeded. That's
-    why a firewalled OSV host or an exhausted GitHub quota could render a silent, confident ✓.
+    why a firewalled OSV host or an exhausted quota could render a silent, confident ✓.
     """
     step_status: dict[ScanStep, DataSourceStatus] = {}
     step_diagnostics: dict[ScanStep, FetchDiagnostics] = {}
@@ -118,18 +115,13 @@ def show_scan_progress(settings: Settings):
         if diagnostics is not None:
             step_diagnostics[step] = diagnostics
 
-    def record_budget(budgets: tuple[RateLimitBudget, ...]) -> None:
-        # Up front, because the point of the forecast is to be heard before the scan spends the
-        # quota it is warning about. Rich prints it above a running Live region.
-        warn_about_budget(budgets)
-
     try:
         # --verbose and a missing Rich both skip the stepper, but neither is a reason to skip the
         # warning: a verbose CI log is exactly where someone would look for it, and it used to be
         # the one place it could never appear. The outcome callback still runs so there is
         # something to warn about; only the animation is dropped.
         if settings.verbose or not RICH_AVAILABLE:
-            yield ScanProgress(on_step_done=record_step_done, on_budget=record_budget)
+            yield ScanProgress(on_step_done=record_step_done)
             return
 
         assert error_console is not None
@@ -143,17 +135,15 @@ def show_scan_progress(settings: Settings):
                 yield ScanProgress(
                     on_step_start=lambda step: spinner.update(step_text(step)),
                     on_step_done=record_step_done,
-                    on_budget=record_budget,
                 )
             return
 
         current = [-1]
-        # A scan that does not ask changelog IQ never runs the maintenance step, so it gets no row.
-        steps = [
-            entry
-            for entry in SCAN_STEPS
-            if entry[0] is not ScanStep.MAINTENANCE or (settings.stability and not settings.measures_locally())
-        ]
+        # A step the scan does not run gets no row: verdicts under --no-stability and --cutoff-date.
+        skipped: set[ScanStep] = set()
+        if not settings.stability or settings.cutoff_date is not None:
+            skipped = {ScanStep.MAINTENANCE}
+        steps = [entry for entry in SCAN_STEPS if entry[0] not in skipped]
         step_index = {key: i for i, (key, _) in enumerate(steps)}
 
         with Live(render_scan_steps(-1, step_status, steps), console=error_console, refresh_per_second=8) as live:
@@ -168,18 +158,13 @@ def show_scan_progress(settings: Settings):
                 record_step_done(step, status, diagnostics)
                 live.update(render_scan_steps(current[0], step_status, steps))
 
-            yield ScanProgress(on_step_start=on_step_start, on_step_done=on_step_done, on_budget=record_budget)
+            yield ScanProgress(on_step_start=on_step_start, on_step_done=on_step_done)
             live.update(render_scan_steps(len(steps), step_status, steps))
         print("\n", file=sys.stderr)
     finally:
         warn_about_degraded_steps(
             DataCompleteness(by_step=step_status, diagnostics=step_diagnostics), verbose=settings.verbose
         )
-
-
-UNAUTHENTICATED_LIMIT = 60
-"""GitHub's unauthenticated REST ceiling. A limit at or below it means no token is in play, which
-is the one case where the fix is a setting rather than waiting for the window to roll over."""
 
 
 def format_duration(seconds: float) -> str:
@@ -203,28 +188,6 @@ def format_budget(budget: RateLimitBudget, now: float | None = None) -> str:
     if until_reset is not None:
         parts.append(f"resets in {format_duration(until_reset)}")
     return " ".join(parts[:1]) + (": " + ", ".join(parts[1:]) if len(parts) > 1 else "")
-
-
-def warn_about_budget(budgets: tuple[RateLimitBudget, ...]) -> None:
-    """Warn up front when a quota looks too thin for the scan about to spend it.
-
-    Only resources the forecast says are short are worth interrupting for: an ample quota is not
-    news, and the scan is about to report everything else anyway.
-
-    Args:
-        budgets: Pre-flight readings, each carrying what the scan expects to need.
-    """
-    short = [budget for budget in budgets if budget.short_by]
-    if not short:
-        return
-    lines = [f"  - {format_budget(budget)}" for budget in short]
-    unauthenticated = any(budget.limit is not None and budget.limit <= UNAUTHENTICATED_LIMIT for budget in short)
-    hint = (
-        f"\n  {RAISE_LIMIT_ADVICE}"
-        if unauthenticated
-        else "\n  Repository and maintenance signals will be thin until the quota resets."
-    )
-    show_warning("The API quota may not cover this scan:\n" + "\n".join(lines) + hint)
 
 
 def warn_about_degraded_steps(completeness: DataCompleteness, verbose: bool) -> None:
@@ -261,7 +224,6 @@ def warn_about_degraded_steps(completeness: DataCompleteness, verbose: bool) -> 
         # the packages is the coverage panel's job; this says where to find it.
         lines.append(HELP_WARNING_COUNTS_ARE_REQUESTS)
     if ScanStep.MAINTENANCE in degraded:
-        # Only this step can be fixed by leaving changelog IQ out; a degraded GitHub step cannot.
         lines.append(HELP_WARNING_MAINTENANCE_API)
     show_warning(
         "Some data sources did not fully respond, so this report may be based on incomplete data:\n" + "\n".join(lines)
@@ -301,37 +263,21 @@ def show_operation_progress(settings: Settings, message: str):
         pass
 
 
-TOKEN_SOURCE_LABELS = {
-    TokenSource.CLI_FLAG: "--github-token",
-    TokenSource.ENV_OSSIQ: "OSSIQ_GITHUB_TOKEN environment variable",
-    TokenSource.ENV_GITHUB_TOKEN: "GITHUB_TOKEN environment variable",
-    TokenSource.KEYRING: "GitHub login (system keyring)",
-    TokenSource.CONFIG_FILE: "config file (~/.config/ossiq/config)",
-    TokenSource.LEGACY_CONFIG_FILE: "legacy config file (~/.ossiq/config)",
-}
-
-
-def describe_token_source(source: TokenSource) -> str:
-    """Name a token source the way a person would."""
-    return TOKEN_SOURCE_LABELS[source]
-
-
 def is_interactive() -> bool:
-    """Whether a person can be asked to approve a login here: stdin and stderr are both terminals.
+    """Whether a person can answer a prompt here: stdin and stderr are both terminals.
 
-    Stderr, not stdout, because that is where a scan prints the challenge; `ossiq export > file`
+    Stderr, not stdout, because that is where the prompt is drawn; `ossiq export > file`
     still has someone at the keyboard.
     """
     return sys.stdin.isatty() and sys.stderr.isatty()
 
 
-def show_settings(ctx, label: str, settings: dict, token_source: TokenSource | None = None):
+def show_settings(ctx, label: str, settings: dict):
     """
     Show a panel with key/value pairs with settings
 
     B8: diagnostic output, not the requested payload - goes to stderr like everything else in
     this module, so it never lands in a piped/redirected stdout regardless of command or format.
-    The token itself is never shown, only whether one is set and where it came from.
     """
     if not RICH_AVAILABLE:
         return
@@ -345,9 +291,6 @@ def show_settings(ctx, label: str, settings: dict, token_source: TokenSource | N
     header_text.append("\n", style="bold cyan")
 
     for setting, value in settings.model_dump().items():
-        if setting == "github_token":
-            source = f" ({describe_token_source(token_source)})" if token_source is not None else ""
-            value = f"set{source}" if value else None
         header_text.append(f"{setting}: ", style="bold white")
         header_text.append(f"{value}\n", style="green")
 

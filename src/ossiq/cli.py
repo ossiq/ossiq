@@ -1,13 +1,11 @@
 """Console script for ossiq."""
 
-import functools
 import importlib.metadata
 import logging
-import os
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal
 
 import typer
 from rich.console import Console
@@ -16,13 +14,6 @@ from rich.console import Console
 import ossiq.settings as settings_module
 from ossiq.clients import install_requests_cache, remove_legacy_cache
 from ossiq.commands.add import CommandAddOptions, command_add
-from ossiq.commands.auth import (
-    CommandAuthLoginOptions,
-    command_auth_login,
-    command_auth_logout,
-    command_auth_status,
-    resolve_github_login,
-)
 from ossiq.commands.check import CommandCheckOptions, command_check
 from ossiq.commands.export import CommandExportOptions, command_export
 from ossiq.commands.html import CommandHtmlOptions, command_html
@@ -53,16 +44,12 @@ from ossiq.messages import (
     ARGS_HELP_COOLDOWN_PERIOD,
     ARGS_HELP_CUTOFF_DATE,
     ARGS_HELP_DEBUG,
-    ARGS_HELP_DISABLE_OSSIQ_API,
     ARGS_HELP_ENGINE,
-    ARGS_HELP_GITHUB_TOKEN,
     ARGS_HELP_HTTP_POOL_SIZE,
     ARGS_HELP_OUTPUT,
     ARGS_HELP_PROBE_RUNTIME,
     ARGS_HELP_SILENT,
     ARGS_HELP_STABILITY,
-    ARGS_HELP_STABILITY_CACHE_TTL,
-    ARGS_HELP_STABILITY_RESPONSIVENESS,
     ERROR_UPGRADE_HOLD_NEEDS_REASON,
     ERROR_UPGRADE_TO_PACKAGE,
     HELP_ADD_FORCE,
@@ -101,7 +88,6 @@ from ossiq.messages import (
     HELP_UPGRADE_TEST_COMMAND,
     HELP_UPGRADE_TO,
 )
-from ossiq.service.github_auth import find_token_source
 from ossiq.service.package import parse_package_spec
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import engine as upgrade_engine
@@ -239,62 +225,7 @@ def error_boundary(settings: Settings) -> Generator[None, None, None]:
         raise typer.Exit(1) from None
 
 
-def requires_github_login[**P, R](command: Callable[P, R]) -> Callable[P, R]:
-    """Resolve the GitHub token before a scan command's body runs, logging in first when needed.
-
-    Runs once typer has parsed the arguments, so `--help` or a mistyped flag never starts a login.
-    The command must take its context as a parameter named `context`, as every command here does.
-    """
-
-    @functools.wraps(command)
-    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        # Not an isinstance check: typer hands commands its base Context, not the `typer.Context` subclass.
-        context = cast(typer.Context, kwargs["context"])
-        with error_boundary(context.obj):
-            resolve_github_login(context)
-        return command(*args, **kwargs)
-
-    return wrapper
-
-
 app.add_typer(install_app, name="install")
-
-auth_app = typer.Typer(name="auth", help="Log in to GitHub to raise the API rate limit.")
-app.add_typer(auth_app, name="auth")
-
-
-@auth_app.command("login")
-def auth_login(
-    context: typer.Context,
-    no_wait: Annotated[
-        bool,
-        typer.Option("--no-wait", help="Print the code and exit (status 75) instead of waiting for the approval."),
-    ] = False,
-    resume: Annotated[
-        bool,
-        typer.Option("--resume", help="Finish a login that was started earlier, e.g. by a command with no terminal."),
-    ] = False,
-):
-    """Log in to GitHub with a one-time code: raises the API limit from 60 to 5,000 requests/hour.
-
-    Exits with status 75 when the code still has to be approved and this command is not waiting for it.
-    """
-    with error_boundary(context.obj):
-        command_auth_login(ctx=context, options=CommandAuthLoginOptions(no_wait=no_wait, resume=resume))
-
-
-@auth_app.command("status")
-def auth_status(context: typer.Context):
-    """Show which GitHub token is in use, where it came from and who it belongs to."""
-    with error_boundary(context.obj):
-        command_auth_status(ctx=context)
-
-
-@auth_app.command("logout")
-def auth_logout(context: typer.Context):
-    """Remove the stored GitHub login from this machine (it stays listed on GitHub until revoked there)."""
-    with error_boundary(context.obj):
-        command_auth_logout(ctx=context)
 
 
 def version_callback(value: bool):
@@ -329,10 +260,6 @@ def main(
     config: Annotated[
         Path | None,
         typer.Option("--config", help=ARGS_HELP_CONFIG),
-    ] = None,
-    github_token: Annotated[
-        str | None,
-        typer.Option("--github-token", "-T", envvar=f"{Settings.ENV_PREFIX}GITHUB_TOKEN", help=ARGS_HELP_GITHUB_TOKEN),
     ] = None,
     verbose: Annotated[
         bool | None,
@@ -373,14 +300,6 @@ def main(
         int | None,
         typer.Option("--cache-ttl", envvar=f"{Settings.ENV_PREFIX}CACHE_TTL", help=ARGS_HELP_CACHE_TTL),
     ] = None,
-    stability_cache_ttl: Annotated[
-        int | None,
-        typer.Option(
-            "--stability-cache-ttl",
-            envvar=f"{Settings.ENV_PREFIX}STABILITY_CACHE_TTL",
-            help=ARGS_HELP_STABILITY_CACHE_TTL,
-        ),
-    ] = None,
     no_cache: Annotated[
         bool,
         typer.Option("--no-cache", help="Disable persistent HTTP cache for this run."),
@@ -408,28 +327,12 @@ def main(
             help=ARGS_HELP_COOLDOWN_PERIOD,
         ),
     ] = None,
-    disable_ossiq_api: Annotated[
-        bool | None,
-        typer.Option(
-            "--disable-ossiq-api",
-            envvar=f"{Settings.ENV_PREFIX}DISABLE_OSSIQ_API",
-            help=ARGS_HELP_DISABLE_OSSIQ_API,
-        ),
-    ] = None,
     stability: Annotated[
         bool | None,
         typer.Option(
             "--stability/--no-stability",
             envvar=f"{Settings.ENV_PREFIX}STABILITY",
             help=ARGS_HELP_STABILITY,
-        ),
-    ] = None,
-    stability_responsiveness: Annotated[
-        bool | None,
-        typer.Option(
-            "--stability-responsiveness/--no-stability-responsiveness",
-            envvar=f"{Settings.ENV_PREFIX}STABILITY_RESPONSIVENESS",
-            help=ARGS_HELP_STABILITY_RESPONSIVENESS,
         ),
     ] = None,
     probe_runtime: Annotated[
@@ -470,20 +373,16 @@ def main(
 
     # 2. Collect CLI arguments that will override env vars
     cli_overrides = {
-        "github_token": github_token,
         "verbose": verbose,
         "silent": silent,
         "debug": debug,
         "traceback": traceback_flag,
         "cache_destination": cache_destination,
         "cache_ttl": cache_ttl,
-        "stability_cache_ttl": stability_cache_ttl,
         "http_pool_size": http_pool_size,
         "cutoff_date": cutoff_datetime_from_iso_date(cutoff_date) if cutoff_date else None,
         "cooldown_period": cooldown_period,
-        "disable_ossiq_api": disable_ossiq_api,
         "stability": stability,
-        "stability_responsiveness": stability_responsiveness,
         "probe_runtime": probe_runtime,
         "engine_versions": parse_engine_options(engine) if engine else None,
     }
@@ -501,12 +400,10 @@ def main(
         )
 
     if settings.verbose:
-        show_settings(context, "Settings", settings.model_dump(), token_source=find_token_source(settings, os.environ))
+        show_settings(context, "Settings", settings.model_dump())
 
     if not no_cache:
-        cache_file = install_requests_cache(
-            settings.cache_destination, settings.cache_ttl, settings.stability_cache_ttl, settings.github_api_url
-        )
+        cache_file = install_requests_cache(settings.cache_destination, settings.cache_ttl)
         legacy_cache = settings_module.LEGACY_CONFIG_PATH.parent / "cache.sqlite3"
         freed = remove_legacy_cache(legacy_cache, cache_file)
         if freed:
@@ -518,8 +415,6 @@ def main(
             )
 
     if context.invoked_subcommand is None:
-        with error_boundary(settings):
-            resolve_github_login(context)
         command_status(ctx=context, options=CommandStatusOptions(project_path="."))
 
 
@@ -545,7 +440,6 @@ def hook(
 
 
 @app.command()
-@requires_github_login
 def status(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -604,7 +498,6 @@ def status(
 
 
 @app.command()
-@requires_github_login
 def html(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -659,7 +552,6 @@ def html(
 
 
 @app.command()
-@requires_github_login
 def export(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -719,7 +611,6 @@ def export(
 
 
 @app.command()
-@requires_github_login
 def info(
     context: typer.Context,
     package_name: Annotated[str, typer.Argument(help=HELP_PACKAGE_NAME)],
@@ -789,7 +680,7 @@ def check(
     Judge one package before installing it: allow, warn or block.
 
     Reads the registry, advisories, maintenance verdict and `.ossiq.yaml` for the package alone, without
-    scanning the project, and never waits on a GitHub login. Exits with status 3 when the verdict is block.
+    scanning the project. Exits with status 3 when the verdict is block.
     """
     if registry_type and registry_type.lower() not in ["npm", "pypi"]:
         raise typer.BadParameter("Only `npm` and `pypi` allowed")
@@ -860,7 +751,6 @@ def add(
 
 
 @app.command(name="update-context")
-@requires_github_login
 def update_context(
     context: typer.Context,
     package_name: Annotated[str, typer.Argument(help=HELP_PACKAGE_NAME)],
@@ -898,7 +788,6 @@ def update_context(
 
 
 @app.command()
-@requires_github_login
 def plan(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -960,7 +849,6 @@ def plan(
 
 
 @app.command()
-@requires_github_login
 def apply(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -1045,7 +933,6 @@ def check_interactive(interactive: bool, output_format: str) -> None:
 
 
 @upgrade_app.command("plan")
-@requires_github_login
 def upgrade_plan(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -1085,7 +972,6 @@ def upgrade_plan(
 
 
 @upgrade_app.command("start")
-@requires_github_login
 def upgrade_start(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -1147,13 +1033,12 @@ def upgrade_changelog(
     web: Annotated[bool, typer.Option("--web", help=HELP_UPGRADE_CHANGELOG_WEB)] = False,
     output_format: UpgradeFormatOption = "console",
 ):
-    """Read the current step's changelog from changelog IQ, whole; with --disable-ossiq-api, point to the registry."""
+    """Read the current step's changelog from changelog IQ, whole."""
     with error_boundary(context.obj):
         command_upgrade_changelog(context, project_path, web, output_format)
 
 
 @upgrade_app.command("skip")
-@requires_github_login
 def upgrade_skip(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -1176,7 +1061,6 @@ def upgrade_skip(
 
 
 @upgrade_app.command("status")
-@requires_github_login
 def upgrade_status(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -1192,7 +1076,6 @@ def upgrade_status(
 
 
 @upgrade_app.command("continue")
-@requires_github_login
 def upgrade_continue(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
@@ -1214,7 +1097,7 @@ def add_session_command(name: str, run: Callable[..., UpgradeView], summary: str
         name: The subcommand.
         run: The engine function it calls.
         summary: Its help text.
-        scans: Whether it plans the project. A scan needs the GitHub login and takes `--show-progress`.
+        scans: Whether it plans the project, and so takes `--show-progress`.
     """
 
     def command(
@@ -1236,7 +1119,7 @@ def add_session_command(name: str, run: Callable[..., UpgradeView], summary: str
 
     handler = scanning_command if scans else command
     handler.__doc__ = summary
-    upgrade_app.command(name)(requires_github_login(handler) if scans else handler)
+    upgrade_app.command(name)(handler)
 
 
 add_session_command("apply", upgrade_engine.apply, "Install the current step, then run the test command.", scans=True)

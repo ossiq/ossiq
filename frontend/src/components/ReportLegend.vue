@@ -128,7 +128,7 @@ import { constraintCircleClasses } from '@/explorer/nodeStyle'
               own record. <span class="text-green-700 font-bold">trusted</span>: a signed build attestation, published
               through the registry's trusted-publisher flow. <span class="text-green-700 font-bold">attested</span>: a
               signed attestation, but published with a token. <span class="font-bold">none</span>: no attestation.
-              <span class="font-bold">Source</span> is how well the package's GitHub repository protects its
+              <span class="font-bold">Source</span> is how well the package's source repository protects its
               default branch, as it is now:
               <span class="text-green-700 font-bold">reviewed</span> (history protected, approved pull requests
               required), <span class="text-green-700 font-bold">protected</span> (force-pushes and deletion blocked)

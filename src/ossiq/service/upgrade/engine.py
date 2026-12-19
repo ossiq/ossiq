@@ -36,7 +36,7 @@ from ossiq.service.project.models import ScanResult
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import store
 from ossiq.service.upgrade.models import APPLIED, CommandRun, StepPackage, StepStatus, UpgradeSession, UpgradeStep
-from ossiq.service.upgrade.preview import ChangelogFetcher, build_preview, changelog_withheld, release_history_url
+from ossiq.service.upgrade.preview import ChangelogFetcher, build_preview, changelog_withheld
 from ossiq.service.upgrade.queue import build_queue, step_links, step_packages
 from ossiq.service.upgrade.runner import run_command
 from ossiq.service.upgrade.view import Outcome, UpgradeView
@@ -462,15 +462,14 @@ def changelog(env: UpgradeEnv, path: str) -> UpgradeView:
     return UpgradeView(Outcome.IN_PROGRESS, session, step, commands=next_commands(session, step), changelogs=found)
 
 
-def web_links(settings: Settings, path: str, *, use_api: bool = True) -> tuple[tuple[StepPackage, str], ...]:
+def web_links(settings: Settings, path: str) -> tuple[tuple[StepPackage, str], ...]:
     """Where to read the current step's changelogs on the web; nothing is fetched to get there.
 
-    A private package gets no link: neither changelog IQ nor the public registry knows it.
+    A private package gets no link: changelog IQ does not know it.
 
     Args:
         settings: Run settings, which find the project's private packages.
         path: The project root.
-        use_api: False sends the reader to the registry's release history instead of changelog IQ.
 
     Raises:
         UpgradeSessionError: No step is open.
@@ -479,12 +478,11 @@ def web_links(settings: Settings, path: str, *, use_api: bool = True) -> tuple[t
     step = require_step(session, StepStatus.PENDING, *APPLIED)
     private = private_names_of(settings, Path(path), session.package_manager)
 
-    def link(package: StepPackage) -> str:
-        if use_api:
-            return web_url(session.registry, package.registry_name, package.current, package.target)
-        return release_history_url(session.registry, package.registry_name)
-
-    return tuple((p, link(p)) for p in step.changelog_packages if not changelog_withheld(private, p))
+    return tuple(
+        (p, web_url(session.registry, p.registry_name, p.current, p.target))
+        for p in step.changelog_packages
+        if not changelog_withheld(private, p)
+    )
 
 
 def apply(env: UpgradeEnv, path: str) -> UpgradeView:

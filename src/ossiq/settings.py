@@ -3,11 +3,10 @@
 import os
 from collections.abc import Mapping
 from datetime import datetime
-from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import AliasChoices, Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ossiq.domain.exceptions import InvalidConfiguration
@@ -17,32 +16,15 @@ from ossiq.messages import (
     ARGS_HELP_COOLDOWN_PERIOD,
     ARGS_HELP_CUTOFF_DATE,
     ARGS_HELP_DEBUG,
-    ARGS_HELP_DISABLE_OSSIQ_API,
     ARGS_HELP_ENGINE,
-    ARGS_HELP_GITHUB_AUTH,
-    ARGS_HELP_GITHUB_CLIENT_ID,
-    ARGS_HELP_GITHUB_TOKEN,
     ARGS_HELP_HTTP_POOL_SIZE,
     ARGS_HELP_PROBE_RUNTIME,
     ARGS_HELP_SILENT,
     ARGS_HELP_STABILITY,
-    ARGS_HELP_STABILITY_CACHE_TTL,
-    ARGS_HELP_STABILITY_RESPONSIVENESS,
 )
 from ossiq.timeutil import cutoff_datetime_from_iso_date
 
 ENV_PREFIX = "OSSIQ_"
-
-GITHUB_CLIENT_ID = "Ov23liL4Ccg4fDTQwUTw"
-"""Client ID of the "OSS IQ" OAuth app (device flow, no scope). Public by design: the device flow
-needs no client secret, so shipping this value exposes nothing."""
-
-
-class GithubAuthMode(StrEnum):
-    """Whether a scan may offer the GitHub device-flow login."""
-
-    AUTO = "auto"
-    OFF = "off"
 
 
 def default_config_dir(environ: Mapping[str, str], home: Path) -> Path:
@@ -84,26 +66,11 @@ class Settings(BaseSettings):
     )
 
     # Configuration Fields
-    # An explicit alias replaces the env prefix, so both names are spelled out: OSSIQ_GITHUB_TOKEN first,
-    # then the bare GITHUB_TOKEN CI convention. Env names match case-insensitively, so the field name
-    # `github_token` doubles as that bare name and keeps `Settings(github_token=...)` working.
-    # Left out of `repr`, so a Settings value in a log line, a traceback or a containing object's `repr`
-    # cannot leak the token.
-    github_token: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("OSSIQ_GITHUB_TOKEN", "github_token"),
-        description=ARGS_HELP_GITHUB_TOKEN,
-        repr=False,
-    )
-    github_auth: GithubAuthMode = Field(default=GithubAuthMode.AUTO, description=ARGS_HELP_GITHUB_AUTH)
-    github_client_id: str = Field(default=GITHUB_CLIENT_ID, description=ARGS_HELP_GITHUB_CLIENT_ID)
-
     # A factory, not a value: CONFIG_PATH is read at construction, so tests can redirect it.
     cache_destination: str = Field(
         default_factory=lambda: str(CONFIG_PATH.parent / "cache.sqlite3"), description=ARGS_HELP_CACHE_DESTINATION
     )
     cache_ttl: int = Field(default=24, description=ARGS_HELP_CACHE_TTL)
-    stability_cache_ttl: int = Field(default=168, description=ARGS_HELP_STABILITY_CACHE_TTL)
     # Must cover the most workers any one batch strategy runs (tests/clients/test_common.py checks it).
     http_pool_size: int = Field(default=16, ge=1, description=ARGS_HELP_HTTP_POOL_SIZE)
     verbose: bool = Field(default=False, description="Enable verbose output")
@@ -132,7 +99,6 @@ class Settings(BaseSettings):
     )
     osv_api_url: str = Field(default="https://api.osv.dev/v1", description="OSV API base URL")
     epss_api_url: str = Field(default="https://api.first.org/data/v1/epss", description="EPSS API URL")
-    github_api_url: str = Field(default="https://api.github.com", description="GitHub API base URL")
     changelogiq_api_url: str = Field(default="https://api.changelogiq.dev", description="changelog IQ API base URL")
     pypistats_api_url: str = Field(default="https://pypistats.org/api", description="pypistats API base URL")
     npm_downloads_api_url: str = Field(default="https://api.npmjs.org/downloads", description="npm downloads API URL")
@@ -144,9 +110,7 @@ class Settings(BaseSettings):
 
     cutoff_date: datetime | None = Field(default=None, description=ARGS_HELP_CUTOFF_DATE)
     cooldown_period: int = Field(default=7, description=ARGS_HELP_COOLDOWN_PERIOD)
-    disable_ossiq_api: bool = Field(default=False, description=ARGS_HELP_DISABLE_OSSIQ_API)
     stability: bool = Field(default=True, description=ARGS_HELP_STABILITY)
-    stability_responsiveness: bool | None = Field(default=None, description=ARGS_HELP_STABILITY_RESPONSIVENESS)
     probe_runtime: bool = Field(default=True, description=ARGS_HELP_PROBE_RUNTIME)
     engine_versions: dict[str, str] = Field(default_factory=dict, description=ARGS_HELP_ENGINE)
     runtime_unknown: bool = Field(
@@ -165,12 +129,6 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return cutoff_datetime_from_iso_date(v)
         raise ValueError(f"cutoff_date must be an ISO date string or datetime, got {type(v)}")
-
-    @field_validator("github_auth", mode="before")
-    @classmethod
-    def normalize_github_auth(cls, v: object) -> object:
-        """Accept any casing of the mode ('OFF' from a shell profile is as good as 'off')."""
-        return v.strip().lower() if isinstance(v, str) else v
 
     @classmethod
     def load(cls, config_file: Path | None = None) -> "Settings":
@@ -200,23 +158,3 @@ class Settings(BaseSettings):
                 for problem in error.errors()
             )
             raise InvalidConfiguration(problems) from None
-
-    def measures_locally(self) -> bool:
-        """Whether maintenance is measured on this machine instead of read from changelog IQ.
-
-        A `--cutoff-date` scan always is: the server holds only the current week's measurement.
-        """
-        return self.disable_ossiq_api or self.cutoff_date is not None
-
-    def responsiveness_enabled(self) -> bool:
-        """Whether to run the GraphQL issue/PR/engagement stability channels.
-
-        Explicit --stability-responsiveness / --no-stability-responsiveness wins; otherwise auto:
-        on when a GitHub token is available (GraphQL 401s unauthenticated), off without one. Always
-        off when --no-stability disables the whole index.
-        """
-        if not self.stability:
-            return False
-        if self.stability_responsiveness is not None:
-            return self.stability_responsiveness
-        return bool(self.github_token)

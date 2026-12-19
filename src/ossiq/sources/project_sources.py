@@ -9,11 +9,9 @@ from ossiq.adapters.api import (
     create_cve_database,
     create_epss_score_database,
     create_package_registry_api,
-    create_source_code_provider,
 )
-from ossiq.adapters.api_interfaces import AbstractSourceCodeProviderApi
 from ossiq.adapters.package_managers.api import create_package_managers, inspected_manifests
-from ossiq.domain.common import ProjectPackagesRegistry, RepositoryProvider, normalize_dist_name
+from ossiq.domain.common import ProjectPackagesRegistry, normalize_dist_name
 from ossiq.domain.exceptions import UnknownProjectPackageManager
 from ossiq.domain.policy import Policy
 from ossiq.domain.prereleases import Prereleases
@@ -150,12 +148,6 @@ class ProjectSources(AbstractProjectSources):
 
     def __exit__(self, *args):
         pass
-
-    def get_source_code_provider(self, repository_provider_type: RepositoryProvider) -> AbstractSourceCodeProviderApi:
-        """
-        Return source code provider (like Github) using factory and respective type
-        """
-        return create_source_code_provider(repository_provider_type, self.settings)
 
 
 REGISTRY_TYPE_MAP: dict[str, ProjectPackagesRegistry] = {

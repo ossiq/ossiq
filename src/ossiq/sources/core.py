@@ -5,13 +5,9 @@ Abstract project sources: bag of external data providers for a scan run.
 import abc
 
 from ossiq.adapters.api_epss import EpssApiFirstOrg
-from ossiq.adapters.api_interfaces import (
-    AbstractPackageManagerApi,
-    AbstractPackageRegistryApi,
-    AbstractSourceCodeProviderApi,
-)
+from ossiq.adapters.api_interfaces import AbstractPackageManagerApi, AbstractPackageRegistryApi
 from ossiq.adapters.api_osv import CveApiOsv
-from ossiq.domain.common import ProjectPackagesRegistry, RepositoryProvider
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.gate import GateConfig
 from ossiq.domain.policy import Policy
 from ossiq.domain.prereleases import Prereleases
@@ -50,15 +46,6 @@ class AbstractProjectSources(abc.ABC):
     warnings: list[str]
     """Non-fatal problems found while assembling the sources, for the scan to carry onto
     ScanResult. A value, not a print: nothing below ui/ decides what the user sees."""
-
-    @abc.abstractmethod
-    def get_source_code_provider(self, repository_provider_type: RepositoryProvider) -> AbstractSourceCodeProviderApi:
-        """
-        Method to get source code provider by its type. The point here is that
-        single project has multiple package installed and each package
-        might come from different source code providers (Github, Bitbucket, etc.)
-        """
-        raise NotImplementedError("Source Code Provider getter not implemented")
 
     def __enter__(self):
         raise NotImplementedError("Enter not implemented")

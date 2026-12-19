@@ -220,7 +220,7 @@ export interface OSSIQExportSchemaV18 {
      */
     packages_deprecated?: number;
     /**
-     * Packages with no measurement: no repository URL, a non-GitHub host, or statistics unavailable
+     * Packages with no maintenance verdict: transitive dependencies, and direct ones changelog IQ could not measure or was not asked about
      */
     packages_stability_unknown?: number;
     [k: string]: unknown;
@@ -423,10 +423,13 @@ export interface PackageMetrics {
     | "Withheld by strategy"
     | null;
   /**
+   * Whether the project keeps this package's name off public services (OSV, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV
+   */
+  is_private?: boolean;
+  /**
    * The nearest release that clears this package's CVEs when the package manager's release cutoff is the only thing refusing it; null otherwise. Such a package reads 'Check for the Fix'
    */
   cutoff_held_fix?: CutoffHeldFixExport | null;
-  is_private?: boolean;
   /**
    * Whether the installed version is a pre-release (alpha/beta/rc/dev)
    */
@@ -548,7 +551,7 @@ export interface PackageMetrics {
    */
   build_provenance?: "none" | "provenance" | "trusted-publisher" | null;
   /**
-   * How well the package's source repository protects its default branch, read from GitHub as it is now rather than as it was when the release was cut: version-controlled, protected-history (force-pushes and deletion blocked) or reviewed (protected history, and a pull request with an approval is required). Null for transitive packages and for repositories that are not on GitHub or could not be read
+   * How well the package's source repository protects its default branch, as changelog IQ read it recently rather than as it was when the release was cut: version-controlled, protected-history (force-pushes and deletion blocked) or reviewed (protected history, and a pull request with an approval is required). Null for transitive packages and for repositories changelog IQ could not read
    */
   source_level?: "version-controlled" | "protected-history" | "reviewed" | null;
   /**
@@ -834,10 +837,13 @@ export interface TransitivePackageMetrics {
     | "Withheld by strategy"
     | null;
   /**
+   * Whether the project keeps this package's name off public services (OSV, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV
+   */
+  is_private?: boolean;
+  /**
    * The nearest release that clears this package's CVEs when the package manager's release cutoff is the only thing refusing it; null otherwise. Such a package reads 'Check for the Fix'
    */
   cutoff_held_fix?: CutoffHeldFixExport | null;
-  is_private?: boolean;
   /**
    * Releases that would have been the recommendation but were held back by a requires-consistency conflict; capped at one per ladder rung
    */
@@ -995,7 +1001,7 @@ export interface TransitivePackageMetrics {
    */
   build_provenance?: "none" | "provenance" | "trusted-publisher" | null;
   /**
-   * How well the package's source repository protects its default branch, read from GitHub as it is now rather than as it was when the release was cut: version-controlled, protected-history (force-pushes and deletion blocked) or reviewed (protected history, and a pull request with an approval is required). Null for transitive packages and for repositories that are not on GitHub or could not be read
+   * How well the package's source repository protects its default branch, as changelog IQ read it recently rather than as it was when the release was cut: version-controlled, protected-history (force-pushes and deletion blocked) or reviewed (protected history, and a pull request with an approval is required). Null for transitive packages and for repositories changelog IQ could not read
    */
   source_level?: "version-controlled" | "protected-history" | "reviewed" | null;
   /**

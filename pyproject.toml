@@ -71,9 +71,6 @@ dependencies = [
   "ruamel-yaml>=0.19.1",
   # Round-trip edits of the user's pyproject.toml that keep comments and layout (api_uv.py).
   "tomlkit>=0.15.1",
-  # OS keychain storage for the GitHub login token. Core, not optional: the CLI registers
-  # `ossiq auth` unconditionally, like the dependencies below.
-  "keyring >= 25.0.0",
   # Checks npm's registry signature on a scoped package, to tell a public mirror from a private registry.
   "cryptography >= 43.0.0",
   # CLI dependencies: the `ossiq` console script is registered unconditionally,

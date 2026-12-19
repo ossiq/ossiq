@@ -18,7 +18,6 @@ from typing import Any
 import requests
 
 from ossiq.domain.common import DataSourceStatus, DegradeReason, FetchDiagnostics, RateLimitBudget
-from ossiq.domain.github_auth import RAISE_LIMIT_ADVICE
 
 
 def _chunked(items: Iterable, n: int) -> Generator:
@@ -251,7 +250,7 @@ class BatchStrategy(ABC):
         """A short, human-readable name for log/warning messages.
 
         B4 point 5: without this, str(self) on a strategy instance falls back to the default
-        object repr ("<ossiq.clients.client_github.GithubRepoBatchStrategy object at 0x...>"),
+        object repr ("<ossiq.clients.client_npm.NpmBatchStrategy object at 0x...>"),
         which is what the rate-limit warning was leaking verbatim.
         """
         return type(self).__name__.removesuffix("BatchStrategy") or type(self).__name__
@@ -622,11 +621,7 @@ class BatchClient:
                 ratelimit_remaining_requests = response.headers.get("x-ratelimit-remaining")
 
                 if ratelimit_remaining_requests and int(ratelimit_remaining_requests) == 0:
-                    logger.warning(
-                        "Rate limit quota exhausted for %s, shutting down. %s",
-                        str(self.strategy),
-                        RAISE_LIMIT_ADVICE,
-                    )
+                    logger.warning("Rate limit quota exhausted for %s, shutting down.", str(self.strategy))
                     self._rate_limited = True
                     self._gate.set()
                     self._abort.set()

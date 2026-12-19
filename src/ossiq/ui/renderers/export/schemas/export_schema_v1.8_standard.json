@@ -321,7 +321,7 @@
         "packages_stability_unknown": {
           "type": "integer",
           "minimum": 0,
-          "description": "Packages with no measurement: no repository URL, a non-GitHub host, or statistics unavailable"
+          "description": "Packages with no maintenance verdict: transitive dependencies, and direct ones changelog IQ could not measure or was not asked about"
         }
       }
     },
@@ -504,7 +504,7 @@
         },
         "is_private": {
           "type": "boolean",
-          "description": "Whether the project keeps this package's name off public services (OSV, GitHub, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV"
+          "description": "Whether the project keeps this package's name off public services (OSV, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV"
         },
         "cutoff_held_fix": {
           "oneOf": [
@@ -897,7 +897,7 @@
         },
         "is_private": {
           "type": "boolean",
-          "description": "Whether the project keeps this package's name off public services (OSV, GitHub, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV"
+          "description": "Whether the project keeps this package's name off public services (OSV, changelog IQ and download counts) unless it shares the name with them. A private package has no CVE data unless the project shares its name with OSV"
         },
         "cutoff_held_fix": {
           "oneOf": [

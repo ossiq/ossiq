@@ -18,11 +18,11 @@ from ossiq.messages import (
     HELP_STATUS_COVERAGE_ACTIVITY_UNAVAILABLE,
     HELP_STATUS_COVERAGE_HEADER,
     HELP_STATUS_COVERAGE_INTRO,
-    HELP_STATUS_COVERAGE_INTRO_API,
     HELP_STATUS_COVERAGE_NO_REPOSITORY,
     HELP_STATUS_COVERAGE_REPOSITORY_UNAVAILABLE,
     HELP_STATUS_COVERAGE_UNSUPPORTED_HOST,
     HELP_STATUS_COVERAGE_WITHHELD,
+    HELP_STATUS_CUTOFF_NO_VERDICTS,
     HELP_STATUS_PACKAGE_MANAGER_HOLD,
     HELP_STATUS_PACKAGE_MANAGER_UNDATED_HOLD,
     HELP_STATUS_PEER_MISSING,
@@ -217,8 +217,8 @@ def signal_coverage_table(records: list[ScanRecord]) -> Table | None:
     them — which is why the count alone never matched anything a reader could see.
 
     Args:
-        records: Every package the scan assessed, transitive ones included: the `/repos` call
-            covers the whole graph, so a transitive package's failure is in that count too.
+        records: Every package the scan assessed, transitive ones included: repository facts are read
+            for the whole graph, so a transitive package's failure is in that count too.
 
     Returns:
         The panel's table, or None when every package gave up its full signal set.
@@ -679,9 +679,18 @@ class ConsoleStatusRenderer(AbstractUserInterfaceRenderer):
             self.console.print()
 
         if full:
-            # Transitive records included: the /repos fetch covers the whole graph, so leaving
+            # Transitive records included: repository facts are read for the whole graph, so leaving
             # them out left part of the scan's own degraded count with nothing to point at.
             self.render_signal_coverage(data.production_packages + data.optional_packages + data.transitive_packages)
+
+        self.render_unread_note()
+
+    def render_unread_note(self) -> None:
+        """Say in one line what this scan did not ask changelog IQ for, so a blank never reads as clean."""
+        if not (self.settings.stability and self.settings.cutoff_date is not None):
+            return
+        self.console.print(Padding(f"[dim]{HELP_STATUS_CUTOFF_NO_VERDICTS}[/dim]", (0, 2)))
+        self.console.print()
 
     def render_signal_coverage(self, records: list[ScanRecord]) -> None:
         """Print the coverage panel, or nothing when every package contributed a signal.
@@ -697,8 +706,7 @@ class ConsoleStatusRenderer(AbstractUserInterfaceRenderer):
             return
 
         gaps = sum(1 for record in records if record.signal_coverage != SignalCoverage.FULL)
-        template = HELP_STATUS_COVERAGE_INTRO if self.settings.measures_locally() else HELP_STATUS_COVERAGE_INTRO_API
-        intro = template.format(gaps=gaps, total=len(records))
+        intro = HELP_STATUS_COVERAGE_INTRO.format(gaps=gaps, total=len(records))
         self.console.print(Rule(HELP_STATUS_COVERAGE_HEADER, style="dim"))
         self.console.print()
         # Padding rather than a literal two-space prefix: the intro is long enough to wrap on a

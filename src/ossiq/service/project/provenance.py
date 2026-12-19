@@ -7,14 +7,14 @@ from functools import partial
 from packaging.utils import canonicalize_name
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
-from ossiq.domain.common import ProjectPackagesRegistry, RepositoryProvider
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.exceptions import UnknownPackageVersion
 from ossiq.domain.policy import Policy, PolicyRule
 from ossiq.domain.provenance import ProvenanceFacts, SourceLevel, VersionBlocks
 from ossiq.domain.version import PackageVersion
 from ossiq.risk.provenance import build_violations, source_violation
 from ossiq.service.project.models import ScanRecord
-from ossiq.service.project.prefetch import prefetch_repository_source_levels, prefetch_source_code_repositories_info
+from ossiq.service.project.prefetch import prefetch_package_meta
 from ossiq.solver.version_matchers import major_key
 from ossiq.sources.core import AbstractProjectSources
 
@@ -109,19 +109,19 @@ def populate_provenance(
         )
 
 
-def fetch_source_level(sources: AbstractProjectSources, repo_url: str | None) -> SourceLevel | None:
+def fetch_source_level(sources: AbstractProjectSources, name: str) -> SourceLevel | None:
     """Read one package's source level on demand, for a package that is not in a scan yet.
 
     Args:
-        sources: Supplies the GitHub provider.
-        repo_url: The package's declared repository, if it has one.
+        sources: Supplies the registry and the changelog IQ settings.
+        name: The package's canonical name. The caller has already checked it may be sent out.
 
     Returns:
-        The level, or None when there is no GitHub repository or GitHub could not say. Not knowing is
-        not a finding, so a caller treats None as "no violation".
+        The level, or None when changelog IQ could not say. Not knowing is not a finding, so a caller
+        treats None as "no violation".
     """
-    if not repo_url:
-        return None
-    provider = sources.get_source_code_provider(RepositoryProvider.PROVIDER_GITHUB)
-    repositories = prefetch_source_code_repositories_info(provider, [repo_url]).data
-    return prefetch_repository_source_levels(provider, repositories, [repo_url]).data.get(repo_url)
+    settings = sources.settings
+    ecosystem = sources.packages_registry.package_registry.value.lower()
+    fetch = prefetch_package_meta(ecosystem, [name], settings.changelogiq_api_url, settings.http_pool_size)
+    meta = fetch.data.get(name)
+    return meta.source_level if meta else None

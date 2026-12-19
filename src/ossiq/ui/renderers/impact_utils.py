@@ -237,7 +237,7 @@ def format_source_level(record: ScanRecord) -> str:
 
     Returns:
         Rich markup such as `L2`, or `✗L1` on a violation; an em dash when the repository was not read
-        (transitive, not on GitHub, lookup failed).
+        (transitive, or changelog IQ could not say).
     """
     facts = record.provenance
     if facts is None or facts.source_level is None:

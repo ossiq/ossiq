@@ -7,7 +7,6 @@ from functools import cmp_to_key
 from itertools import chain
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
-from ossiq.adapters.detectors import is_github_url
 from ossiq.clients.client_changelogiq import fetch_package_batch
 from ossiq.clients.common import make_session
 from ossiq.domain.common import (
@@ -409,13 +408,12 @@ def remote_maintenance_state(
 ) -> str | None:
     """changelog IQ's maintenance state for one package, or None when it is not asked or has no verdict.
 
-    Asked under the scan's conditions: the API is on, the repository is on GitHub, and the name is not
-    held back from changelog IQ. A failed fetch is None too, which `check` reports as `unknown`.
+    Asked under the scan's conditions: verdicts are on, there is no cutoff date, and the name is not held back
+    from changelog IQ. A failed fetch is None too, which `check` reports as `unknown`.
     """
     if (
         not settings.stability
-        or settings.measures_locally()
-        or not is_github_url(package.repo_url or "")
+        or settings.cutoff_date is not None
         or private.holds_back(EgressService.CHANGELOG_IQ, name)
     ):
         return None
@@ -430,11 +428,10 @@ def remote_lookalike(
 ) -> str | None:
     """The popular package changelog IQ says `name` is easily mistaken for, or None.
 
-    Not asked with `--disable-ossiq-api`, nor for a private name: that is its owner's own, never sent out,
-    and only looks like a popular one by coincidence. A failed or malformed answer is None too, so the
-    check is skipped without a notice.
+    Not asked for a private name: that is its owner's own, never sent out, and only looks like a popular one
+    by coincidence. A failed or malformed answer is None too, so the check is skipped without a notice.
     """
-    if settings.disable_ossiq_api or private.covers(name):
+    if private.covers(name):
         return None
     ecosystem = sources.packages_registry.package_registry.value.lower()
     session = make_session(settings.http_pool_size)
@@ -490,8 +487,8 @@ def solve_release(
     source_levels: dict[str, SourceLevel] = {}
     if (
         policy.min_source is not None
-        and not private.holds_back(EgressService.GITHUB, name)
-        and (level := fetch_source_level(sources, package.repo_url)) is not None
+        and not private.holds_back(EgressService.CHANGELOG_IQ, name)
+        and (level := fetch_source_level(sources, name)) is not None
     ):
         source_levels[name] = level
     version_blocks = compute_version_blocks([name], sources.packages_registry, policy, source_levels)

@@ -11,23 +11,17 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 import requests
 import requests_cache
 
 logger = logging.getLogger(__name__)
 
-GITHUB_USER_URL = "https://api.github.com/user"
-"""`GET /user` answers per token, but the cache key leaves `Authorization` out, so a second account
-would be handed the first one's login. requests-cache matches a pattern without a wildcard as a
-prefix, which here covers only GitHub's own `/user...` paths."""
-
-VARY_NOISE = frozenset({"authorization", "cookie", "x-github-otp", "x-requested-with"})
-"""`Vary` entries that stop requests-cache reusing a stored response. GitHub answers every
-authenticated call with `Vary: Authorization, Cookie, ...`; `Authorization` is redacted into
-`ignored_parameters` so it can never be Vary-matched, and requests-cache then treats every hit
-as a miss. We send one fixed token and `Accept` per run, so dropping these loses nothing."""
+VARY_NOISE = frozenset({"authorization", "cookie", "x-requested-with"})
+"""`Vary` entries that stop requests-cache reusing a stored response. A server that answers every
+authenticated call with `Vary: Authorization, Cookie, ...` turns every hit into a miss: `Authorization` is
+redacted into `ignored_parameters`, so it can never be Vary-matched. We send one fixed login and `Accept`
+per run, so dropping these loses nothing."""
 
 COMPRESSION_LEVEL = 6
 """Registry metadata dominates the cache (one npm packument can run to tens of MB) and, being JSON,
@@ -45,10 +39,6 @@ expired row is revalidated by ETag, so a package that has not changed costs a 30
 
 WHEEL_URL = re.compile(r"\.whl(\?|$)")
 """Regex, not glob: a glob's trailing wildcard also matches `.whl.metadata`."""
-
-GITHUB_API_HOST = "api.github.com"
-"""Its answers to a public-data request are the same for every token, so they are not keyed by login:
-`GITHUB_TOKEN` is new on every Actions job, and keying it would empty the stability cache each run."""
 
 CACHE_RETENTION_SECONDS = 7 * 24 * 3600
 """How long an expired response is kept. Until then requests-cache can revalidate it, so a re-scan gets
@@ -88,7 +78,7 @@ def login_scoped_key(request: requests.PreparedRequest, **kwargs: Any) -> str:
 
     requests-cache leaves `Authorization` out of its key, so a response a private registry served to
     one login would be replayed to any other, or to a run with none. The header's hash joins the key
-    (the header itself is never stored); GitHub's own API is left as it is, see `GITHUB_API_HOST`.
+    (the header itself is never stored).
 
     Args:
         request: The request about to be sent.
@@ -99,7 +89,7 @@ def login_scoped_key(request: requests.PreparedRequest, **kwargs: Any) -> str:
     """
     key = requests_cache.create_key(request, **kwargs)
     login = request.headers.get("Authorization")
-    if not login or urlsplit(request.url or "").hostname == GITHUB_API_HOST:
+    if not login:
         return key
     return hashlib.sha256(f"{key}\n{login}".encode()).hexdigest()
 
@@ -108,8 +98,8 @@ def redact_redirect_hops(response: requests.Response) -> None:
     """Strip credentials from the requests behind a response's redirect hops.
 
     requests-cache redacts its ignored parameters from the final request only, but stores every hop of
-    `response.history` with the request as it was sent. A renamed GitHub repository answers 301, so
-    without this the token would be written to disk with the hop.
+    `response.history` with the request as it was sent. A registry that answers 301 would otherwise get
+    its token written to disk with the hop.
     """
     for hop in response.history:
         for name in requests_cache.DEFAULT_IGNORED_PARAMS:
@@ -120,10 +110,21 @@ def prepare_for_cache(response: requests.Response) -> bool:
     """Ready a response for storage; wired in as `filter_fn`, so it also says whether to cache it.
 
     Returns:
-        Always True: which responses get cached is decided by the method, status and URL rules.
+        False for a bulk answer that still leaves a name pending; otherwise True, and the method, status and
+        URL rules decide.
     """
     redact_redirect_hops(response)
-    return trim_vary_header(response)
+    return trim_vary_header(response) and not bulk_answer_pending(response)
+
+
+def bulk_answer_pending(response: requests.Response) -> bool:
+    """Whether a changelog IQ bulk answer leaves a name `pending`; replaying it would only repeat the wait."""
+    if "/bulk/packages/" not in (response.url or ""):
+        return False
+    try:
+        return any(item.get("status") == "pending" for item in response.json()["results"].values())
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return True  # an unreadable answer is no success either
 
 
 def compress_payload(data: bytes) -> bytes:
@@ -209,66 +210,43 @@ def remove_legacy_cache(legacy: Path, active: Path) -> int:
     return freed
 
 
-def install_requests_cache(
-    cache_destination: str, cache_ttl_hours: int, stability_cache_ttl_hours: int, github_api_url: str
-) -> Path:
+def install_requests_cache(cache_destination: str, cache_ttl_hours: int) -> Path:
     """Install a persistent sqlite3 HTTP cache for all requests sessions.
 
     Caches all GET/POST responses, for at most REGISTRY_CACHE_TTL_SECONDS unless the host moves slower:
-    GitHub, EPSS scores, download counts and changelog IQ maintenance verdicts
-    keep cache_ttl_hours hours, and GitHub stability data —
-    commit history (`*/repos/*/commits*`), the batched activity GraphQL job (`<github_api_url>/graphql`),
-    the README deprecation scan (`*/repos/*/readme*`) and default-branch protection
-    (`*/repos/*/branches/*`) — gets stability_cache_ttl_hours: a repo's commit rhythm, issue/PR
-    responsiveness, maintenance status and branch controls don't change day to day. Subsequent
-    scans of the same project skip network calls entirely when data is still fresh. POST is cached
-    (GraphQL) and requests-cache keys it by request body, so each unique aliased query caches
-    independently. The GitHub login endpoints, `GET /user` and the quota check are never cached.
-    Responses are stored compressed, without credentials, keyed by the login they were fetched with
-    (`login_scoped_key`), and `maintain_cache` prunes the file first.
+    EPSS scores, download counts and changelog IQ maintenance verdicts keep cache_ttl_hours hours. Subsequent
+    scans of the same project skip those network calls when the data is still fresh. Responses are stored
+    compressed, without credentials, keyed by the login they were fetched with (`login_scoped_key`), and
+    `maintain_cache` prunes the file first.
 
     Args:
         cache_destination: The sqlite file to keep the cache in.
         cache_ttl_hours: How long daily-or-slower data stays fresh.
-        stability_cache_ttl_hours: How long GitHub stability data stays fresh.
-        github_api_url: The GitHub API root, whose `/graphql` is the only stability URL without a
-            `/repos/` segment. A host-wide `*/graphql*` would also match npm's `graphql` packument.
 
     Returns:
         The sqlite file the cache lives in.
     """
     cache = requests_cache.SQLiteCache(cache_destination, serializer=CACHE_SERIALIZER)
     maintain_cache(cache, time.time())
+    registry_ttl = min(cache_ttl_hours * 3600, REGISTRY_CACHE_TTL_SECONDS)
     requests_cache.install_cache(
         backend=cache,
-        expire_after=min(cache_ttl_hours * 3600, REGISTRY_CACHE_TTL_SECONDS),
+        expire_after=registry_ttl,
         urls_expire_after={
-            # The quota pre-flight check reports a number that only means anything live - a
-            # replayed reading would claim yesterday's budget and is worse than no reading.
-            "*/rate_limit*": requests_cache.DO_NOT_CACHE,
             # A maintenance verdict is measured weekly on the server, so a measured answer is as good as
             # any other cached read. Listed first: the first matching pattern wins, and only a 200 is
             # stored (allowable_codes), so a 202 "still measuring" is never replayed.
             "*changelogiq.dev/v1/*/maintenance*": cache_ttl_hours * 3600,
+            # Keyed by its whole body, so a changed dependency set is a miss; one with a name still pending is
+            # never stored (prepare_for_cache).
+            "*changelogiq.dev/v1/*/bulk/packages/meta*": registry_ttl,
             # A changelog can carry a "temporarily unavailable" notice the API itself marks no-store.
             "*changelogiq.dev*": requests_cache.DO_NOT_CACHE,
-            # A replayed poll never completes a login, and the token response holds the secrets.
-            "*/login/*": requests_cache.DO_NOT_CACHE,
-            GITHUB_USER_URL: requests_cache.DO_NOT_CACHE,
             # Wheels are Range-read for METADATA only; never store one.
             WHEEL_URL: requests_cache.DO_NOT_CACHE,
-            # Under `/repos/` so a registry path such as `/graphql` or `/readme-renderer` keeps the
-            # registry TTL: a yank or a fix release must not wait out the stability window.
-            "*/repos/*/commits*": stability_cache_ttl_hours * 3600,
-            f"{github_api_url.rstrip('/')}/graphql": stability_cache_ttl_hours * 3600,
-            "*/repos/*/readme*": stability_cache_ttl_hours * 3600,
-            # Default-branch protection and rulesets: a repository's controls don't change day to day
-            # either. One glob covers both `branches/{b}` and `rules/branches/{b}`.
-            "*/repos/*/branches/*": stability_cache_ttl_hours * 3600,
-            # Daily or slower data. Listed last, so the stability rules above win for GitHub.
+            # Daily or slower data.
             # shortcut: matches the public hosts only, a mirror gets the registry TTL; read the
             # hosts from Settings if that costs real requests.
-            "*api.github.com*": cache_ttl_hours * 3600,
             "*api.first.org*": cache_ttl_hours * 3600,
             "*api.npmjs.org*": cache_ttl_hours * 3600,
             "*pypistats.org*": cache_ttl_hours * 3600,
