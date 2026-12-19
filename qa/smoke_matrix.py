@@ -100,7 +100,10 @@ GUARDED_FILES = (
 )
 # `upgrade apply` is `apply`; the others write the manifest and lockfile too (rollback, skip and abort
 # restore them, the menu can do any of it). `start`, `status`, `test`, `continue` and `finish` only read.
-MUTATING_COMMANDS = frozenset({"apply", "add", "rollback", "skip", "abort", "--interactive"})
+# The three skill names are the scripted agents of qa/skill_policy.py: they install and upgrade.
+MUTATING_COMMANDS = frozenset(
+    {"apply", "add", "rollback", "skip", "abort", "--interactive", "ossiq-add", "ossiq-security", "ossiq-upgrade"}
+)
 TRACEBACK = "Traceback (most recent call last)"
 NONZERO = "nonzero"
 
@@ -139,8 +142,8 @@ class Step:
 
     @property
     def runs_ossiq(self) -> bool:
-        """Whether the command is OSS IQ, as opposed to a setup step such as `uv lock` or `npm ci`."""
-        return self.run[0] == "ossiq"
+        """Whether the command is OSS IQ or its scripted agent, as opposed to a setup step such as `uv lock`."""
+        return self.run[0] in ("ossiq", "ossiq-policy")
 
     @property
     def read_only(self) -> bool:

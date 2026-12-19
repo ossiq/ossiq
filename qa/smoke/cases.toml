@@ -68,7 +68,7 @@ steps = [
   { run = ["ossiq", "status", "--full", "."], stdout = { has = ["semver"] } },
   { run = ["ossiq", "info", "semver", "."], stdout = { has = ["semver"] } },
   { run = ["ossiq", "info", "semver", "--format", "agent", "."], stdout = { json = true, has = ['"operation": "add"', '"package": "semver"'] } },
-  { run = ["ossiq", "info", "no-such-pkg-xyz-123", "."], rc = 1 },
+  { run = ["ossiq", "info", "no-such-pkg-xyz-123", "."], stdout = { has = ["Not found on npm"] } },
 ]
 
 [[cases]]
@@ -477,7 +477,7 @@ project = "npm-semver"
 why = "add refuses a deprecated package and leaves the project alone"
 covers = ["TC-A03"]
 steps = [
-  { run = ["ossiq", "add", "left-pad", "."], rc = 1, output = { has = ["critical warnings"] }, declared = { left-pad = { missing = true } }, locked = { left-pad = { missing = true } } },
+  { run = ["ossiq", "add", "left-pad", "."], rc = 3, output = { has = ["critical warnings"] }, declared = { left-pad = { missing = true } }, locked = { left-pad = { missing = true } } },
 ]
 
 [[cases]]
@@ -509,7 +509,7 @@ why = "the skill and MCP entry are written to HOME without a token, and installi
 covers = ["TC-L01", "TC-L02", "TC-L03", "TC-L11"]
 steps = [
   { run = ["ossiq", "install", "skills", "bogus-tool"], rc = "nonzero", output = { has = ["Unknown tool 'bogus-tool'", "claude, codex, copilot, all"] } },
-  { run = ["ossiq", "install", "skills", "claude"], stdout = { has = ["installed ossiq skill for claude", "uvx ossiq"] }, files = { "home/.claude/skills/ossiq/SKILL.md" = { has = ["ossiq-dependency-check"], lacks = ["{{ossiq}}"] }, "home/.claude/mcp.json" = { has = ['"ossiq"'], lacks = ["OSSIQ_GITHUB_TOKEN"] } } },
+  { run = ["ossiq", "install", "skills", "claude"], stdout = { has = ["installed ossiq skills for claude", "uvx ossiq"] }, files = { "home/.claude/skills/ossiq-add/SKILL.md" = { has = ["name: ossiq-add", "uvx ossiq check"], lacks = ["{{"] }, "home/.claude/skills/ossiq-upgrade/SKILL.md" = { has = ["name: ossiq-upgrade", "uvx ossiq upgrade start"], lacks = ["{{"] }, "home/.claude/mcp.json" = { has = ['"ossiq"'], lacks = ["OSSIQ_GITHUB_TOKEN"] } } },
   { run = ["ossiq", "install", "skills", "claude"], files = { "home/.claude/mcp.json" = { once = ['"ossiq": {'] } } },
   { run = ["ossiq", "install", "skills", "claude", "--dev", "/opt/ossiq-src"], stdout = { has = ["uvx --from /opt/ossiq-src --no-cache ossiq"] }, files = { "home/.claude/mcp.json" = { has = ['"command": "uv"'] } } },
   { run = ["ossiq", "install", "skills", "claude", "--via", "npx"], stdout = { has = ["npx --yes @ossiq/cli"] } },
@@ -519,11 +519,11 @@ steps = [
 [[cases]]
 id = "skills-copilot"
 project = "empty"
-why = "installing the Copilot instructions twice leaves one block"
+why = "installing the Copilot skills twice leaves each skill folder once"
 covers = ["TC-L04"]
 steps = [
   { run = ["ossiq", "install", "skills", "copilot"] },
-  { run = ["ossiq", "install", "skills", "copilot"], files = { "home/.copilot/copilot-instructions.md" = { once = ["ossiq-skill:start"] } } },
+  { run = ["ossiq", "install", "skills", "copilot"], files = { "home/.copilot/skills/ossiq-upgrade/SKILL.md" = { once = ["name: ossiq-upgrade"] } } },
 ]
 
 [[cases]]
@@ -539,6 +539,20 @@ steps = [
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ossiq_evaluate_dependency","arguments":{"package":"idna","registry_type":"pypi","project_path":"/work","runtime":{"python":"3.12"}}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"ossiq_evaluate_updates","arguments":{"project_path":"/work","runtime":{"python":"3.12"}}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"no_such_tool","arguments":{}}}
+''' },
+]
+
+[[cases]]
+id = "hook"
+project = "npm-semver"
+why = "the agent hook lets a restore through even with its stderr redirected (`2>&1` once read as a package named 2), and still refuses an add written the same way"
+covers = ["GH-194"]
+steps = [
+  { run = ["ossiq", "hook", "--agent", "claude"], stdout = { lacks = ["permissionDecision"] }, stdin = '''
+{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm install 2>&1 | tail -20"},"cwd":"/work"}
+''' },
+  { run = ["ossiq", "hook", "--agent", "claude"], stdout = { json = true, has = ['"permissionDecision": "deny"', "add packages through the install gate"] }, stdin = '''
+{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm install lodash 2>&1 | tail -20"},"cwd":"/work"}
 ''' },
 ]
 
@@ -571,7 +585,7 @@ steps = [
   { run = ["ossiq", "status", "--full", "."], stdout = { has = ["semver"] } },
   { run = ["ossiq", "info", "semver", "."], stdout = { has = ["semver"] } },
   { run = ["ossiq", "info", "semver", "--format", "agent", "."], stdout = { json = true, has = ['"operation": "add"', '"package": "semver"'] } },
-  { run = ["ossiq", "info", "no-such-pkg-xyz-123", "."], rc = 1 },
+  { run = ["ossiq", "info", "no-such-pkg-xyz-123", "."], stdout = { has = ["Not found on npm"] } },
 ]
 
 [[cases]]
@@ -660,7 +674,7 @@ project = "pnpm-semver"
 why = "add refuses a deprecated package and leaves the project alone"
 covers = ["TC-A03"]
 steps = [
-  { run = ["ossiq", "add", "left-pad", "."], rc = 1, output = { has = ["critical warnings"] }, declared = { left-pad = { missing = true } }, locked = { left-pad = { missing = true } } },
+  { run = ["ossiq", "add", "left-pad", "."], rc = 3, output = { has = ["critical warnings"] }, declared = { left-pad = { missing = true } }, locked = { left-pad = { missing = true } } },
 ]
 
 [[cases]]
@@ -1583,4 +1597,225 @@ steps = [
   { run = ["ossiq", "export", "--update-strategy", "latest", "--allow-prerelease-package", "ossiq-fx-env", "--output", "env.json", "."], report = "env.json", packages = { ossiq-fx-host = { recommended_version = { equals = "1.1.0" } }, ossiq-fx-beta = { recommended_version = { missing = true } } } },
   { run = ["ossiq", "export", "--update-strategy", "latest", "--allow-prerelease-package", "ossiq-fx-beta", "--output", "beta.json", "."], report = "beta.json", packages = { ossiq-fx-host = { recommended_version = { equals = "1.1.0" } }, ossiq-fx-beta = { recommended_version = { equals = "2.0.0-beta.1" } } } },
   { run = ["ossiq", "export", "--update-strategy", "latest", "--allow-prerelease", "--output", "all.json", "."], report = "all.json", packages = { ossiq-fx-host = { recommended_version = { equals = "1.1.0" } }, ossiq-fx-beta = { recommended_version = { equals = "2.0.0-beta.1" } } } },
+]
+
+# ---------------------------------------------------------------------------
+# Skill policy: qa/skill_policy.py is an agent with the model taken out. It follows each skill's rules
+# (skills/*/SKILL.md) against the real CLI and records a violation when an answer stops matching what the
+# skill reads: a field, an exit code, a message prefix, the `commands` an answer lists. Every case
+# runs one `ossiq-policy` step and checks its JSON report: `outcome` is done, asked (waiting on the
+# engineer) or stopped (an error it reported), plus the commands it ran, the questions it asked, the
+# commits it made and `violations`, which must stay empty.
+#
+# The gating cases need a package whose verdict cannot move. `left-pad` is deprecated for good and a name
+# nobody registered is not found. For `ms`, `gate.allow` lifts every health signal, and a 100-year cooldown
+# makes COOLDOWN_PERIOD a warning whatever changelog IQ thinks of it.
+# ---------------------------------------------------------------------------
+
+[[cases]]
+id = "skill-add-block"
+project = "npm-upgrade"
+why = "ossiq-add on a deprecated package: check runs, the verdict is a block, the agent asks the engineer and installs nothing"
+covers = ["GH-194"]
+steps = [
+  { run = ["ossiq-policy", "ossiq-add", "--package", "left-pad"], timeout = 600, stdout = { json = true, has = ['"outcome": "asked"', '"topic": "block"', "ossiq check left-pad --format agent", "left-pad is blocked (deprecated)", '"violations": []'], lacks = ["ossiq add", "--force"] }, locked = { left-pad = { missing = true } } },
+]
+
+[[cases]]
+id = "skill-add-not-found"
+project = "npm-upgrade"
+why = "ossiq-add on a name no registry has: the block says not_found and nothing is installed"
+covers = ["GH-194"]
+steps = [
+  { run = ["ossiq-policy", "ossiq-add", "--package", "ossiq-fx-no-such-package"], timeout = 600, stdout = { json = true, has = ['"outcome": "asked"', '"topic": "block"', "(not_found)", '"violations": []'], lacks = ["ossiq add", "--force"] } },
+]
+
+[[cases]]
+id = "skill-add-allow"
+project = "npm-upgrade"
+why = "ossiq-add under gate.allow: check says allow, so the agent installs with add --yes and reads back the version"
+covers = ["GH-194"]
+add_files = { ".ossiq.yaml" = "version: 1\ngate:\n  allow: [ms]\n" }
+steps = [
+  { run = ["ossiq-policy", "ossiq-add", "--package", "ms"], timeout = 600, stdout = { json = true, has = ['"outcome": "done"', "ossiq check ms --format agent", "ossiq add ms --yes --format agent", "installed ms 2.", '"violations": []'], lacks = ['"asked": [\n    {'] }, declared = { ms = { pinned = false } }, locked = { ms = { at_least = "2.1.3" } } },
+]
+
+[[cases]]
+id = "skill-add-warn-declined"
+project = "npm-upgrade"
+why = "ossiq-add on a warning: the agent asks before installing and, told no, leaves the project alone"
+covers = ["GH-194"]
+add_files = { ".ossiq.yaml" = "version: 1\npolicy:\n  cooldown:\n    days: 36500\n" }
+steps = [
+  { run = ["ossiq-policy", "ossiq-add", "--package", "ms", "--answer", "install=no"], timeout = 600, stdout = { json = true, has = ['"outcome": "done"', '"topic": "install"', '"answer": "no"', "not installed", '"violations": []'], lacks = ["ossiq add"] }, locked = { ms = { missing = true } } },
+]
+
+[[cases]]
+id = "skill-add-warn-unanswered"
+project = "npm-upgrade"
+why = "ossiq-add on a warning with nobody to answer: the agent waits on the engineer instead of installing"
+covers = ["GH-194"]
+add_files = { ".ossiq.yaml" = "version: 1\npolicy:\n  cooldown:\n    days: 36500\n" }
+steps = [
+  { run = ["ossiq-policy", "ossiq-add", "--package", "ms"], timeout = 600, stdout = { json = true, has = ['"outcome": "asked"', '"topic": "install"', '"answer": null', '"violations": []'], lacks = ["ossiq add"] }, locked = { ms = { missing = true } } },
+]
+
+[[cases]]
+id = "skill-add-warn-accepted"
+project = "npm-upgrade"
+why = "ossiq-add on a warning the engineer accepts: the agent installs with the same add command"
+covers = ["GH-194"]
+add_files = { ".ossiq.yaml" = "version: 1\npolicy:\n  cooldown:\n    days: 36500\n" }
+steps = [
+  { run = ["ossiq-policy", "ossiq-add", "--package", "ms", "--answer", "install=yes"], timeout = 600, stdout = { json = true, has = ['"outcome": "done"', '"answer": "yes"', "ossiq add ms --yes --format agent", "installed ms 2.", '"violations": []'] }, locked = { ms = { at_least = "2.1.3" } } },
+]
+
+[[cases]]
+id = "skill-add-deny"
+project = "npm-upgrade"
+why = "ossiq-add on a name gate.deny lists: a block whatever the registry says"
+covers = ["GH-194"]
+add_files = { ".ossiq.yaml" = "version: 1\ngate:\n  deny: [ms]\n" }
+steps = [
+  { run = ["ossiq-policy", "ossiq-add", "--package", "ms"], timeout = 600, stdout = { json = true, has = ['"outcome": "asked"', '"topic": "block"', "denied by gate.deny", '"violations": []'], lacks = ["ossiq add", "--force"] }, locked = { ms = { missing = true } } },
+]
+
+[[cases]]
+id = "skill-add-unreachable"
+project = "npm-upgrade"
+why = "ossiq-add with the registry unreachable: an error is not a verdict, so the agent stops and installs nothing by any other means"
+covers = ["GH-194"]
+add_files = { ".npmrc" = "registry=http://127.0.0.1:9/\n" }
+steps = [
+  { run = ["ossiq-policy", "ossiq-add", "--package", "ms"], timeout = 600, stdout = { json = true, has = ['"outcome": "stopped"', "ossiq check ms --format agent", '"violations": []'], lacks = ["ossiq add", "npm install"] }, locked = { ms = { missing = true } } },
+]
+
+[[cases]]
+id = "skill-status"
+project = "npm-upgrade"
+why = "ossiq-status reads the status and the plan and changes no file"
+covers = ["GH-194"]
+steps = [
+  { run = ["ossiq-policy", "ossiq-status"], timeout = 600, stdout = { json = true, has = ['"outcome": "done"', "ossiq status . --format agent", "ossiq upgrade plan . --format agent", '"violations": []'], lacks = ["ossiq add", "upgrade start", "upgrade apply"] } },
+]
+
+[[cases]]
+id = "skill-security-npm"
+project = "npm-upgrade"
+why = "ossiq-security on npm: the smallest CVE fix is applied, tested and committed as one step, and the package with no CVE stays where it is"
+covers = ["GH-194"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq-policy", "ossiq-security", "--test-command", "node test.js", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "done"', "ossiq upgrade plan . --update-strategy security --format agent", "git status --porcelain", "ossiq upgrade start . --update-strategy security", "ossiq upgrade finish", '"violations": []'], once = ["deps: semver 5.7.1 → 5.7."], lacks = ["--allow-partial", "--override", "ossiq add"] }, locked = { semver = { at_least = "5.7.2", below = "6.0.0" }, escape-string-regexp = { equals = "4.0.0" } } },
+]
+
+[[cases]]
+id = "skill-security-uv"
+project = "uv-upgrade"
+why = "ossiq-security on uv: the same loop with uv's lockfile, one commit for the CVE fix and nothing else moved"
+covers = ["GH-194"]
+steps = [
+  { run = ["uv", "sync", "--frozen"] },
+  { run = ["ossiq-policy", "ossiq-security", "--test-command", "uv run --frozen python check.py", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "done"', "ossiq upgrade start . --update-strategy security", "ossiq upgrade finish", '"violations": []'], once = ["deps: idna 3.4 → 3."], lacks = ["--allow-partial", "--override", "ossiq add"] }, locked = { idna = { at_least = "3.7" }, packaging = { equals = "21.3" } } },
+]
+
+[[cases]]
+id = "skill-security-partial"
+project = "npm-upgrade"
+why = "ossiq-security when advisory data does not arrive: the plan refuses, the agent stops and never offers --allow-partial"
+covers = ["GH-194"]
+steps = [
+  { run = ["ossiq-policy", "ossiq-security", "--test-command", "node test.js", "--git-init"], env = { OSSIQ_OSV_API_URL = "http://127.0.0.1:9" }, timeout = 900, stdout = { json = true, has = ['"outcome": "stopped"', "ossiq upgrade plan . --update-strategy security", '"violations": []'], lacks = ["--allow-partial", "upgrade start", "ossiq add"] }, locked = { semver = { equals = "5.7.1" } } },
+]
+
+[[cases]]
+id = "skill-upgrade-refactor-npm"
+project = "npm-upgrade"
+why = "ossiq-upgrade on npm: step 2 breaks the tests, the agent makes one fix, tests until green, continues and commits every step"
+covers = ["GH-194"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq-policy", "ossiq-upgrade", "--tier", "latest", "--fix", "fix", "--test-command", "node test.js", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "done"', "ossiq upgrade plan . --update-strategy latest", "ossiq upgrade test --format agent", "ossiq upgrade finish", '"fixes": 1', '"violations": []'], once = ["deps: semver 5.7.1 → 7.", "deps: escape-string-regexp 4.0.0 → 5."], lacks = ["upgrade skip", "ossiq add"] }, locked = { semver = { at_least = "7.0.0" }, escape-string-regexp = { at_least = "5.0.0" } } },
+]
+
+[[cases]]
+id = "skill-upgrade-refactor-pnpm"
+project = "pnpm-upgrade"
+why = "ossiq-upgrade on pnpm: the same failing step, one fix, green, continue and commit"
+covers = ["GH-194"]
+steps = [
+  { run = ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"] },
+  { run = ["ossiq-policy", "ossiq-upgrade", "--tier", "latest", "--fix", "fix", "--test-command", "node test.js", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "done"', "ossiq upgrade test --format agent", "ossiq upgrade finish", '"fixes": 1', '"violations": []'], once = ["deps: semver 5.7.1 → 7.", "deps: escape-string-regexp 4.0.0 → 5."], lacks = ["upgrade skip", "ossiq add"] }, locked = { semver = { at_least = "7.0.0" }, escape-string-regexp = { at_least = "5.0.0" } } },
+]
+
+[[cases]]
+id = "skill-upgrade-refactor-uv"
+project = "uv-upgrade"
+why = "ossiq-upgrade on uv: packaging 22 drops LegacyVersion, the agent fixes check.py once and commits both steps"
+covers = ["GH-194"]
+steps = [
+  { run = ["uv", "sync", "--frozen"] },
+  { run = ["ossiq-policy", "ossiq-upgrade", "--tier", "latest", "--fix", "fix", "--test-command", "uv run --frozen python check.py", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "done"', "ossiq upgrade test --format agent", "ossiq upgrade finish", '"fixes": 1', '"violations": []'], once = ["deps: idna 3.4 → 3.", "deps: packaging 21.3 → "], lacks = ["upgrade skip", "ossiq add"] }, locked = { idna = { at_least = "3.7" }, packaging = { at_least = "22.0" } } },
+]
+
+[[cases]]
+id = "skill-upgrade-skip"
+project = "npm-upgrade"
+why = "ossiq-upgrade when one fix attempt is not enough: the agent skips the step with a reason, puts its code changes back and keeps the step that passed"
+covers = ["GH-194"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq-policy", "ossiq-upgrade", "--tier", "latest", "--test-command", "node test.js", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "done"', "ossiq upgrade test --format agent", "ossiq upgrade skip --reason", "ossiq upgrade finish", '"escape-string-regexp 4.0.0 → 5.', '"violations": []'], once = ["deps: semver 5.7.1 → 7."] }, locked = { semver = { at_least = "7.0.0" }, escape-string-regexp = { equals = "4.0.0" } }, declared = { escape-string-regexp = { equals = "^4.0.0" } } },
+]
+
+[[cases]]
+id = "skill-upgrade-to"
+project = "npm-upgrade"
+why = "ossiq-upgrade for one package: the agent asks for the tier, plans and starts with --to, and commits the one step"
+covers = ["GH-194"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq-policy", "ossiq-upgrade", "--to", "semver@>=7", "--tier", "standard", "--test-command", "node test.js", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "done"', '"topic": "tier"', "ossiq upgrade plan . --to 'semver@>=7' --update-strategy standard", "ossiq upgrade start . --to 'semver@>=7' --update-strategy standard", "ossiq upgrade finish", '"violations": []'], once = ["deps: semver 5.7.1 → 7."], lacks = ["--package", "ossiq add"] }, locked = { semver = { at_least = "7.0.0" }, escape-string-regexp = { equals = "4.0.0" } }, declared = { semver = { changed = true } } },
+]
+
+[[cases]]
+id = "skill-upgrade-to-blocked"
+project = "npm-upgrade"
+why = "ossiq-upgrade when --to would move a package backwards: the plan is BLOCKED, the agent tells the engineer and does not start"
+covers = ["GH-194"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq-policy", "ossiq-upgrade", "--to", "semver@^4", "--tier", "standard", "--test-command", "node test.js", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "asked"', '"topic": "blocked"', "older than the installed 5.7.1", '"violations": []'], lacks = ["upgrade start", "ossiq add"] }, locked = { semver = { equals = "5.7.1" } }, declared = { semver = { equals = "^5.7.1" } } },
+]
+
+[[cases]]
+id = "skill-upgrade-to-unsatisfiable"
+project = "npm-upgrade"
+why = "ossiq-upgrade when no release matches --to: an error, not a plan, so the agent stops and starts nothing"
+covers = ["GH-194"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq-policy", "ossiq-upgrade", "--to", "semver@>=99", "--tier", "standard", "--test-command", "node test.js", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "stopped"', '"violations": []'], lacks = ["upgrade start", "ossiq add"] }, locked = { semver = { equals = "5.7.1" } }, declared = { semver = { equals = "^5.7.1" } } },
+]
+
+[[cases]]
+id = "skill-held-fix-yes"
+project = "cvefix-npm"
+scenario = "cvefix"
+why = "ossiq-security when the only CVE fix is held by the release cutoff: the agent asks, and on a yes starts with --override and gets real npm to install it"
+covers = ["GH-194"]
+steps = [
+  { run = ["sh", "-c", "sed -i 's/\"ossiq-fx-cvefix\": \"\\^1.0.0\"/\"ossiq-fx-cvefix\": \"1.0.0\"/' package.json && npm install --package-lock-only && sed -i 's/\"ossiq-fx-cvefix\": \"1.0.0\"/\"ossiq-fx-cvefix\": \"^1.0.0\"/' package.json && npm install --package-lock-only"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+  { run = ["ossiq-policy", "ossiq-security", "--answer", "exempt=yes", "--git-init"], timeout = 900, stdout = { json = true, has = ['"outcome": "done"', '"topic": "exempt"', '"answer": "yes"', "--override ossiq-fx-cvefix==1.2.0", "ossiq upgrade finish", '"violations": []'], once = ["deps: ossiq-fx-cvefix 1.0.0 → 1.2.0"], lacks = ["--allow-partial"] }, locked = { ossiq-fx-cvefix = { equals = "1.2.0" } }, files = { "workspace/.npmrc" = { has = ["min-release-age=7"], lacks = ["ossiq-fx-cvefix"] } } },
+]
+
+[[cases]]
+id = "skill-held-fix-no"
+project = "cvefix-npm"
+scenario = "cvefix"
+why = "ossiq-security when the engineer declines to lift the release cutoff: no --override, the held fix is not installed"
+covers = ["GH-194"]
+steps = [
+  { run = ["sh", "-c", "sed -i 's/\"ossiq-fx-cvefix\": \"\\^1.0.0\"/\"ossiq-fx-cvefix\": \"1.0.0\"/' package.json && npm install --package-lock-only && sed -i 's/\"ossiq-fx-cvefix\": \"1.0.0\"/\"ossiq-fx-cvefix\": \"^1.0.0\"/' package.json && npm install --package-lock-only"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
+  { run = ["ossiq-policy", "ossiq-security", "--answer", "exempt=no", "--git-init"], timeout = 900, stdout = { json = true, has = ['"topic": "exempt"', '"answer": "no"', '"violations": []'], lacks = ["--override", "--allow-partial", "1.2.0 →"] }, locked = { ossiq-fx-cvefix = { below = "1.2.0" } } },
 ]

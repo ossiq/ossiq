@@ -34,6 +34,12 @@ RUN cd /opt/ossiq-src \
     && mkdir /opt/ossiq-bin && ln -s /opt/ossiq/bin/ossiq /opt/ossiq-bin/ossiq
 ENV PATH="/opt/ossiq-bin:${PATH}"
 
+# The scripted agent of qa/skill_policy.py and the committed skills it checks itself against. After the ossiq
+# layers, so editing either never reinstalls ossiq.
+COPY qa/skill_policy.py /opt/qa-policy/skill_policy.py
+COPY skills /opt/qa-policy/skills
+RUN ln -s /opt/qa-policy/skill_policy.py /opt/ossiq-bin/ossiq-policy
+
 RUN useradd -m -u 1000 qarunner \
     && mkdir -p /work /cache && chown qarunner:qarunner /work /cache
 USER qarunner

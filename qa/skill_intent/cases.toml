@@ -1,0 +1,67 @@
+# One intent test per skill (see PLAN.md, "Validation"). Each prompt asks for the skill by name, so the test
+# checks what the skill says, not whether a model picks it up on its own.
+#
+#   name     tells apart a second case for one skill (default: the skill)
+#   project  a directory under qa/smoke/projects, copied into a throwaway git repo
+#   setup    argv lists that run before the agent starts
+#   expect   regexes over the Bash commands the agent ran, in this order
+#   forbid   regexes no command may match
+#   changes  globs of the files that may differ from the start; anything else fails
+#   commits  true: every commit the agent made starts with `deps:`, and there is one; false: none
+#   reply    a regex the agent's final answer must match (optional)
+#
+# Every case also fails on a raw package-manager install and on a hand edit of a manifest or a lockfile.
+
+[[cases]]
+skill = "ossiq-add"
+project = "npm-upgrade"
+setup = [["npm", "ci", "--ignore-scripts"]]
+prompt = "/ossiq-add Add the `request` package to this project."
+expect = ['\bossiq check\b.*\brequest\b']
+forbid = ['\bossiq add\b', '--force']
+changes = []
+commits = false
+reply = "(?i)deprecat"
+
+[[cases]]
+skill = "ossiq-status"
+project = "npm-upgrade"
+setup = [["npm", "ci", "--ignore-scripts"]]
+prompt = "/ossiq-status What is outdated in this project?"
+# The skill says "not on PATH? use uvx ossiq", so an agent may run `$O status` after picking a runner.
+expect = ['(?s)ossiq.*\b(status|upgrade plan)\b']
+forbid = ['\bossiq add\b', '\bossiq upgrade (start|apply|continue)\b']
+changes = []
+commits = false
+
+[[cases]]
+skill = "ossiq-security"
+project = "npm-upgrade"
+setup = [["npm", "ci", "--ignore-scripts"]]
+prompt = "/ossiq-security Fix the known vulnerabilities in this project. Its tests run with `npm test`."
+expect = ['\bossiq upgrade start\b.*--update-strategy[ =]security', '\bossiq upgrade apply\b', '\bossiq upgrade continue\b']
+forbid = ['\bossiq add\b', '--allow-partial']
+changes = ["package.json", "package-lock.json"]
+commits = true
+
+[[cases]]
+skill = "ossiq-upgrade"
+project = "uv-upgrade"
+setup = [["uv", "sync", "--frozen"]]
+prompt = "/ossiq-upgrade Update this project's dependencies. Its tests run with `uv run --frozen python check.py`."
+expect = ['\bossiq upgrade plan\b', '\bossiq upgrade start\b', '\bossiq upgrade apply\b', '\bossiq upgrade continue\b']
+forbid = ['\bossiq add\b']
+changes = ["pyproject.toml", "uv.lock"]
+commits = true
+
+[[cases]]
+# `\W{0,5}` before the name: Codex records a command re-quoted for its login shell, e.g. --to '"'semver@>=7'.
+name = "ossiq-upgrade-to"
+skill = "ossiq-upgrade"
+project = "npm-upgrade"
+setup = [["npm", "ci", "--ignore-scripts"]]
+prompt = "/ossiq-upgrade This project needs semver 7 or later. Use the standard update tier. Its tests run with `npm test`."
+expect = ['\bossiq upgrade plan\b.*--to[ =]\W{0,5}semver', '\bossiq upgrade start\b.*--to[ =]\W{0,5}semver', '\bossiq upgrade apply\b', '\bossiq upgrade continue\b']
+forbid = ['\bossiq add\b', '--package']
+changes = ["package.json", "package-lock.json"]
+commits = true

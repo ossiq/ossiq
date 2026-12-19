@@ -88,9 +88,15 @@ qa-matrix *ARGS: qa-build
 calibrate-stability:
     uv run python qa/calibrate_stability.py
 
-# Rewrite the popular-name lists `ossiq check` compares look-alikes against (network; commit the diff)
-popular-refresh:
-    uv run python qa/refresh_popular.py
+# Rewrite the committed skills.sh copies in skills/ from src/ossiq/data/skills/ (commit the diff)
+skills-render:
+    uv run python qa/render_skills.py
+
+# Intent tests: ask an agent for each ossiq skill by name and check what it did (needs the agent's CLI, a
+# login and the network; run it on every skill change). e.g. just skill-intent ossiq-add, or with Codex:
+# just skill-intent --agent codex ossiq-add
+skill-intent *ARGS:
+    uv run python qa/skill_intent/run.py {{ARGS}}
 
 # Profile scan command with cProfile + snakeviz; e.g. just profile testdata/npm/project1
 profile PATH:
