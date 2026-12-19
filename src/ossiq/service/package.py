@@ -2,13 +2,14 @@
 Data models and service functions for the single-package deep-dive (info/add commands).
 """
 
-import json
-from dataclasses import dataclass, field
-from functools import cache, cmp_to_key
-from importlib.resources import files
+from dataclasses import dataclass, field, replace
+from functools import cmp_to_key
+from itertools import chain
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.adapters.detectors import is_github_url
+from ossiq.clients.client_changelogiq import fetch_package_batch
+from ossiq.clients.common import make_session
 from ossiq.domain.common import (
     END_OF_LIFE_STATUSES,
     ConstraintType,
@@ -18,15 +19,15 @@ from ossiq.domain.common import (
 )
 from ossiq.domain.cve import CVE
 from ossiq.domain.exceptions import PackageNotOnRegistry, UnknownPackageVersion
+from ossiq.domain.gate import GateConfig
 from ossiq.domain.package import Package
 from ossiq.domain.policy import Policy, PolicyRule
 from ossiq.domain.privacy import EgressService, PrivateNames
-from ossiq.domain.project import ConstraintSource
+from ossiq.domain.project import ConstraintSource, Project
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.update_plan import RecommendationReason
 from ossiq.domain.version import PackageVersion
 from ossiq.messages import WARNING_PRIVATE_NOT_CHECKED
-from ossiq.risk.lookalike import lookalike
 from ossiq.risk.maintenance import MaintenanceState
 from ossiq.service.project.mirrors import with_served_routes
 from ossiq.service.project.models import DependencyDescriptor, ScanRecord, ScanResult
@@ -36,8 +37,10 @@ from ossiq.service.project.recommendations import apply_recommendations, clamp_r
 from ossiq.service.project.records import calculate_version_age_days
 from ossiq.settings import Settings
 from ossiq.solver import dependencies_solver
-from ossiq.solver.version_matchers import version_satisfies_constraint
+from ossiq.solver.version_matchers import is_version_range, version_satisfies_constraint
+from ossiq.sources import project_sources
 from ossiq.sources.core import AbstractProjectSources
+from ossiq.tree.walker import DependencyWalker
 
 RULE_SINGLE_VERSION = "SINGLE_VERSION"
 RULE_SINGLE_MAINTAINER = "SINGLE_MAINTAINER"
@@ -52,6 +55,21 @@ RULE_LOOKALIKE = "LOOKALIKE"
 RULE_MAINTENANCE_DEPRECATED = "MAINTENANCE_DEPRECATED"
 RULE_MAINTENANCE_ABANDONED = "MAINTENANCE_ABANDONED"
 RULE_MAINTENANCE_WINDING_DOWN = "MAINTENANCE_WINDING_DOWN"
+RULE_GATE_DENIED = "GATE_DENIED"
+
+# The names `gate.block` and `gate.warn` use in `.ossiq.yaml`, and the rule each one moves.
+GATE_SIGNALS: dict[str, str] = {
+    "deprecated": RULE_MAINTENANCE_DEPRECATED,
+    "abandoned": RULE_MAINTENANCE_ABANDONED,
+    "winding-down": RULE_MAINTENANCE_WINDING_DOWN,
+    "lookalike": RULE_LOOKALIKE,
+    "single-version": RULE_SINGLE_VERSION,
+    "single-maintainer": RULE_SINGLE_MAINTAINER,
+    "cooldown": RULE_COOLDOWN_PERIOD,
+}
+
+# What `gate.allow` leaves standing: a quarantine, and the two rules `policy.exceptions` already waives.
+ALLOW_KEEPS = frozenset({RULE_PACKAGE_QUARANTINED, RULE_POLICY_VIOLATION, RULE_COOLDOWN_PERIOD})
 
 # changelog IQ's verdict is a probability, so only `deprecated` stops an add: a quiet but stable library
 # can read as abandoned.
@@ -203,8 +221,31 @@ def build_package_insight(
     )
 
 
-def evaluate_package_rules(insight: PackageInsight, settings: Settings) -> list[PackageWarning]:
-    """Evaluate package health rules and return a list of warnings."""
+def apply_gate(warnings: list[PackageWarning], gate: GateConfig, name: str) -> list[PackageWarning]:
+    """Apply the project's `gate:` settings to the rules' own verdicts."""
+    if gate.allows(name):
+        warnings = [warning for warning in warnings if warning.rule_id in ALLOW_KEEPS]
+    severities = {GATE_SIGNALS[signal]: "critical" for signal in gate.block}
+    severities |= {GATE_SIGNALS[signal]: "warning" for signal in gate.warn}
+    warnings = [replace(warning, severity=severities.get(warning.rule_id, warning.severity)) for warning in warnings]
+    # After `allow`, so a name that both lists match stays blocked.
+    if gate.denies(name):
+        message = f"'{name}' is denied by gate.deny in .ossiq.yaml"
+        warnings.insert(0, PackageWarning(rule_id=RULE_GATE_DENIED, message=message, severity="critical"))
+    return warnings
+
+
+def evaluate_package_rules(
+    insight: PackageInsight, settings: Settings, *, name: str = "", gate: GateConfig | None = None
+) -> list[PackageWarning]:
+    """Evaluate package health rules and return a list of warnings.
+
+    Args:
+        insight: What is known about the package.
+        settings: Carries the cooldown period.
+        name: The package, matched against `gate.allow` and `gate.deny`.
+        gate: The project's `gate:` settings; None keeps every rule's own severity.
+    """
     warnings: list[PackageWarning] = []
 
     # A registry retiring a package is an explicit signal to look elsewhere, so these are critical
@@ -301,7 +342,7 @@ def evaluate_package_rules(insight: PackageInsight, settings: Settings) -> list[
         msg = f"Latest version is new — {remaining} days until {settings.cooldown_period}-day cooldown expires"
         warnings.append(PackageWarning(rule_id=RULE_COOLDOWN_PERIOD, message=msg, severity="warning"))
 
-    return warnings
+    return apply_gate(warnings, gate, name) if gate else warnings
 
 
 def parse_package_spec(spec: str) -> tuple[str, str | None]:
@@ -316,21 +357,21 @@ def parse_package_spec(spec: str) -> tuple[str, str | None]:
     return spec[:at], spec[at + 1 :] or None
 
 
-@cache
-def popular_names(registry: ProjectPackagesRegistry) -> tuple[str, ...]:
-    """The most downloaded package names of a registry, most popular first; `qa/refresh_popular.py` rewrites them."""
-    text = files("ossiq.data").joinpath(f"popular_{registry.value.lower()}.json").read_text(encoding="utf-8")
-    return tuple(json.loads(text))
-
-
 def newest_in_range(
     package_name: str, versions: list[PackageVersion], version_range: str, registry: AbstractPackageRegistryApi
 ) -> str:
     """The newest release `version_range` admits.
 
     Raises:
-        UnknownPackageVersion: No release is inside the range.
+        UnknownPackageVersion: `version_range` is not a range (`latest` aside), or no release is inside it.
     """
+    # Read as a range, a dist-tag such as `next` admits every stable release, so the prerelease it names is lost.
+    if version_range != "latest" and not is_version_range(version_range, registry.package_registry):
+        raise UnknownPackageVersion(
+            f"'{version_range}' is not a version range",
+            hint="Give a range such as ^2 or >=2,<3 (==2.31.0 for one PyPI release). Of the dist-tags, only "
+            "latest is read.",
+        )
     # shortcut: pre-releases never count, even one the range names; admit them when `check pkg@1.0.0-rc.1` is asked.
     admitted = [
         release.version
@@ -384,6 +425,118 @@ def remote_maintenance_state(
     return verdict.maintenance.state if verdict and verdict.maintenance else None
 
 
+def remote_lookalike(
+    name: str, sources: AbstractProjectSources, settings: Settings, private: PrivateNames
+) -> str | None:
+    """The popular package changelog IQ says `name` is easily mistaken for, or None.
+
+    Not asked with `--disable-ossiq-api`, nor for a private name: that is its owner's own, never sent out,
+    and only looks like a popular one by coincidence. A failed or malformed answer is None too, so the
+    check is skipped without a notice.
+    """
+    if settings.disable_ossiq_api or private.covers(name):
+        return None
+    ecosystem = sources.packages_registry.package_registry.value.lower()
+    session = make_session(settings.http_pool_size)
+    # No wait: an answer is never "being prepared" (an unknown name is `none` at once), so a 429 is a rate
+    # limit, and the gate must not hang on a check it skips anyway.
+    fetch = fetch_package_batch(
+        session, ecosystem, "similar", [name], base_url=settings.changelogiq_api_url, budget=0.0
+    )
+    answer = fetch.data.get(name, {})
+    matches = answer.get("matches")
+    if answer.get("verdict") == "none" or not isinstance(matches, list) or not matches:
+        return None
+    best = matches[0].get("package") if isinstance(matches[0], dict) else None
+    return best if isinstance(best, str) else None
+
+
+@dataclass(frozen=True)
+class SolvedRelease:
+    """The solver's answer for one package chosen from scratch, and what it was judged against."""
+
+    version: str | None
+    """The pick, or None when the range, the installer's cap or a block leaves nothing."""
+    constraint: str | None
+    """The requested range joined with the installer's cap."""
+    blocks: dict[str, tuple[str, ...]]
+    """Why each refused release is refused: the supply-chain policy, plus any `extra_blocks`."""
+    policy: Policy
+    reason: RecommendationReason | None
+
+
+def solve_release(
+    package: Package,
+    sources: AbstractProjectSources,
+    settings: Settings,
+    private: PrivateNames,
+    version_range: str | None = None,
+    extra_blocks: dict[str, tuple[str, ...]] | None = None,
+) -> SolvedRelease:
+    """Ask the solver for the release of `package` to take, as if nothing of it were installed.
+
+    Args:
+        package: The package, already fetched.
+        sources: The project's registry and resolution settings.
+        settings: Carries the cooldown.
+        private: The private names, so the source-level lookup skips what may not be sent out.
+        version_range: A range the release must come from.
+        extra_blocks: Releases to refuse beyond the policy's, each with why.
+    """
+    name = package.canonical_name or package.name
+    # The user's supply-chain policy, applied to a package that is not installed yet: its releases are
+    # judged like an installed package's would be, so the solver skips the ones the policy rules out.
+    policy = registry_policy(sources.policy, sources.packages_registry.package_registry)
+    source_levels: dict[str, SourceLevel] = {}
+    if (
+        policy.min_source is not None
+        and not private.holds_back(EgressService.GITHUB, name)
+        and (level := fetch_source_level(sources, package.repo_url)) is not None
+    ):
+        source_levels[name] = level
+    version_blocks = compute_version_blocks([name], sources.packages_registry, policy, source_levels)
+    blocks = {**version_blocks.get(name, {}), **(extra_blocks or {})}
+
+    # The package manager's own cap is the only constraint a package not yet declared has: past it,
+    # `add` would hand the installer a version it refuses. A requested range joins it as one specifier set
+    # (not `all_constraints`, which keeps only the specifiers the placeholder "0.0.0" satisfies). Caps exist
+    # only for PyPI, where a comma joins specifiers.
+    cap = sources.packages_manager.installer_caps().get(normalize_dist_name(name))
+    constraint = ",".join(filter(None, (version_range, cap))) or None
+
+    # "0.0.0" as installed version ensures solver always finds a recommendation.
+    descriptor = DependencyDescriptor(
+        name=name,
+        canonical_name=name,
+        version="0.0.0",
+        is_optional=False,
+        dependency_path=None,
+        version_constraint=constraint,
+        constraint_info=ConstraintSource(type=ConstraintType.DECLARED, source_file="", constraint_range=constraint),
+        all_constraints=[],
+    )
+    solver_output = dependencies_solver.solve_direct(
+        [descriptor],
+        sources.packages_registry,
+        {},
+        prereleases=sources.prereleases,
+        # Choosing from scratch, a deprecated release is never the answer - unless the registry has
+        # retired the whole package, where every release is deprecated and there is no clean one to
+        # prefer. The package-level rule stops the add then, and a forced add gets the usual pick.
+        allow_deprecated=package.is_deprecated,
+        cooldown_period=settings.cooldown_period,
+        release_cutoff=sources.release_cutoff,
+        version_blocks={name: blocks} if blocks else {},
+    )
+    version = solver_output.recommendations.get(name)
+    # The solver is given "0.0.0" as the installed version, and a release equal to the installed one is
+    # never filtered out - a real left-pad@0.0.0 slipped through a block that way. Nothing is installed
+    # here, so a pick the policy ruled out means nothing clean was left.
+    if version in blocks:
+        version = None
+    return SolvedRelease(version, constraint, blocks, policy, solver_output.reasons.get(name))
+
+
 def fetch_prospective_detail(
     package_name: str,
     sources: AbstractProjectSources,
@@ -426,74 +579,28 @@ def fetch_prospective_detail(
     if private.covers(pkg_canonical):
         package.package_url = None
 
-    # The user's supply-chain policy, applied to a package that is not installed yet: its releases are
-    # judged like an installed package's would be, so the solver skips the ones the policy rules out.
-    policy = registry_policy(sources.policy, sources.packages_registry.package_registry)
-    source_levels: dict[str, SourceLevel] = {}
-    if (
-        policy.min_source is not None
-        and not private.holds_back(EgressService.GITHUB, pkg_canonical)
-        and (level := fetch_source_level(sources, package.repo_url)) is not None
-    ):
-        source_levels[pkg_canonical] = level
-    version_blocks = compute_version_blocks([pkg_canonical], sources.packages_registry, policy, source_levels)
+    solved = solve_release(package, sources, settings, private, version_range)
+    version_blocks, policy, constraint = solved.blocks, solved.policy, solved.constraint
 
     cves: list[CVE] = []
     if package.latest_version and not private.holds_back(EgressService.OSV, pkg_canonical):
         cve_map = sources.cve_database.get_cves_batch([(package, package.latest_version)]).data
         cves = list(cve_map.get((package.name, package.latest_version), set()))
 
-    # The package manager's own cap is the only constraint a package not yet declared has: past it,
-    # `add` would hand the installer a version it refuses. A requested range joins it as one specifier set
-    # (not `all_constraints`, which keeps only the specifiers the placeholder "0.0.0" satisfies). Caps exist
-    # only for PyPI, where a comma joins specifiers.
-    cap = sources.packages_manager.installer_caps().get(normalize_dist_name(pkg_canonical))
-    constraint = ",".join(filter(None, (version_range, cap))) or None
-
-    # Run solver to get proper recommendation + full rationale.
-    # "0.0.0" as installed version ensures solver always finds a recommendation.
-    descriptor = DependencyDescriptor(
-        name=pkg_canonical,
-        canonical_name=pkg_canonical,
-        version="0.0.0",
-        is_optional=False,
-        dependency_path=None,
-        version_constraint=constraint,
-        constraint_info=ConstraintSource(type=ConstraintType.DECLARED, source_file="", constraint_range=constraint),
-        all_constraints=[],
-    )
-    solver_output = dependencies_solver.solve_direct(
-        [descriptor],
-        sources.packages_registry,
-        {},
-        prereleases=sources.prereleases,
-        # Choosing from scratch, a deprecated release is never the answer - unless the registry has
-        # retired the whole package, where every release is deprecated and there is no clean one to
-        # prefer. The package-level rule stops the add then, and a forced add gets the usual pick.
-        allow_deprecated=package.is_deprecated,
-        cooldown_period=settings.cooldown_period,
-        release_cutoff=sources.release_cutoff,
-        version_blocks=version_blocks,
-    )
-    recommended_version = solver_output.recommendations.get(pkg_canonical)
-    # The solver is given "0.0.0" as the installed version, and a release equal to the installed one is
-    # never filtered out - a real left-pad@0.0.0 slipped through a block that way. Nothing is installed
-    # here, so a pick the policy ruled out means nothing clean was left.
-    if recommended_version in version_blocks.get(pkg_canonical, {}):
-        recommended_version = None
+    recommended_version = solved.version
     latest = package.latest_version
     in_constraint = constraint is None or (
         latest is not None and version_satisfies_constraint(latest, constraint, package.registry)
     )
     if recommended_version is None and in_constraint:
         recommended_version = latest
-    prospective_reason = solver_output.reasons.get(pkg_canonical)
+    prospective_reason = solved.reason
     recommended_age = calculate_version_age_days(versions, recommended_version) if recommended_version else None
 
     # With nothing clean left the recommendation falls back to the latest release, which is then the
     # blocked one - so judging it is what turns "the policy ruled everything out" into a stop.
     judged_version = requested_version or recommended_version
-    policy_violations = version_blocks.get(pkg_canonical, {}).get(judged_version, ()) if judged_version else ()
+    policy_violations = version_blocks.get(judged_version, ()) if judged_version else ()
 
     insight = build_package_insight(
         package=package,
@@ -505,12 +612,9 @@ def fetch_prospective_detail(
         policy_violations=policy_violations,
         policy=policy,
         maintenance_state=remote_maintenance_state(package, pkg_canonical, sources, settings, private),
-        # A private name is its owner's own; it only looks like a popular one by coincidence.
-        lookalike_of=None
-        if private.covers(pkg_canonical)
-        else lookalike(pkg_canonical, popular_names(sources.packages_registry.package_registry)),
+        lookalike_of=remote_lookalike(pkg_canonical, sources, settings, private),
     )
-    warnings = evaluate_package_rules(insight, settings)
+    warnings = evaluate_package_rules(insight, settings, name=pkg_canonical, gate=sources.gate)
     if private.holds_back(EgressService.OSV, pkg_canonical):
         # No CVEs here means OSV was never asked, which an agent would otherwise read as clean.
         message = WARNING_PRIVATE_NOT_CHECKED.format(names=pkg_canonical)
@@ -531,6 +635,31 @@ def fetch_prospective_detail(
     )
 
 
+def check_detail(settings: Settings, spec: str, project_path: str, registry_type: str | None) -> PackageDetailResult:
+    """The detail `ossiq check` and the `ossiq_check` tool judge: one package, read without scanning the project.
+
+    Args:
+        settings: The run's settings.
+        spec: The package as `name` or `name@range`.
+        project_path: The project whose registry login, policy and `.ossiq.yaml` apply.
+        registry_type: `npm` or `pypi` to pick the registry; None takes the project's.
+
+    Raises:
+        UnknownPackageVersion: No release satisfies the range.
+    """
+    name, version_range = parse_package_spec(spec)
+    sources = project_sources.build_project_sources(
+        settings,
+        project_path,
+        production=False,
+        allow_prerelease=False,
+        allow_prerelease_packages=(),
+        registry_type=registry_type,
+    )
+    with sources:
+        return fetch_prospective_detail(name, sources, sources.settings, version_range=version_range)
+
+
 SEVERITY_ORDER: dict[str, int] = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
 
@@ -540,6 +669,24 @@ def matches(record: ScanRecord, package_name: str) -> bool:
     return (
         record.dependency_name is not None and record.dependency_name.lower() == needle
     ) or record.package_name.lower() == needle
+
+
+def is_installed(project: Project, package_name: str) -> bool:
+    """Whether the project's lockfile installs `package_name`, without scanning it.
+
+    Walks the same set `installed_package_names` does (dev and optional roots, enabled extras), so it is
+    wider than the scan records: a false answer means the scan could not have matched the name either.
+
+    Args:
+        project: The project as its package manager read it.
+        package_name: Matched by alias or canonical name, case-insensitively, as `matches` does.
+    """
+    needle = package_name.lower()
+    walker = DependencyWalker(project.dependency_tree)
+    roots = walker.direct_dependencies(include_optional_roots=True)
+    walked = (node for node, _ in walker.walk_all_paths(include_optional_roots=True, include_enabled_extras=True))
+    nodes = chain(roots, walked)
+    return any(needle in (node.name.lower(), node.canonical_name.lower()) for node in nodes)
 
 
 def collect_transitive_cve_groups(scan_result: ScanResult, package_name: str) -> list[TransitiveCVEGroup]:
@@ -658,7 +805,7 @@ def build_installed_detail(
         # The scan's own verdict, so `info` and `status` agree and nothing is fetched again.
         maintenance_state=record.maintenance.state if record.maintenance else None,
     )
-    warnings = evaluate_package_rules(insight, settings)
+    warnings = evaluate_package_rules(insight, settings, name=canonical_name, gate=sources.gate)
 
     return PackageDetailResult(
         records=matched,

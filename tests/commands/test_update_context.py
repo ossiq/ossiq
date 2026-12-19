@@ -12,7 +12,7 @@ import typer
 from packaging.version import Version
 
 from ossiq.commands.update_context import CommandUpdateContextOptions, command_update_context
-from ossiq.domain.common import ConstraintType, ModuleSystem, ProjectPackagesRegistry
+from ossiq.domain.common import ConstraintType, EngineContext, ModuleSystem, ProjectPackagesRegistry
 from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.version import PackageVersion, VersionsDifference
@@ -84,6 +84,7 @@ def test_update_context_end_to_end_stdout_is_json(capsys):
 
     with (
         patch("ossiq.service.update_context.project_sources.build_project_sources", return_value=mock_sources),
+        patch("ossiq.service.update_context.is_installed", return_value=True),
         patch("ossiq.service.update_context.scan", return_value=scan_result),
         patch("ossiq.service.update_context.build_installed_detail", return_value=detail),
     ):
@@ -121,15 +122,22 @@ def test_update_context_prospective_package_uses_fetch_prospective_detail(capsys
     mock_sources.packages_registry.newest_version.side_effect = lambda candidates: max(
         candidates, key=lambda p: Version(p.version), default=None
     )
+    mock_sources.packages_manager.project_info.return_value = MagicMock(
+        declares_esm=False, package_manager_type=MagicMock(cli=None)
+    )
 
     with (
         patch("ossiq.service.update_context.project_sources.build_project_sources", return_value=mock_sources),
-        patch("ossiq.service.update_context.scan", return_value=scan_result),
+        patch("ossiq.service.update_context.is_installed", return_value=False),
+        patch("ossiq.service.update_context.detect_engine_context", return_value=(EngineContext(), None)),
+        patch("ossiq.service.update_context.provided_runtime_from_settings", return_value=None),
+        patch("ossiq.service.update_context.scan", return_value=scan_result) as scan_mock,
         patch("ossiq.service.update_context.fetch_prospective_detail", return_value=detail) as fetch_mock,
     ):
         command_update_context(make_context(), make_options(package_name="newpkg", to_version="1.0.0"))
 
     fetch_mock.assert_called_once()
+    scan_mock.assert_not_called()
     captured = capsys.readouterr()
     data = json.loads(captured.out)
     assert data["from_version"] is None
@@ -163,17 +171,18 @@ def test_cli_and_mcp_produce_the_same_payload(capsys):
         mock_sources.packages_registry.package_versions.return_value = releases
         return (
             patch("ossiq.service.update_context.project_sources.build_project_sources", return_value=mock_sources),
+            patch("ossiq.service.update_context.is_installed", return_value=True),
             patch("ossiq.service.update_context.scan", return_value=scan_result),
             patch("ossiq.service.update_context.build_installed_detail", return_value=detail),
         )
 
-    sources_patch, scan_patch, detail_patch = patches()
-    with sources_patch, scan_patch, detail_patch:
+    sources_patch, installed_patch, scan_patch, detail_patch = patches()
+    with sources_patch, installed_patch, scan_patch, detail_patch:
         command_update_context(make_context(), make_options())
     cli_payload = json.loads(capsys.readouterr().out)
 
-    sources_patch, scan_patch, detail_patch = patches()
-    with sources_patch, scan_patch, detail_patch:
+    sources_patch, installed_patch, scan_patch, detail_patch = patches()
+    with sources_patch, installed_patch, scan_patch, detail_patch:
         mcp_payload = evaluate_update_context(
             Settings(), {"package": "chalk", "project_path": ".", "target_version": "6.0.0", "runtime": "unknown"}
         )

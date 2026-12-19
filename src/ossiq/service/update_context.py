@@ -8,9 +8,18 @@ ways. Architecture rule 6: anything reachable from both front doors belongs here
 
 from typing import Any
 
+from ossiq.domain.common import EngineContext
+from ossiq.domain.packages_manager import PackageManagerCli
 from ossiq.service.agent import build_update_context
-from ossiq.service.package import build_installed_detail, fetch_prospective_detail, matches
+from ossiq.service.package import (
+    PackageDetailResult,
+    build_installed_detail,
+    fetch_prospective_detail,
+    is_installed,
+    matches,
+)
 from ossiq.service.project.models import ScanResult
+from ossiq.service.project.runtime_context import detect_engine_context, provided_runtime_from_settings
 from ossiq.service.project.scan import scan
 from ossiq.settings import Settings
 from ossiq.sources import project_sources
@@ -48,7 +57,28 @@ def build_update_context_payload(
         allow_prerelease_packages=(),
         registry_type=registry_type,
     )
-    return update_context_from_scan(sources, scan(sources), package_name, target_version)
+    # A package the lockfile does not install needs no scan: the prospective path never reads one.
+    with sources:
+        project = sources.packages_manager.project_info()
+    if is_installed(project, package_name):
+        return update_context_from_scan(sources, scan(sources), package_name, target_version)
+
+    engine_context, package_manager_version = detect_engine_context(
+        project,
+        sources.project_path,
+        probe_runtime=sources.settings.probe_runtime,
+        provided=provided_runtime_from_settings(sources.settings),
+    )
+    return diff_detail(
+        sources,
+        fetch_prospective_detail(package_name, sources, sources.settings),
+        package_name,
+        target_version,
+        engine_context=engine_context,
+        project_declares_esm=project.declares_esm,
+        package_manager=project.package_manager_type.cli,
+        package_manager_version=package_manager_version,
+    )
 
 
 def update_context_from_scan(
@@ -76,6 +106,30 @@ def update_context_from_scan(
         else fetch_prospective_detail(package_name, sources, sources.settings)
     )
 
+    return diff_detail(
+        sources,
+        detail,
+        package_name,
+        target_version,
+        engine_context=scan_result.engine_context,
+        project_declares_esm=scan_result.declares_esm,
+        package_manager=scan_result.package_manager,
+        package_manager_version=scan_result.package_manager_version,
+    )
+
+
+def diff_detail(
+    sources: ProjectSources,
+    detail: PackageDetailResult,
+    package_name: str,
+    target_version: str | None,
+    *,
+    engine_context: EngineContext,
+    project_declares_esm: bool,
+    package_manager: PackageManagerCli | None,
+    package_manager_version: str | None,
+) -> dict[str, Any]:
+    """The update-context diff of one package's detail, given the project facts it is judged against."""
     canonical_name = detail.records[0].package_name if detail.records else (detail.prospective_name or package_name)
 
     return build_update_context(
@@ -83,8 +137,8 @@ def update_context_from_scan(
         target_version=target_version,
         releases=list(sources.packages_registry.package_versions(canonical_name)),
         registry=sources.packages_registry,
-        engine_context=scan_result.engine_context,
-        project_declares_esm=scan_result.declares_esm,
-        package_manager=scan_result.package_manager,
-        package_manager_version=scan_result.package_manager_version,
+        engine_context=engine_context,
+        project_declares_esm=project_declares_esm,
+        package_manager=package_manager,
+        package_manager_version=package_manager_version,
     )
