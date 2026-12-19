@@ -24,6 +24,19 @@
           "description": "Shell command that checks the project. It runs once before the first step and after every applied step.",
           "type": "string",
           "minLength": 1
+        },
+        "holds": {
+          "description": "Packages every upgrade plan leaves out until the entry is deleted. `upgrade skip --hold` adds one.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["package", "reason"],
+            "properties": {
+              "package": { "description": "A registry name.", "type": "string", "minLength": 1 },
+              "reason": { "description": "Why it is held.", "type": "string", "minLength": 1 }
+            }
+          }
         }
       }
     },
@@ -62,6 +75,20 @@
           "items": { "enum": ["osv", "changelog-iq", "github", "downloads"] },
           "uniqueItems": true
         }
+      }
+    },
+    "gate": {
+      "description": "What the install gate (`ossiq check` and `ossiq add`) stops and what it only warns about. A missing name and a quarantine always block.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "block": { "description": "Signals that stop an install.", "$ref": "#/$defs/gateSignals" },
+        "warn": { "description": "Signals that only warn.", "$ref": "#/$defs/gateSignals" },
+        "allow": {
+          "description": "Globs over package names let through despite their health signals, a registry deprecation included. A missing name, a quarantine, the policy rules and the cooldown still apply.",
+          "$ref": "#/$defs/nameGlobs"
+        },
+        "deny": { "description": "Globs over package names that are always blocked.", "$ref": "#/$defs/nameGlobs" }
       }
     },
     "policy": {
@@ -114,6 +141,26 @@
     }
   },
   "$defs": {
+    "gateSignals": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "deprecated",
+          "abandoned",
+          "winding-down",
+          "lookalike",
+          "single-version",
+          "single-maintainer",
+          "cooldown"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "nameGlobs": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
     "exception": {
       "type": "object",
       "additionalProperties": false,

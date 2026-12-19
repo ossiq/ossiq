@@ -12,11 +12,16 @@ from typing import Any
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.protocols import Validator
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from ossiq.adapters.package_managers.pnpm.writer import append_entry, dump_workspace, round_trip_yaml
+from ossiq.domain.common import normalize_dist_name
 from ossiq.domain.exceptions import InvalidPolicyFile
+from ossiq.domain.gate import GateConfig
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.provenance import SourceLevel, TrustTier
+from ossiq.domain.update_plan import ConfigHold
 from ossiq.settings import Settings
 
 CONFIG_FILE_NAME = ".ossiq.yaml"
@@ -115,10 +120,12 @@ def load_project_policy(path: Path, today: date) -> tuple[Policy, list[str]]:
 
 @dataclass(frozen=True)
 class UpgradeConfig:
-    """The project's defaults for `ossiq upgrade start`; a flag on the command line beats them."""
+    """The project's `upgrade:` block: the defaults for `ossiq upgrade start` (a flag on the command line
+    beats them) and the packages every plan leaves out."""
 
     limit: int | None = None
     test_command: str | None = None
+    holds: tuple[ConfigHold, ...] = ()
 
 
 def load_upgrade_config(project_path: Path) -> UpgradeConfig:
@@ -137,7 +144,45 @@ def load_upgrade_config(project_path: Path) -> UpgradeConfig:
     if path is None:
         return UpgradeConfig()
     block = read_project_config(path).get("upgrade") or {}
-    return UpgradeConfig(limit=block.get("limit"), test_command=block.get("test-command"))
+    holds = tuple(ConfigHold(hold["package"], hold["reason"]) for hold in block.get("holds", ()))
+    return UpgradeConfig(limit=block.get("limit"), test_command=block.get("test-command"), holds=holds)
+
+
+def append_hold(project_path: Path, hold: ConfigHold) -> Path:
+    """Record `hold` under `upgrade.holds` in the project's `.ossiq.yaml`, creating the file when there is none.
+
+    An entry for the same package takes the new reason instead of being repeated. Comments survive.
+
+    Args:
+        project_path: The directory being upgraded.
+        hold: The package to hold, and why.
+
+    Returns:
+        The file written.
+
+    Raises:
+        InvalidPolicyFile: The file exists but cannot be read or breaks the schema.
+    """
+    path = find_project_config(project_path) or project_path / CONFIG_FILE_NAME
+    if path.is_file():
+        read_project_config(path)  # refuses a broken file before any of it is rewritten
+        document = round_trip_yaml().load(path.read_text(encoding="utf-8"))
+    else:
+        document = CommentedMap(version=SUPPORTED_VERSION)
+    if document.get("upgrade") is None:
+        append_entry(document, "upgrade", CommentedMap())
+    upgrade = document["upgrade"]
+    if upgrade.get("holds") is None:
+        append_entry(upgrade, "holds", CommentedSeq())
+    name = normalize_dist_name(hold.package)
+    existing = next((entry for entry in upgrade["holds"] if normalize_dist_name(entry["package"]) == name), None)
+    if existing is None:
+        upgrade["holds"].append(CommentedMap(package=hold.package, reason=hold.reason))
+    else:
+        existing["reason"] = hold.reason
+    # Rendered whole before writing, so a failed dump cannot leave the user's file cut short.
+    path.write_text(dump_workspace(document), encoding="utf-8")
+    return path
 
 
 def load_http_pool_size(path: Path) -> int | None:
@@ -190,6 +235,27 @@ def load_private_names(path: Path | None, settings: Settings) -> PrivateNames:
         public=tuple(registries.get("public-packages", ())),
         shared_with=frozenset(EgressService(service) for service in registries.get("share-private-names-with", ())),
     )
+
+
+def load_gate_config(path: Path | None) -> GateConfig:
+    """Read the `gate:` block of a `.ossiq.yaml`.
+
+    Args:
+        path: The `.ossiq.yaml` to read, or None when the project has none.
+
+    Returns:
+        The gate settings; empty when there is no file or no block.
+
+    Raises:
+        InvalidPolicyFile: The file cannot be read, breaks the schema, or lists one signal in both
+            `block` and `warn`.
+    """
+    gate = (read_project_config(path).get("gate") or {}) if path else {}
+    block, warn = frozenset(gate.get("block", ())), frozenset(gate.get("warn", ()))
+    # The schema cannot say that two lists are disjoint, and one of them would silently win.
+    if both := sorted(block & warn):
+        raise InvalidPolicyFile(f"{path}: gate lists {', '.join(both)} under both block and warn")
+    return GateConfig(block=block, warn=warn, allow=tuple(gate.get("allow", ())), deny=tuple(gate.get("deny", ())))
 
 
 def build_policy(block: Mapping[str, Any], today: date, path: Path) -> tuple[Policy, list[str]]:

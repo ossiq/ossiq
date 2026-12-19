@@ -22,6 +22,7 @@ from ossiq.settings import Settings
 from ossiq.sources.core import AbstractProjectSources
 from ossiq.sources.project_config import (
     find_project_config,
+    load_gate_config,
     load_http_pool_size,
     load_private_names,
     load_project_policy,
@@ -69,6 +70,7 @@ class ProjectSources(AbstractProjectSources):
             packages=frozenset(allow_prerelease_packages) | frozenset(self.strategy.prerelease_packages),
         )
         self.rewrite_versions = rewrite_versions
+        self.ignore_names = ignore_packages
         self.ignore_packages = tuple(normalize_dist_name(p) for p in ignore_packages)
         self.narrow_package_registry = narrow_package_registry
 
@@ -131,9 +133,14 @@ class ProjectSources(AbstractProjectSources):
                 )
 
         self.packages_manager = packages_manager
+        # npm keeps `socket.io` and `JSONStream` as published, which PyPA normalization would rewrite.
+        if packages_manager.package_manager_type.package_registry == ProjectPackagesRegistry.NPM:
+            names = self.ignore_names
+            self.ignore_packages = tuple(dict.fromkeys([*names, *(name.lower() for name in names)]))
         # The manager's settings also carry the registry its project config names.
         self.settings = packages_manager.settings
         self.private_names = load_private_names(config_path, self.settings)
+        self.gate = load_gate_config(config_path)
         self.packages_registry = create_package_registry_api(
             packages_manager.package_manager_type.package_registry,
             self.settings,

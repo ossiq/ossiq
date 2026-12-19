@@ -1,21 +1,28 @@
 """Tests for sources/project_config.py: finding and reading a project's .ossiq.yaml."""
 
 from datetime import date
+from typing import Any, cast
 
 import pytest
 
 from ossiq.domain.exceptions import InvalidPolicyFile
+from ossiq.domain.gate import GateConfig
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.privacy import EgressService
 from ossiq.domain.provenance import SourceLevel, TrustTier
+from ossiq.domain.update_plan import ConfigHold
+from ossiq.service.package import GATE_SIGNALS
 from ossiq.settings import Settings
 from ossiq.sources.project_config import (
     CONFIG_FILE_NAME,
     UpgradeConfig,
+    append_hold,
     find_project_config,
+    load_gate_config,
     load_private_names,
     load_project_policy,
     load_upgrade_config,
+    schema_validator,
 )
 
 TODAY = date(2027, 1, 1)
@@ -326,3 +333,58 @@ class TestLoadPrivateNames:
 
         with pytest.raises(InvalidPolicyFile):
             load_private_names(path, self.settings())
+
+
+class TestLoadGateConfig:
+    def test_the_block_becomes_a_gate(self, tmp_path):
+        path = write(tmp_path, "version: 1\ngate:\n  block: [lookalike]\n  warn: [deprecated]\n  allow: [request]\n")
+
+        assert load_gate_config(path) == GateConfig(
+            block=frozenset({"lookalike"}), warn=frozenset({"deprecated"}), allow=("request",)
+        )
+
+    def test_no_file_or_no_block_is_the_default_gate(self, tmp_path):
+        assert load_gate_config(None) == GateConfig()
+        assert load_gate_config(write(tmp_path, "version: 1\n")) == GateConfig()
+
+    @pytest.mark.parametrize(
+        "gate",
+        ["block: [quarantined]", "block: [lookalike]\n  warn: [lookalike]", "unblock: []"],
+    )
+    def test_an_unknown_signal_a_repeated_one_and_an_unknown_key_are_refused(self, tmp_path, gate):
+        with pytest.raises(InvalidPolicyFile):
+            load_gate_config(write(tmp_path, f"version: 1\ngate:\n  {gate}\n"))
+
+    def test_the_schema_and_the_rules_name_the_same_signals(self):
+        schema = cast(dict[str, Any], schema_validator().schema)
+
+        assert set(schema["$defs"]["gateSignals"]["items"]["enum"]) == set(GATE_SIGNALS)
+
+
+class TestAppendHold:
+    def test_the_entry_is_added_and_the_comments_survive(self, tmp_path):
+        path = write(tmp_path, "# team rules\nversion: 1\nupgrade:\n  test-command: npm test  # fast\n")
+
+        append_hold(tmp_path, ConfigHold("vite", "breaks the build"))
+
+        text = path.read_text(encoding="utf-8")
+        assert "# team rules" in text and "# fast" in text
+        assert load_upgrade_config(tmp_path).holds == (ConfigHold("vite", "breaks the build"),)
+
+    def test_a_missing_file_is_created_and_a_second_hold_of_a_package_replaces_the_reason(self, tmp_path):
+        append_hold(tmp_path, ConfigHold("Zod", "first"))
+        append_hold(tmp_path, ConfigHold("zod", "second"))
+        append_hold(tmp_path, ConfigHold("vite", "other"))
+
+        config = load_upgrade_config(tmp_path)
+
+        assert config.holds == (ConfigHold("Zod", "second"), ConfigHold("vite", "other"))
+        assert (tmp_path / CONFIG_FILE_NAME).read_text(encoding="utf-8").startswith("version: 1")
+
+    def test_a_broken_file_is_not_rewritten(self, tmp_path):
+        path = write(tmp_path, "version: 9\n")
+
+        with pytest.raises(InvalidPolicyFile):
+            append_hold(tmp_path, ConfigHold("vite", "x"))
+
+        assert path.read_text(encoding="utf-8") == "version: 9\n"

@@ -12,6 +12,7 @@ from ossiq.adapters.api_interfaces import (
 )
 from ossiq.adapters.api_osv import CveApiOsv
 from ossiq.domain.common import ProjectPackagesRegistry, RepositoryProvider
+from ossiq.domain.gate import GateConfig
 from ossiq.domain.policy import Policy
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import PrivateNames
@@ -30,6 +31,8 @@ class AbstractProjectSources(abc.ABC):
     """The project's supply-chain rules, read from its .ossiq.yaml; every rule is off without one."""
     private_names: PrivateNames = PrivateNames()
     """Packages whose names stay off public services; a scan asks this before it sends any name out."""
+    gate: GateConfig = GateConfig()
+    """What the install gate blocks, warns about and lets through, read from the `.ossiq.yaml`."""
     project_path: str
     narrow_package_manager: ProjectPackagesRegistry | None
     packages_manager: AbstractPackageManagerApi
