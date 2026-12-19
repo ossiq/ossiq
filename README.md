@@ -89,19 +89,39 @@ option is in the [reference](https://ossiq.dev/reference.html).
 
 ## Use with coding agents
 
-Give Claude Code, OpenAI Codex or GitHub Copilot the same check before they edit your manifest.
-The agent gets a solved plan instead of researching versions itself:
+Give Claude Code, OpenAI Codex or GitHub Copilot four skills, one per intent. They tell the agent to
+change dependencies only through OSS IQ, so it gets a solved plan instead of researching versions itself:
+
+| Skill | Use it to |
+|---|---|
+| `ossiq-add` | Judge a new package (allow, warn or block) before it is installed |
+| `ossiq-status` | Review what is outdated or risky, without changing a file |
+| `ossiq-security` | Fix known vulnerabilities only, one tested step and one commit at a time |
+| `ossiq-upgrade` | Update the whole project, or one package, one tested step and one commit at a time |
 
 ```bash
 ossiq install skills            # all three tools
 ossiq install skills claude     # or one: claude, codex, copilot
+npx skills add ossiq/ossiq      # only the skills, for any agent that skills.sh supports
 ```
 
-All three tools get the skill. Claude Code and Codex also get a local MCP server (`ossiq mcp`)
-with three read-only tools:
+Ask for a skill by name to be sure the agent uses it: `/ossiq-add` in Claude Code, or "use the ossiq-add skill"
+in another agent. OSS IQ tests each skill that way, in Claude Code and Codex. Whether an agent picks a skill up on its own depends
+on its model. Skills from `npx skills add` run a bare `ossiq`, so it must be on your `PATH`.
+
+The skills only advise. To make the agent use OSS IQ, install the hook in your project. It denies raw
+package-manager commands and manifest edits in Claude Code, Codex and Copilot, for npm, pnpm and uv:
+
+```bash
+ossiq install hooks             # in the project directory
+```
+
+All three tools get the skills. Claude Code and Codex also get a local MCP server (`ossiq mcp`)
+with four read-only tools:
 
 | Tool | Answers |
 |---|---|
+| `ossiq_check` | May I add this package? Allow, warn or block, without scanning the project. |
 | `ossiq_evaluate_dependency` | Should I add this package, and at which version? |
 | `ossiq_evaluate_updates` | Which existing dependencies should I update, and in what order? |
 | `ossiq_update_context` | What breaks if I move this package to a specific version, and is there a better one? |

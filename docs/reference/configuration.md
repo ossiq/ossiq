@@ -81,6 +81,9 @@ The JSON Schema ships with OSS IQ as `ossiq/data/project_config_v1.schema.json`.
 | `registries.share-private-names-with` | A list of `osv`, `changelog-iq`, `github`, `downloads` | Public services that may still receive the names of private packages. Empty by default |
 | `upgrade.limit` | A whole number, `1` or more | Queue only this many steps in `ossiq upgrade start`. The `--limit` flag beats it |
 | `upgrade.test-command` | A non-empty string | Shell command `ossiq upgrade` runs before the first step and after every install. It runs in your shell from the project directory. The `--test-command` flag beats it |
+| `upgrade.holds` | A list of `package` and `reason` | Packages every `plan`, `upgrade` and `apply` leaves where they are. `ossiq upgrade skip --hold` [adds one](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs); delete the entry to release it |
+| `gate.block`, `gate.warn` | A list of `deprecated`, `abandoned`, `winding-down`, `lookalike`, `single-version`, `single-maintainer`, `cooldown` | Which signals stop `ossiq check` and `ossiq add` and which only warn. See [Tune the install gate](../how-to/set-a-supply-chain-policy.md#tune-the-install-gate) |
+| `gate.allow`, `gate.deny` | A list of package names or globs | Names the gate waves through despite their health signals, or always blocks |
 | `http.pool-size` | A whole number, `1` or more | Connections OSS IQ keeps open to each server. Used only when no flag, environment variable or config file sets the pool size |
 
 A rule is off unless its block is present. Each entry under `policy.exceptions` takes these keys:
@@ -113,7 +116,7 @@ the variable.
 | `OSSIQ_HTTP_POOL_SIZE` | `--http-pool-size` | `16` | Connections OSS IQ keeps open to each server it reads. The default covers the parallel requests of every source. With fewer, OSS IQ opens extra connections and closes them after each request. Beats the project's `http.pool-size` |
 | `OSSIQ_CUTOFF_DATE` | `--cutoff-date`, `-C` | today | Hide versions published after this date (23:59:59 UTC), to reproduce a past state |
 | `OSSIQ_COOLDOWN_PERIOD` | `--cooldown-period` | `7` | Days a new version must age before the solver recommends it. `0` turns the cooldown off. Beats the project's `policy.cooldown.days` |
-| `OSSIQ_DISABLE_OSSIQ_API` | `--disable-ossiq-api` | off | Never call changelog IQ. Measure maintenance on your machine from GitHub, and show a registry link where `ossiq upgrade` would show a changelog. See [Where the verdict is measured](../explanation/repository-stability.md#where-the-verdict-is-measured) |
+| `OSSIQ_DISABLE_OSSIQ_API` | `--disable-ossiq-api` | off | Never call changelog IQ. Measure maintenance on your machine from GitHub, and show a registry link where `ossiq upgrade` would show a changelog, and skip the look-alike check of `ossiq check` and `ossiq add`. See [Where the verdict is measured](../explanation/repository-stability.md#where-the-verdict-is-measured) |
 | `OSSIQ_STABILITY` | `--stability` / `--no-stability` | on | Measure upstream repository stability |
 | `OSSIQ_STABILITY_RESPONSIVENESS` | `--stability-responsiveness` / `--no-stability-responsiveness` | on with a token | The GraphQL engagement-flow channel. Applies only when maintenance is measured on your machine |
 | `OSSIQ_PROBE_RUNTIME` | `--probe-runtime` / `--no-probe-runtime` | on | Detect the installed Python, Node.js and npm or pnpm versions |
@@ -208,7 +211,7 @@ at a mirror with the variable in the last column:
 | [OSV](https://osv.dev/) | `api.osv.dev` | Known vulnerabilities (CVEs and security advisories) | `OSSIQ_OSV_API_URL` |
 | [EPSS](https://www.first.org/epss/) | `api.first.org` | The probability that a CVE is exploited in the next 30 days | `OSSIQ_EPSS_API_URL` |
 | [GitHub](https://github.com/) | `api.github.com` | Repository details, releases and how each direct dependency's default branch is protected. With `--disable-ossiq-api` or `--cutoff-date`, also commits, issue and pull request activity and READMEs | `OSSIQ_GITHUB_API_URL` |
-| [changelog IQ](https://changelogiq.dev/) | `api.changelogiq.dev` | The maintenance verdict of each direct dependency on GitHub, and the changelog between two versions shown by `ossiq upgrade`. `--disable-ossiq-api` turns both off | `OSSIQ_CHANGELOGIQ_API_URL` |
+| [changelog IQ](https://changelogiq.dev/) | `api.changelogiq.dev` | The maintenance verdict of each direct dependency on GitHub, the changelog between two versions shown by `ossiq upgrade`, and the popular packages that the name `ossiq check` or `ossiq add` is about to install looks like. `--disable-ossiq-api` turns all three off | `OSSIQ_CHANGELOGIQ_API_URL` |
 
 When a source is unreachable, the scan still finishes and reports what is missing. See
 [Partial data](../recommendations/partial-data.md).

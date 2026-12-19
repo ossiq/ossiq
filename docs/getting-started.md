@@ -106,9 +106,17 @@ Every table, column, and status marker in this report, including the *Transitive
 
 ## Coding agents
 
-Give Claude Code, OpenAI Codex, or GitHub Copilot the same health check before they add or
-upgrade a dependency. `ossiq install skills` writes a `SKILL.md` and registers a local stdio
-MCP server (`ossiq mcp`):
+Give Claude Code, OpenAI Codex, or GitHub Copilot four skills, one per intent. They tell the agent to
+change dependencies only through OSS IQ:
+
+| Skill | Use it to |
+|---|---|
+| `ossiq-add` | Judge a new package before it is installed: `ossiq check`, then `ossiq add --yes` |
+| `ossiq-status` | Review what is outdated or risky, without changing a file |
+| `ossiq-security` | Fix known vulnerabilities only: one [upgrade step](how-to/upgrade-step-by-step.md) at a time, tested and committed |
+| `ossiq-upgrade` | Update the whole project, or one direct package, one tested and committed step at a time |
+
+`ossiq install skills` writes the skills and registers a local stdio MCP server (`ossiq mcp`):
 
 ```bash
 # Install for all three tools
@@ -122,11 +130,26 @@ ossiq install skills copilot
 
 | Tool | Skill location | MCP server |
 |---|---|---|
-| Claude Code | `~/.claude/skills/ossiq/SKILL.md` | registered in `~/.claude/mcp.json` |
-| OpenAI Codex | `~/.codex/skills/ossiq/SKILL.md` | registered in `~/.codex/mcp.json` |
-| GitHub Copilot | appended to `~/.copilot/copilot-instructions.md` | - |
+| Claude Code | `~/.claude/skills/ossiq-*/SKILL.md` | registered in `~/.claude/mcp.json` |
+| OpenAI Codex | `~/.codex/skills/ossiq-*/SKILL.md` | registered in `~/.codex/mcp.json` |
+| GitHub Copilot | `~/.copilot/skills/ossiq-*/SKILL.md` | - |
 
-The skill and the MCP server run OSS IQ the way you ran `install skills`:
+To get only the skills, for any agent that [skills.sh](https://skills.sh) supports, run
+`npx skills add ossiq/ossiq`. Those copies run a bare `ossiq`, so it must be on your `PATH`.
+
+### What to expect from a skill
+
+| When | What happens |
+|---|---|
+| You ask for a skill by name: `/ossiq-add` in Claude Code, or "use the ossiq-add skill" | The agent follows it. OSS IQ tests each skill this way, in Claude Code and Codex. |
+| The agent picks a skill from its description | Best effort. Whether an agent loads a skill unprompted depends on its model, not on OSS IQ. |
+| You install the hook | Raw package-manager commands and manifest edits are denied, whether or not a skill loaded. |
+
+The skills only advise: nothing stops an agent that ignores them from running `npm install`. To block
+that, run `ossiq install hooks` in your project. It covers npm, pnpm and uv projects in Claude Code,
+Codex and Copilot; see [Reference → `install hooks`](reference/commands.md#install-hooks).
+
+The skills and the MCP server run OSS IQ the way you ran `install skills`:
 `npx @ossiq/cli install skills` gives `npx` commands, and `uvx ossiq install skills` gives `uvx`
 ones. To choose yourself, pass `--via uvx`, `--via npx` or `--via ossiq`; see
 [How the skill runs OSS IQ](reference/commands.md#how-the-skill-runs-oss-iq).
@@ -135,15 +158,21 @@ The command stores no GitHub token. The MCP server uses your [GitHub login](#log
 without one, the agent shows you a login code and retries after you approve. Re-running
 `install skills` is safe: it merges into existing config rather than overwriting it.
 
-Once installed, the agent has three read-only tools:
+Once installed, the agent has four read-only tools:
 
 | Tool | Answers |
 |---|---|
-| `ossiq_evaluate_dependency` | Should I add this package, and at which version? |
+| `ossiq_check` | May I add this package? Allow, warn or block, without scanning the project |
+| `ossiq_evaluate_dependency` | Is this package healthy, installed or not, and at which version? |
 | `ossiq_evaluate_updates` | Which existing dependencies should I bump, and in what order? |
 | `ossiq_update_context` | What breaks if I move this package to a specific version, and is there a better one? |
 
-The first two return the same compact decision the CLI produces with `--format agent`: a `next_action` per
+`ossiq_check` returns the decision `ossiq check --format agent` prints: a `verdict` (`allow`, `warn` or
+`block`), a `status` and a one-line `reason`. It reads only the package's own registry data, so it is fast
+and never asks for a GitHub login.
+
+`ossiq_evaluate_dependency` and `ossiq_evaluate_updates` return the same compact decision the CLI produces
+with `--format agent`: a `next_action` per
 package (`install`, `install with caution`, `do not install` when adding; `Update Immediately`,
 `Check Release Notes`, `Check for the Fix`, `Consider alternative`, `Find alternative` when
 updating), the recommended version, CVEs, and supply-chain warnings.

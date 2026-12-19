@@ -45,7 +45,7 @@ dependency:
 npx @ossiq/cli install skills
 ```
 
-The installed skill and MCP server run OSS IQ through `npx --yes @ossiq/cli`, so they need
+The installed skills and MCP server run OSS IQ through `npx --yes @ossiq/cli`, so they need
 Node.js but no Python.
 
 ## Supported platforms

@@ -94,6 +94,8 @@ With a range, `check` judges the newest release inside it, and the version it pr
 | `--format console\|agent`, `-f` | Print the console report (default) or the [check decision](export-and-agent-format.md#check-and-add-decisions) as JSON |
 | `--registry-type npm\|pypi`, `-r` | Analyze one ecosystem of a polyglot repository |
 
+A `gate` block in `.ossiq.yaml` can [change what blocks](../how-to/set-a-supply-chain-policy.md#tune-the-install-gate).
+
 A critical warning gives `block`, and `check` exits with status 3. Any other warning, a CVE on the
 release or a recommendation older than the latest release gives `warn`. The
 [catalogue](../recommendations/catalogue.md#the-add-decision--install--install-with-caution--do-not-install)
@@ -235,10 +237,12 @@ stdout, and npm, uv and the test command write to stderr instead.
 | `--test-command CMD` | `start` | Shell command that checks the project. It runs before the first step and after every install. A failing baseline stops `start`. Default: `upgrade.test-command` in [`.ossiq.yaml`](configuration.md#project-policy-file) |
 | `--limit N` | `start` | Queue only the first `N` steps. Default: `upgrade.limit` in `.ossiq.yaml` |
 | `--package NAME` | `start` | Queue only the step of one direct dependency |
+| `--to NAME@RANGE` | `plan`, `start` | [Move one installed package into a version range](../how-to/upgrade-step-by-step.md#upgrade-one-package-to-a-version), direct or not, with what has to move with it. Not with `--package` |
 | `--interactive` | `start`, `status` | Carry on as a menu. Needs `--format console` |
 | `--show-progress` | `plan`, `start`, `status`, `continue`, `skip`, `apply`, `rollback` | Draw the step list while the project is scanned. Without it, `upgrade` draws one spinner line, because it scans again after every step. Beats `--silent` |
 | `--web` | `changelog` | Open the changelog on changelogiq.dev instead of printing it. With `--disable-ossiq-api`, open the registry's release history |
 | `--reason TEXT` | `skip` | Why the step is skipped. The session keeps it |
+| `--hold` | `skip` | [Keep the step's package out of later runs](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs). Needs `--reason` |
 
 A flag beats the `.ossiq.yaml` default.
 
@@ -247,7 +251,8 @@ A flag beats the `.ossiq.yaml` default.
 A step is one direct dependency plus the transitive copies and peers that must move with it. Each
 transitive update no direct dependency pulls in is a step of its own, right after the step of the
 direct dependency it sits under. Each [peer repair](update-rules.md#peer-repairs-npm-and-pnpm) is a step of its own,
-right after the first step that moves a package needing the peer. A step is in one state:
+right after the first step that moves a package needing the peer. With `--to`, one step holds the
+target and every package that has to move with it. A step is in one state:
 
 | State | Meaning |
 |---|---|
@@ -324,7 +329,7 @@ describes what it shows.
 ossiq install skills [TOOL] [--via uvx|npx|ossiq] [--dev PATH]
 ```
 
-Installs the OSS IQ skill and a local MCP server so AI coding agents check dependency health before they add or update a package. For the task-oriented walkthrough, see [Coding agents](../getting-started.md#coding-agents).
+Installs the four OSS IQ skills (`ossiq-add`, `ossiq-status`, `ossiq-security`, `ossiq-upgrade`) and a local MCP server, so AI coding agents change dependencies only through OSS IQ. For the task-oriented walkthrough, see [Coding agents](../getting-started.md#coding-agents).
 
 | Argument / option | Default | Description |
 |---|---|---|
@@ -338,23 +343,23 @@ All changes are made under your home directory; the command never touches the cu
 
 | Tool | Skill | MCP server |
 |---|---|---|
-| `claude` | writes `~/.claude/skills/ossiq/SKILL.md` | adds an `ossiq` entry to `mcpServers` in `~/.claude/mcp.json` |
-| `codex` | writes `~/.codex/skills/ossiq/SKILL.md` | adds an `ossiq` entry to `mcpServers` in `~/.codex/mcp.json` |
-| `copilot` | inserts a fenced block into `~/.copilot/copilot-instructions.md` | — (Copilot has no MCP server registry) |
+| `claude` | writes `~/.claude/skills/ossiq-<name>/SKILL.md` for each skill | adds an `ossiq` entry to `mcpServers` in `~/.claude/mcp.json` |
+| `codex` | writes `~/.codex/skills/ossiq-<name>/SKILL.md` for each skill | adds an `ossiq` entry to `mcpServers` in `~/.codex/mcp.json` |
+| `copilot` | writes `~/.copilot/skills/ossiq-<name>/SKILL.md` for each skill | — (Copilot has no MCP server registry) |
 
 The MCP entry registers a **local stdio server** — the tool launches OSS IQ's `mcp` command as a subprocess on your machine, through the same runner the skill uses. No remote service is involved, and nothing is sent anywhere beyond the registry and GitHub API calls a normal scan makes.
 
 The command is **idempotent** — safe to re-run at any time (for example after switching development mode on or off):
 
 - `mcp.json` is merged: only the `ossiq` entry under `mcpServers` is replaced; every other server entry is preserved.
-- The Copilot instructions block is delimited by `<!-- ossiq-skill:start -->` / `<!-- ossiq-skill:end -->` markers. On re-run the block between the markers is replaced; the rest of the file — including your own instructions — is untouched.
+- The single `ossiq` skill that earlier releases wrote (`skills/ossiq/SKILL.md`, named `ossiq-dependency-check`) is removed, and so is the block between `<!-- ossiq-skill:start -->` and `<!-- ossiq-skill:end -->` that they wrote into `~/.copilot/copilot-instructions.md`. A folder named `ossiq` that you made yourself, and the rest of that file, are left alone.
 
 (install-skills-runner)=
 ### How the skill runs OSS IQ
 
-Every command in the installed skill, and the MCP entry, runs OSS IQ the way you ran
+Every command in the installed skills, and the MCP entry, runs OSS IQ the way you ran
 `install skills`. The command prints the result, for example
-`the skill runs ossiq as: npx --yes @ossiq/cli`.
+`the skills run ossiq as: npx --yes @ossiq/cli`.
 
 | You ran | Skill commands | MCP server |
 |---|---|---|
@@ -392,6 +397,44 @@ Two substitutions are made:
 To switch back to the released package, re-run the command without `--dev`.
 
 (auth)=
+## `install hooks`
+
+```bash
+ossiq install hooks [TOOL] [PROJECT_PATH] [--via uvx|npx|ossiq] [--dev PATH]
+```
+
+Writes an agent hook into a project that denies raw package-manager changes and hand edits of
+manifests and lockfiles, and points the agent to `ossiq add` or `ossiq upgrade`. `TOOL` is `claude`,
+`codex`, `copilot` or `all` (the default). Running it again replaces the OSS IQ entry and keeps your
+other hooks.
+
+| Tool | File |
+|---|---|
+| Claude Code | `.claude/settings.json` |
+| OpenAI Codex | `.codex/hooks.json`. Codex runs it only after you open the project and run `/hooks` to trust it |
+| GitHub Copilot | `.github/hooks/ossiq.json` |
+
+The hook covers npm, pnpm and uv. Yarn, pip and Poetry projects pass through.
+
+| The hook denies | The hook allows |
+|---|---|
+| `npm install <pkg>`, `npm update`, `npm uninstall`, `pnpm add`, `pnpm update`, `uv add`, `uv remove`, `uv lock --upgrade`, `uv pip install <pkg>`, `npx npm-check-updates -u` | `npm ci`, a bare `npm install` or `pnpm install`, `uv sync`, global installs, `npm test`, `uv run` |
+| An edit that changes a dependency table of `package.json` or `pyproject.toml` | Any other edit to those files, and creating a new one |
+| Any edit to `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml` or `uv.lock` | |
+
+The hook is a guardrail, not a sandbox: a command hidden in `bash -c`, an alias or a script gets
+through. A payload the hook can't read passes too.
+
+(cmd-hook)=
+## `hook`
+
+```bash
+ossiq hook --agent claude|copilot|codex
+```
+
+The command the installed hook runs. It reads one tool call as JSON on stdin and prints a deny in the
+agent's format, or nothing. It reads no registry and needs no login.
+
 ## `auth`
 
 ```bash
@@ -433,7 +476,7 @@ ossiq mcp
 
 Runs a local MCP server over stdio, for a coding agent to start as a subprocess. It takes no
 options. [`install skills`](#install-skills) registers it for you, and
-[MCP tools](export-and-agent-format.md#mcp-tools) lists the three tools it serves.
+[MCP tools](export-and-agent-format.md#mcp-tools) lists the four tools it serves.
 
 ## Exit codes
 
@@ -445,7 +488,7 @@ the [JSON export](export-and-agent-format.md#json-export) yourself.
 | `0` | The command finished | All |
 | `1` | An error stopped the command. The message has a title and a hint. This includes "Security Data Incomplete" | All |
 | `2` | A usage error: an unknown option, or `--override` naming a package that is not in the project | All |
-| `3` | An `upgrade` step needs attention: its tests failed, its install was refused, or the versions to install changed since the preview. For `check` and `add`, a critical warning blocks the package | `upgrade`, `check`, `add` |
+| `3` | An `upgrade` step needs attention: its tests failed, its install was refused, or the versions to install changed since the preview. For `upgrade --to`, something stands in the way of the target. For `check` and `add`, a critical warning blocks the package | `upgrade`, `check`, `add` |
 | `75` | A GitHub login is waiting for approval. A scan that shows a login code without a terminal exits this way too | `auth login`, scanning commands |
 
 Pass the global `--traceback` option to print a full traceback in place of the error message.

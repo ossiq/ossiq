@@ -222,8 +222,8 @@ agent reads, or changes what one means. A new field leaves it alone. `update-con
 
 ### Check and add decisions
 
-`ossiq check --format agent` and `ossiq add --yes --format agent` print one JSON object that answers
-"may I install this?". It carries no `next_action`. Read `verdict`.
+`ossiq check --format agent`, `ossiq add --yes --format agent` and the MCP tool `ossiq_check` give one JSON
+object that answers "may I install this?". It carries no `next_action`. Read `verdict`.
 
 | Field | Meaning |
 |---|---|
@@ -318,11 +318,12 @@ target you asked about against OSS IQ's own recommendation:
 
 ## MCP tools
 
-`ossiq mcp` serves three read-only tools. Every tool requires `runtime`
-(see [Runtime](#runtime)).
+`ossiq mcp` serves four read-only tools. Every tool except `ossiq_check` requires `runtime`
+(see [Runtime](#runtime)). `ossiq_check` never scans the project, so it needs no runtime and no GitHub login.
 
 | Tool | Answers | Required | Optional |
 |---|---|---|---|
+| `ossiq_check` | May the agent install this package? The [check decision](#check-and-add-decisions) | `package` | `project_path`, `registry_type` |
 | `ossiq_evaluate_dependency` | Should the agent add this package? | `package`, `runtime` | `version`, `project_path`, `registry_type` |
 | `ossiq_evaluate_updates` | Which direct dependencies should move, and to what? | `project_path`, `runtime` | `production`, `update_strategy`, `strategy_overrides`, `allow_partial` |
 | `ossiq_update_context` | What breaks between the installed version and this target? | `package`, `runtime` | `target_version`, `project_path`, `registry_type` |

@@ -101,7 +101,7 @@
         "Single-package inspection in the context of your project",
         "Pre-install health and cooldown gate for packages you or an agent add",
         "Solver-backed upgrade plans across the transitive dependency graph, applied with rollback on failure",
-        "Skill for Claude Code, Codex and GitHub Copilot, plus a local MCP server for Claude Code and Codex"
+        "Four skills for Claude Code, Codex and GitHub Copilot (add, status, security, upgrade), plus a local MCP server for Claude Code and Codex"
       ],
       "publisher": { "@id": "https://ossiq.dev/#organization" },
       "sameAs": [
@@ -673,7 +673,7 @@ footer nav{margin:0 0 0 auto;gap:1.6rem;font-size:.88rem}
         </div>
         <div class="row ours">
           <div class="who">Can my coding agent do all of this? <code>ossiq install skills</code></div>
-          <div class="does">One command gives Claude Code, OpenAI Codex and GitHub Copilot the same checks through a skill, and Claude Code and Codex also get a local MCP server. The agent asks OSS IQ before it adds or updates anything, and gets a solved answer instead of a search problem.</div>
+          <div class="does">One command gives Claude Code, OpenAI Codex and GitHub Copilot the same checks through four skills, and Claude Code and Codex also get a local MCP server. The skills tell the agent to ask OSS IQ before it adds or updates anything, and gets a solved answer instead of a search problem.</div>
           <div class="misses">The MCP tools are read-only: nothing changes until <code>ossiq apply</code> shows the plan and you confirm. In our benchmark the agent needed 8 turns instead of 22, at 41% lower cost per update. <a href="getting-started.html#coding-agents">Set up your agent →</a></div>
         </div>
       </div>
