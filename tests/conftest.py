@@ -34,19 +34,13 @@ def uninstall_requests_cache():
 
 @pytest.fixture(autouse=True)
 def clean_ossiq_env(monkeypatch):
-    """Strip OSSIQ_* and GITHUB_TOKEN so Settings() never picks up the host environment.
-
-    Also turns the GitHub login flow off: a scan without a token must never start a device-flow
-    login (or touch the real keychain) from inside a test. Tests that exercise it opt back in.
-    """
+    """Strip OSSIQ_* so Settings() never picks up the host environment."""
     for key in list(os.environ):
         if key.startswith("OSSIQ_"):
             monkeypatch.delenv(key)
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     # The package managers' own registry settings: a developer's mirror must not steer a scan under test.
     for name in ("npm_config_registry", "NPM_CONFIG_REGISTRY", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "PIP_INDEX_URL"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("OSSIQ_GITHUB_AUTH", "off")
 
 
 @pytest.fixture(autouse=True)

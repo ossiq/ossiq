@@ -80,7 +80,6 @@ CONTAINER_WORKSPACE = "/work"
 # Container paths stay plain strings: a host Path would write them with backslashes on Windows.
 CONTAINER_CACHE_DIR = "/cache"
 CONTAINER_CACHE = f"{CONTAINER_CACHE_DIR}/ossiq_cache.sqlite3"
-GITHUB_TOKEN_ENV = "OSSIQ_GITHUB_TOKEN"
 DEFAULT_TIMEOUT = 300
 # Headroom for the host-side backstop over the in-container `timeout`.
 HOST_TIMEOUT_SLACK = 60
@@ -107,9 +106,7 @@ MUTATING_COMMANDS = frozenset(
 TRACEBACK = "Traceback (most recent call last)"
 NONZERO = "nonzero"
 
-CASE_KEYS = frozenset(
-    {"id", "project", "why", "covers", "ecosystem", "token", "known_issue", "add_files", "steps", "scenario"}
-)
+CASE_KEYS = frozenset({"id", "project", "why", "covers", "ecosystem", "known_issue", "add_files", "steps", "scenario"})
 STEP_KEYS = frozenset(
     {"run", "rc", "env", "stdin", "timeout", "stdout", "stderr", "output", "locked", "declared", "report"}
     | {"packages", "files"}
@@ -160,7 +157,6 @@ class Case:
     why: str
     covers: tuple[str, ...]
     ecosystem: Ecosystem | None
-    token: bool
     known_issue: str | None
     add_files: Mapping[str, str]
     steps: tuple[Step, ...]
@@ -359,8 +355,6 @@ def parse_case(raw: Mapping[str, Any], projects_root: Path) -> Case:
         why=raw["why"],
         covers=tuple(string_list(f"{where}.covers", raw.get("covers", []))),
         ecosystem=ecosystem,
-        # A scenario runs on a network with no GitHub: a real token must never reach a mock.
-        token=raw.get("token", True) and scenario is None,
         known_issue=raw.get("known_issue"),
         add_files=dict(raw.get("add_files", {})),
         steps=steps,
@@ -593,10 +587,9 @@ def container_name(run_id: str, case: Case, index: int) -> str:
 def docker_command(case: Case, step: Step, index: int, case_dir: Path, image: str, run_id: str) -> list[str]:
     """The `docker run` for one step.
 
-    The GitHub token is passed by name, so docker copies it from this process and its value stays
-    out of `ps` and the transcript. `timeout` inside the container stops a hung command even if
-    the host loses the docker client. A scenario step joins the run's internal network and keeps its
-    own cache: the shared one would hold answers from the real registries, or leave these behind.
+    `timeout` inside the container stops a hung command even if the host loses the docker client.
+    A scenario step joins the run's internal network and keeps its own cache: the shared one would hold
+    answers from the real registries, or leave these behind.
     """
     command = ["docker", "run", "--rm", "--name", container_name(run_id, case, index), "--user", "1000:1000"]
     if step.stdin is not None:
@@ -623,8 +616,6 @@ def docker_command(case: Case, step: Step, index: int, case_dir: Path, image: st
     }
     for name, value in values.items():
         command += ["-e", f"{name}={value}"]
-    if case.token:
-        command += ["-e", GITHUB_TOKEN_ENV]
     return [*command, image, "timeout", "-k", "10", str(step.timeout), *step.run]
 
 
@@ -644,7 +635,7 @@ def run_step(case: Case, step: Step, index: int, case_dir: Path, image: str, run
             specs_before = {}
 
     command = docker_command(case, step, index, case_dir, image, run_id)
-    # The docker client finds its daemon and reads the token through the parent environment.
+    # The docker client finds its daemon through the parent environment.
     result = run_logged(
         command,
         env=os.environ,
@@ -783,15 +774,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not command_output(["docker", "image", "inspect", "-f", "{{.Id}}", args.image]):
         logger.error(f"docker image {args.image} not found: run `just qa-build`")
         return 2
-    if not os.environ.get(GITHUB_TOKEN_ENV):
-        from ossiq.settings import Settings  # only a run reads the config, not the offline case tests
-
-        if token := Settings.load().github_token:
-            # Docker copies the token by name from this process, so one kept in the ossiq config has to land here.
-            os.environ[GITHUB_TOKEN_ENV] = token
-    if not os.environ.get(GITHUB_TOKEN_ENV):
-        logger.warning(f"{GITHUB_TOKEN_ENV} is not set: GitHub data is rate-limited, so some signals may be missing")
-
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     run_dir = LOG_ROOT / run_id
     run_dir.mkdir(parents=True)

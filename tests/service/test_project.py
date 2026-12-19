@@ -1164,22 +1164,18 @@ class TestScanRecordRegistryVerdict:
 
         assert DeprecationSignal.REGISTRY_DEPRECATED in record.deprecation.signals
 
-    def test_package_deprecation_gathers_registry_repository_and_readme_markers(self, mock_package):
+    def test_package_deprecation_gathers_registry_and_repository_markers(self, mock_package):
         mock_package.registry_status = RegistryStatus.DEPRECATED
         repository = Repository(
             provider="github", name="requests", owner="psf", description=None, html_url=None, archived=True
         )
 
-        evidence = package_deprecation(mock_package, repository, "This project is deprecated.", ["Moving house"])
+        evidence = package_deprecation(mock_package, repository)
 
-        assert {
-            DeprecationSignal.REGISTRY_DEPRECATED,
-            DeprecationSignal.ARCHIVED,
-            DeprecationSignal.README_MARKED,
-        } <= evidence.signals
+        assert {DeprecationSignal.REGISTRY_DEPRECATED, DeprecationSignal.ARCHIVED} <= evidence.signals
 
     def test_package_deprecation_without_a_repository_reads_only_the_registry(self, mock_package):
-        evidence = package_deprecation(mock_package, None, None, None)
+        evidence = package_deprecation(mock_package, None)
 
         assert evidence.signals == frozenset()
         assert evidence.successor is None

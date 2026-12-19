@@ -19,7 +19,6 @@ from ossiq.clients import (
     CACHE_FORMAT_VERSION,
     CACHE_RETENTION_SECONDS,
     CACHE_SERIALIZER,
-    GITHUB_USER_URL,
     REGISTRY_CACHE_TTL_SECONDS,
     WHEEL_URL,
     decompress_payload,
@@ -30,37 +29,25 @@ from ossiq.clients import (
     remove_legacy_cache,
     trim_vary_header,
 )
-from ossiq.clients.client_github import GITHUB_API
-from ossiq.clients.client_github_oauth import GithubOAuthClient, OAuthFailure
 from ossiq.domain.common import RegistryCredential
-from ossiq.domain.github_auth import DeviceChallenge, GithubCredentials
 from ossiq.settings import Settings
 
 
-def test_install_requests_cache_sets_stability_url_ttls(tmp_path):
+def test_install_requests_cache_sets_url_ttls(tmp_path):
     cache_file = tmp_path / "cache.sqlite3"
     with patch("ossiq.clients.requests_cache.install_cache") as install_cache:
-        installed = install_requests_cache(str(cache_file), 24, 168, GITHUB_API)
+        installed = install_requests_cache(str(cache_file), 24)
 
     install_cache.assert_called_once_with(
         backend=ANY,
         expire_after=REGISTRY_CACHE_TTL_SECONDS,
         urls_expire_after={
-            # A replayed quota reading is worse than none, so the pre-flight check never caches.
-            "*/rate_limit*": requests_cache.DO_NOT_CACHE,
-            # A replayed poll never completes a login, and the token response holds the secrets.
-            "*/login/*": requests_cache.DO_NOT_CACHE,
             # A weekly maintenance verdict is cached; it must come before the glob below, which wins otherwise.
             "*changelogiq.dev/v1/*/maintenance*": 24 * 3600,
+            "*changelogiq.dev/v1/*/bulk/packages/meta*": REGISTRY_CACHE_TTL_SECONDS,
             # A changelog can carry a "temporarily unavailable" notice the API itself marks no-store.
             "*changelogiq.dev*": requests_cache.DO_NOT_CACHE,
-            GITHUB_USER_URL: requests_cache.DO_NOT_CACHE,
             WHEEL_URL: requests_cache.DO_NOT_CACHE,
-            "*/repos/*/commits*": 168 * 3600,
-            f"{GITHUB_API}/graphql": 168 * 3600,
-            "*/repos/*/readme*": 168 * 3600,
-            "*/repos/*/branches/*": 168 * 3600,
-            "*api.github.com*": 24 * 3600,
             "*api.first.org*": 24 * 3600,
             "*api.npmjs.org*": 24 * 3600,
             "*pypistats.org*": 24 * 3600,
@@ -77,28 +64,6 @@ def test_install_requests_cache_sets_stability_url_ttls(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("url", "ttl_hours"),
-    [
-        (f"{GITHUB_API}/graphql", 168),
-        (f"{GITHUB_API}/repos/o/r/readme", 168),
-        (f"{GITHUB_API}/repos/o/r/commits?per_page=100", 168),
-        (f"{GITHUB_API}/repos/o/r/rules/branches/main", 168),
-        (f"{GITHUB_API}/repos/o/r", 24),
-        # Registry paths that only look like GitHub's keep the registry TTL (None: no URL rule matches).
-        ("https://registry.npmjs.org/graphql", None),
-        ("https://pypi.org/simple/graphql-core/", None),
-        ("https://pypi.org/pypi/readme-renderer/json", None),
-    ],
-)
-def test_stability_ttl_reaches_only_github(tmp_path, url, ttl_hours):
-    with patch("ossiq.clients.requests_cache.install_cache") as install_cache:
-        install_requests_cache(str(tmp_path / "cache.sqlite3"), 24, 168, GITHUB_API)
-
-    rules = install_cache.call_args.kwargs["urls_expire_after"]
-    assert get_url_expiration(url, rules) == (ttl_hours * 3600 if ttl_hours else None)
-
-
-@pytest.mark.parametrize(
     "url",
     [
         "https://files.pythonhosted.org/packages/ab/cd/demo-1.0-py3-none-any.whl",
@@ -107,7 +72,7 @@ def test_stability_ttl_reaches_only_github(tmp_path, url, ttl_hours):
 )
 def test_a_wheel_is_never_cached_but_its_metadata_file_is(tmp_path, url):
     with patch("ossiq.clients.requests_cache.install_cache") as install_cache:
-        install_requests_cache(str(tmp_path / "cache.sqlite3"), 24, 168, GITHUB_API)
+        install_requests_cache(str(tmp_path / "cache.sqlite3"), 24)
 
     rules = install_cache.call_args.kwargs["urls_expire_after"]
     assert get_url_expiration(url, rules) == requests_cache.DO_NOT_CACHE
@@ -122,7 +87,7 @@ def make_response(vary: str | None) -> requests.Response:
 
 
 def test_trim_vary_header_drops_auth_and_cookie_entries():
-    response = make_response("Accept, Authorization, Cookie, X-GitHub-OTP, Accept-Encoding")
+    response = make_response("Accept, Authorization, Cookie, X-Requested-With, Accept-Encoding")
     assert trim_vary_header(response) is True
     assert response.headers["Vary"] == "Accept, Accept-Encoding"
 
@@ -139,16 +104,7 @@ def test_trim_vary_header_is_a_noop_without_vary():
     assert "Vary" not in response.headers
 
 
-# --- The GitHub login must never be replayed from, or recorded in, the cache ------------------
-
-TOKEN_PATH = "/login/oauth/access_token"
-CHALLENGE = DeviceChallenge(
-    user_code="WDJB-4729",
-    verification_uri="https://github.com/login/device",
-    expires_at=2_000_000,
-    interval=5,
-    device_code="DEVICE-SECRET",
-)
+# --- A login must never be replayed from, or recorded in, the cache ------------------
 
 
 @pytest.fixture
@@ -157,7 +113,7 @@ def install_cache(tmp_path):
     cache_file = tmp_path / "cache.sqlite3"
 
     def install():
-        install_requests_cache(str(cache_file), 24, 168, GITHUB_API)
+        install_requests_cache(str(cache_file), 24)
         return cache_file
 
     yield install
@@ -172,58 +128,9 @@ def cached_payloads(cache_file) -> bytes:
     return b"".join(decompress_payload(value) for (value,) in rows)
 
 
-def test_github_user_url_is_the_api_user_endpoint():
-    assert GITHUB_USER_URL == f"{GITHUB_API}/user"
-
-
-def test_login_polls_are_not_replayed_from_the_cache(install_cache, httpserver):
-    install_cache()
-    client = GithubOAuthClient("test-client", oauth_url=httpserver.url_for(""), clock=lambda: 1_000_000)
-    httpserver.expect_ordered_request(TOKEN_PATH, method="POST").respond_with_json({"error": "authorization_pending"})
-    httpserver.expect_ordered_request(TOKEN_PATH, method="POST").respond_with_json({"access_token": "gho_granted"})
-
-    first = client.poll_once(CHALLENGE, 5)
-    second = client.poll_once(CHALLENGE, 5)
-
-    assert isinstance(first, OAuthFailure)
-    assert isinstance(second, GithubCredentials)
-    assert len(httpserver.log) == 2
-
-
-def test_login_tokens_never_reach_the_cache_file(install_cache, httpserver):
-    cache_file = install_cache()
-    client = GithubOAuthClient("test-client", oauth_url=httpserver.url_for(""), clock=lambda: 1_000_000)
-    granted = {"access_token": "gho_LOGINTOKEN", "refresh_token": "ghr_LOGINREFRESH"}
-    httpserver.expect_request(TOKEN_PATH, method="POST").respond_with_json(granted)
-    # Control: the same kind of answer from a path the cache does store, to prove the scan below can see it.
-    httpserver.expect_request("/other/token", method="POST").respond_with_json(
-        {"access_token": "gho_CONTROLTOKEN", "refresh_token": "ghr_CONTROLREFRESH"}
-    )
-
-    client.poll_once(CHALLENGE, 5)
-    client.refresh("ghr_old")
-    requests.post(httpserver.url_for("/other/token"), data={"client_id": "x"}, timeout=5)
-    stored = cached_payloads(cache_file)
-
-    assert b"gho_CONTROLTOKEN" in stored
-    assert b"gho_LOGINTOKEN" not in stored
-    assert b"ghr_LOGINREFRESH" not in stored
-
-
-def test_user_lookup_is_not_answered_from_another_tokens_entry(install_cache, httpserver, monkeypatch):
-    monkeypatch.setattr(ossiq.clients, "GITHUB_USER_URL", httpserver.url_for("/user"))
-    install_cache()
-    client = GithubOAuthClient("test-client", api_url=httpserver.url_for(""))
-    httpserver.expect_ordered_request("/user").respond_with_json({"login": "alice"})
-    httpserver.expect_ordered_request("/user").respond_with_json({"login": "bob"})
-
-    assert client.fetch_login("gho_alice_token") == "alice"
-    assert client.fetch_login("gho_bob_token") == "bob"
-
-
 def test_redirect_hops_are_stored_without_the_authorization_header(install_cache, httpserver):
     cache_file = install_cache()
-    # A renamed GitHub repository answers 301; requests follows it with the same Authorization header.
+    # A renamed resource answers 301; requests follows it with the same Authorization header.
     httpserver.expect_request("/repos/a/old").respond_with_data(
         "", status=301, headers={"Location": httpserver.url_for("/repositories/1")}
     )
@@ -279,7 +186,7 @@ def test_a_response_is_replayed_only_to_the_login_it_was_fetched_with(install_ca
     assert anonymous.json() == {"name": "anonymous-sees-this"}
 
 
-def test_the_key_tells_logins_apart_everywhere_but_on_githubs_api():
+def test_the_key_tells_logins_apart():
     def key(url: str, token: str | None) -> str:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         return login_scoped_key(requests.Request("GET", url, headers=headers).prepare())
@@ -287,8 +194,6 @@ def test_the_key_tells_logins_apart_everywhere_but_on_githubs_api():
     registry = "https://npm.corp.example/pkg"
     assert key(registry, "a") != key(registry, "b") != key(registry, None)
     assert key(registry, "a") == key(registry, "a")
-    github = f"{GITHUB_API}/repos/a/b"
-    assert key(github, "a") == key(github, "b") == key(github, None)
 
 
 def test_a_registry_response_stays_fresh_for_30_minutes_not_a_day(install_cache, httpserver):
@@ -299,6 +204,18 @@ def test_a_registry_response_stays_fresh_for_30_minutes_not_a_day(install_cache,
 
     assert isinstance(response, requests_cache.OriginalResponse) and response.expires is not None
     assert (response.expires - response.created_at).total_seconds() == pytest.approx(REGISTRY_CACHE_TTL_SECONDS, abs=1)
+
+
+@pytest.mark.parametrize(("item", "replayed"), [({"status": "ok"}, True), ({"status": "pending"}, False)])
+def test_a_bulk_answer_is_replayed_only_once_no_name_is_pending(install_cache, httpserver, item, replayed):
+    install_cache()
+    path = "/v1/npm/bulk/packages/meta"
+    httpserver.expect_request(path, method="POST").respond_with_json({"results": {"react": item}})
+
+    for _ in range(2):
+        requests.post(httpserver.url_for(path), json={"packages": ["react"]}, timeout=5)
+
+    assert len(httpserver.log) == (1 if replayed else 2)
 
 
 def test_stored_responses_are_compressed(install_cache, httpserver):

@@ -262,12 +262,17 @@ class TestServices:
         }
         assert pypistats["data"]["last_month"] == npm["downloads"] == 100_000
 
-    def test_github_and_changelog_iq_answer_404_and_the_rest_goes_to_pypiserver(self, app: Any):
-        assert call(app, "/github/repos/a/b")[0].startswith("404")
+    def test_changelog_iq_answers_404_off_the_meta_route_and_the_rest_goes_to_pypiserver(self, app: Any):
         assert call(app, "/changelogiq/v1/npm/packages/x/changelog")[0].startswith("404")
         assert call(app, "/simple/not-seeded/")[0].startswith("404")
         assert call(app, "/health")[2] == b"pypiserver"
         assert call(app, "/packages/ossiq_fx_cvefix-1.0.0-py3-none-any.whl")[2] == b"pypiserver"
+
+    def test_every_name_asked_of_the_bulk_meta_route_has_no_repository(self, app: Any):
+        body = call(app, "/changelogiq/v1/pypi/bulk/packages/meta", body={"packages": ["a", "b"]})[2]
+
+        results = json.loads(body)["results"]
+        assert [results[name]["meta"]["repository"]["status"] for name in ("a", "b")] == ["no_repository"] * 2
 
 
 class TestReceivedNames:

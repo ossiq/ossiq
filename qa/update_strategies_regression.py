@@ -31,7 +31,7 @@ Usage:
     uv run python qa/update_strategies_regression.py --ossiq-cmd "uvx --from dist/ossiq-X-py3-none-any.whl ossiq"
 
 Exit status: 0 when nothing failed (XFAIL, XPASS and WARN allowed), 1 when a check failed, 2 when
-the run could not start (invalid expectations, missing npm/uv, GitHub login pending).
+the run could not start (invalid expectations, missing npm/uv).
 
 This is a QA script, not a pytest - it hits the network and is kept out of `just qa`.
 """
@@ -71,14 +71,9 @@ DEFAULT_LOG_ROOT = REPO_ROOT / "qa_logs" / "update_strategies"
 
 COMMAND_TIMEOUT = 300
 APPLY_TIMEOUT = 600
-# ossiq.commands.auth.EXIT_LOGIN_PENDING, spelled out so `--ossiq-cmd` can point at a build that
-# is not the source tree this script imports from.
-EXIT_LOGIN_PENDING = 75
 WIDENING_RUNGS = frozenset({"in_major", "latest"})
 UPDATE_IMMEDIATELY = "Update Immediately"
 EXPORT_SECTIONS = ("production_packages", "development_packages")
-# Auth only: every other OSSIQ_* variable can change a result, and the flags below pin those.
-KEPT_OSSIQ_ENV = frozenset({"OSSIQ_GITHUB_TOKEN", "OSSIQ_GITHUB_AUTH", "OSSIQ_GITHUB_CLIENT_ID"})
 # `apply` runs `uv sync` in the fixture copy; either variable would aim that sync at another
 # environment - the one running this script, or the QA image's shared venv.
 DROPPED_ENV = frozenset({"VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"})
@@ -510,45 +505,26 @@ class Runner:
     env: Mapping[str, str]
 
     def ossiq(self, fixture: Fixture, args: Sequence[str], *, log_path: Path, timeout: int) -> RunResult:
-        """Run one ossiq subcommand against *fixture*'s pinned settings.
-
-        Raises:
-            SetupError: ossiq is waiting for a GitHub login to be approved.
-        """
+        """Run one ossiq subcommand against *fixture*'s pinned settings."""
         pinned = (
             "--cutoff-date",
             fixture.cutoff_date,
             "--cooldown-period",
             str(fixture.cooldown_period),
-            # Maintenance signals come from live GitHub state, which no cutoff can freeze.
+            # Maintenance signals are this week's, which no cutoff can freeze.
             "--no-stability",
             # The declared engines / requires-python floor then decides, not this machine's runtime.
             "--no-probe-runtime",
         )
-        result = run_logged(
+        return run_logged(
             [*self.ossiq_cmd, *self.global_args, *pinned, *args], env=self.env, log_path=log_path, timeout=timeout
         )
-        if result.rc == EXIT_LOGIN_PENDING:
-            raise SetupError(
-                "ossiq is waiting for a GitHub login: run `uv run ossiq auth login`, or set OSSIQ_GITHUB_TOKEN "
-                f"(transcript {log_path})"
-            )
-        return result
 
 
 def build_env() -> dict[str, str]:
     """This process's environment, minus anything that would change ossiq's answer."""
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if key not in DROPPED_ENV and (not key.startswith("OSSIQ_") or key in KEPT_OSSIQ_ENV)
-    }
-    if not env.get("OSSIQ_GITHUB_TOKEN"):
-        from ossiq.settings import Settings  # only a run reads the config, not the offline fixture tests
-
-        if token := Settings.load().github_token:
-            # The CLI runs with an empty --config, so a token kept in the ossiq config would never reach it.
-            env["OSSIQ_GITHUB_TOKEN"] = token
+    # Every OSSIQ_* variable can change a result, and the flags pin the ones a run needs.
+    env = {key: value for key, value in os.environ.items() if key not in DROPPED_ENV and not key.startswith("OSSIQ_")}
     # Wide enough that Rich never wraps a plan row; parse_plan reads them line by line.
     env.update({"COLUMNS": "240", "NO_COLOR": "1"})
     return env

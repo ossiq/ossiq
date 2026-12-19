@@ -14,7 +14,6 @@ from ossiq.domain.common import (
     DataSourceStatus,
     DegradeReason,
     ProjectPackagesRegistry,
-    RateLimitBudget,
     RegistryCredential,
     ScanStep,
     SourceFetch,
@@ -26,16 +25,16 @@ from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.project import ConstraintSource, Dependency
 from ossiq.domain.provenance import SourceLevel
-from ossiq.domain.repository import Repository
+from ossiq.domain.repository import RepositoryStatus
 from ossiq.domain.version import PackageVersion
 from ossiq.service.project.models import DependencyDescriptor
 from ossiq.service.project.prefetch import (
     enrich_cves_with_epss_and_fix_age,
-    forecast_github_budget,
     installed_versions_missing,
+    package_meta,
+    prefetch_package_meta,
     prefetch_packages_info,
     prefetch_remote_maintenance,
-    prefetch_repository_source_levels,
     registry_moves,
     unread_requirement_releases,
 )
@@ -79,12 +78,21 @@ def make_release(version: str, published: str | None) -> PackageVersion:
     )
 
 
+@pytest.fixture(autouse=True)
+def no_repository_lookup():
+    """Every scan asks changelog IQ for repository facts; no scan in this file may reach it for real."""
+    with patch("ossiq.service.project.scan.fetch.prefetch_package_meta", return_value=SourceFetch({})):
+        yield
+
+
 def mock_sources() -> MagicMock:
     """Sources whose registry serves every package from its default index, as a scan with no routing sees it."""
     sources = MagicMock()
     sources.packages_registry.registry_url = sources.packages_registry.registry_url_for.return_value = (
         "https://registry.test"
     )
+    sources.packages_registry.package_registry = ProjectPackagesRegistry.NPM
+    sources.settings.cutoff_date = None
     return sources
 
 
@@ -245,11 +253,9 @@ def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
     sources = mock_sources()
     sources.private_names = PrivateNames()
     sources.prereleases = Prereleases()
+    sources.settings.stability = False
     sources.packages_registry.packages_info_batch.return_value = SourceFetch({})
     sources.cve_database.get_cves_batch.return_value = SourceFetch(raw_cve_map, DataSourceStatus.PARTIAL)
-    sources.get_source_code_provider.return_value.repositories_info_batch.return_value = SourceFetch(
-        {}, DataSourceStatus.OK
-    )
     on_step_start = MagicMock()
     on_step_done = MagicMock()
     progress = ScanProgress(on_step_start=on_step_start, on_step_done=on_step_done)
@@ -269,7 +275,6 @@ def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
         now,
     )
     assert result.cve_map == enriched_cve_map
-    repo_status = DataSourceStatus.OK
     cve_status = DataSourceStatus.PARTIAL
     assert on_step_start.call_args_list == [
         call(ScanStep.PACKAGES),
@@ -282,7 +287,7 @@ def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
     # diagnostics say why, and the renderer needs both to name a cause.
     assert [(args[0], args[1]) for args, _ in on_step_done.call_args_list] == [
         (ScanStep.PACKAGES, DataSourceStatus.OK),
-        (ScanStep.REPOSITORIES, repo_status),
+        (ScanStep.REPOSITORIES, DataSourceStatus.OK),
         (ScanStep.VULNERABILITIES, cve_status),
         (ScanStep.EPSS, DataSourceStatus.RATE_LIMITED),
     ]
@@ -311,83 +316,13 @@ def _make_package(name: str, repo_url: str) -> Package:
     )
 
 
-def test_prefetch_scan_data_fetches_stability_signals_for_direct_deps_only():
-    direct_dep = _make_dep("foo", dependency_path=None)
-    transitive_dep = _make_dep("bar", dependency_path=["foo"])
-    sources = mock_sources()
-    sources.private_names = PrivateNames()
-    sources.prereleases = Prereleases()
-    sources.settings.stability = True
-    sources.settings.measures_locally.return_value = True
-    sources.settings.responsiveness_enabled.return_value = True
-    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
-        {
-            "foo": _make_package("foo", "https://github.com/org/foo"),
-            "bar": _make_package("bar", "https://github.com/org/bar"),
-        }
-    )
-    sources.packages_registry.package_versions.return_value = []
-    sources.cve_database.get_cves_batch.return_value = SourceFetch({})
-    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
-    progress = ScanProgress()
-    now = datetime(2025, 1, 11, tzinfo=UTC)
-
-    with (
-        patch(
-            "ossiq.service.project.scan.fetch.prefetch_source_code_repositories_info",
-            return_value=SourceFetch({}),
-        ) as repos_info,
-        patch("ossiq.service.project.scan.fetch.prefetch_repository_commits", return_value=SourceFetch({})) as commits,
-        patch("ossiq.service.project.scan.fetch.prefetch_repository_readmes", return_value=SourceFetch({})),
-        patch(
-            "ossiq.service.project.scan.fetch.prefetch_repository_activity", return_value=SourceFetch({})
-        ) as activity,
-    ):
-        prefetch_scan_data(sources, [direct_dep, transitive_dep], now, progress)
-
-    assert repos_info.call_args.args[1] == {"https://github.com/org/foo", "https://github.com/org/bar"}
-    assert commits.call_args.args[2] == {"https://github.com/org/foo"}
-    assert activity.call_args.args[2] == {"https://github.com/org/foo"}
-
-
-def test_prefetch_scan_data_skips_activity_when_responsiveness_disabled():
-    direct_dep = _make_dep("foo", dependency_path=None)
-    sources = mock_sources()
-    sources.private_names = PrivateNames()
-    sources.prereleases = Prereleases()
-    sources.settings.stability = True
-    sources.settings.measures_locally.return_value = True
-    sources.settings.responsiveness_enabled.return_value = False
-    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
-        {
-            "foo": _make_package("foo", "https://github.com/org/foo"),
-        }
-    )
-    sources.packages_registry.package_versions.return_value = []
-    sources.cve_database.get_cves_batch.return_value = SourceFetch({})
-
-    with (
-        patch("ossiq.service.project.scan.fetch.prefetch_source_code_repositories_info", return_value=SourceFetch({})),
-        patch("ossiq.service.project.scan.fetch.prefetch_repository_commits", return_value=SourceFetch({})),
-        patch("ossiq.service.project.scan.fetch.prefetch_repository_readmes", return_value=SourceFetch({})),
-        patch(
-            "ossiq.service.project.scan.fetch.prefetch_repository_activity", return_value=SourceFetch({})
-        ) as activity,
-    ):
-        result = prefetch_scan_data(sources, [direct_dep], datetime(2025, 1, 11, tzinfo=UTC), MagicMock())
-
-    activity.assert_not_called()
-    assert result.activity == {}
-
-
-def api_mode_sources(*, stability: bool = True, locally: bool = False) -> MagicMock:
+def api_mode_sources(*, stability: bool = True, cutoff: datetime | None = None) -> MagicMock:
     """Sources for a scan with two direct dependencies, one of them off GitHub, and one transitive."""
     sources = mock_sources()
     sources.private_names = PrivateNames()
     sources.prereleases = Prereleases()
     sources.settings.stability = stability
-    sources.settings.measures_locally.return_value = locally
-    sources.settings.responsiveness_enabled.return_value = True
+    sources.settings.cutoff_date = cutoff
     sources.settings.changelogiq_api_url = "http://changelogiq.test"
     sources.settings.http_pool_size = 16
     sources.packages_registry.packages_info_batch.return_value = SourceFetch(
@@ -406,69 +341,149 @@ def api_mode_sources(*, stability: bool = True, locally: bool = False) -> MagicM
 API_MODE_DEPS = [_make_dep("foo", None), _make_dep("gl", None), _make_dep("bar", ["foo"])]
 
 
-def prefetch_with_local_fetches_patched(sources: MagicMock, progress: ScanProgress | None = None):
+def prefetch_with_changelogiq_patched(sources: MagicMock, progress: ScanProgress | None = None):
     with (
-        patch("ossiq.service.project.scan.fetch.prefetch_source_code_repositories_info", return_value=SourceFetch({})),
-        patch("ossiq.service.project.scan.fetch.prefetch_repository_commits", return_value=SourceFetch({})) as commits,
-        patch("ossiq.service.project.scan.fetch.prefetch_repository_readmes", return_value=SourceFetch({})) as readmes,
-        patch(
-            "ossiq.service.project.scan.fetch.prefetch_repository_activity", return_value=SourceFetch({})
-        ) as activity,
+        patch("ossiq.service.project.scan.fetch.prefetch_package_meta", return_value=SourceFetch({})) as meta,
         patch("ossiq.service.project.scan.fetch.prefetch_remote_maintenance") as remote,
     ):
         remote.return_value = SourceFetch({"foo": "verdict"}, DataSourceStatus.PARTIAL)
         result = prefetch_scan_data(
             sources, API_MODE_DEPS, datetime(2025, 1, 11, tzinfo=UTC), progress or ScanProgress()
         )
-    return result, commits, readmes, activity, remote
+    return result, meta, remote
 
 
-def test_prefetch_scan_data_asks_changelogiq_for_github_direct_deps_and_skips_the_local_signals():
+def test_prefetch_scan_data_asks_about_every_package_and_for_the_verdicts_of_direct_ones():
     on_start, on_done = MagicMock(), MagicMock()
     progress = ScanProgress(on_step_start=on_start, on_step_done=on_done)
 
-    result, commits, readmes, activity, remote = prefetch_with_local_fetches_patched(api_mode_sources(), progress)
+    result, meta, remote = prefetch_with_changelogiq_patched(api_mode_sources(), progress)
 
-    remote.assert_called_once_with("npm", ["foo"], "http://changelogiq.test", 16)
-    commits.assert_not_called()
-    readmes.assert_not_called()
-    activity.assert_not_called()
+    meta.assert_called_once_with("npm", ["foo", "gl", "bar"], "http://changelogiq.test", 16)
+    remote.assert_called_once_with("npm", ["foo", "gl"], "http://changelogiq.test", 16)
+    assert result.meta == {}
     assert result.remote_maintenance == {"foo": "verdict"}
     assert result.data_completeness.status_for(ScanStep.MAINTENANCE) == DataSourceStatus.PARTIAL
-    assert call(ScanStep.MAINTENANCE) in on_start.call_args_list
-    assert on_done.call_args_list[2].args[:2] == (ScanStep.MAINTENANCE, DataSourceStatus.PARTIAL)
-
-
-def test_prefetch_scan_data_budget_forecast_leaves_out_the_signals_changelogiq_serves():
-    sources = api_mode_sources()
-
-    with patch("ossiq.service.project.scan.fetch.forecast_github_budget", return_value=()) as forecast:
-        prefetch_with_local_fetches_patched(sources)
-
-    assert forecast.call_args.kwargs["stability"] is False
+    assert [args[0] for args, _ in on_done.call_args_list[:3]] == [
+        ScanStep.PACKAGES,
+        ScanStep.REPOSITORIES,
+        ScanStep.MAINTENANCE,
+    ]
 
 
 @pytest.mark.parametrize(
-    ("stability", "locally"),
-    [(True, True), (False, False)],
-    ids=["--disable-ossiq-api or --cutoff-date", "--no-stability"],
+    "changes",
+    [{"stability": False}, {"cutoff": datetime(2025, 1, 11, tzinfo=UTC)}],
+    ids=["--no-stability", "--cutoff-date"],
 )
-def test_prefetch_scan_data_does_not_ask_changelogiq_unless_it_serves_the_signals(stability, locally):
-    result, _, _, _, remote = prefetch_with_local_fetches_patched(
-        api_mode_sources(stability=stability, locally=locally)
-    )
+def test_prefetch_scan_data_reads_facts_but_no_verdicts(changes):
+    result, meta, remote = prefetch_with_changelogiq_patched(api_mode_sources(**changes))
 
+    meta.assert_called_once()
     remote.assert_not_called()
     assert result.remote_maintenance is None
     assert ScanStep.MAINTENANCE not in result.data_completeness.by_step
 
 
-def test_prefetch_scan_data_measures_locally_when_told_to():
-    result, commits, readmes, activity, _ = prefetch_with_local_fetches_patched(api_mode_sources(locally=True))
+class TestPackageMeta:
+    """`package_meta` is the trust boundary for changelog IQ's repository answer."""
 
-    assert commits.call_args.args[2] == {"https://github.com/org/foo", "https://gitlab.com/org/gl"}
-    readmes.assert_called_once()
-    activity.assert_called_once()
+    FACTS = {
+        "status": "found",
+        "url": "https://codeberg.org/allauth/django-allauth",
+        "provider": "forgejo",
+        "archived": False,
+        "description": "Accounts",
+        "topics": ["django"],
+        "pushed_at": "2026-12-10T18:22:03Z",
+        "licenses": [{"spdx_id": None, "path": "LICENSES/x"}, {"spdx_id": "MIT", "path": "LICENSE"}],
+        "source_level": "protected-history",
+    }
+
+    def test_the_facts_of_a_found_repository_are_read(self) -> None:
+        meta = package_meta({"repository": self.FACTS, "added_later": 1})
+
+        assert meta is not None and meta.repository is not None
+        assert (meta.status, meta.source_level) == (RepositoryStatus.FOUND, SourceLevel.PROTECTED_HISTORY)
+        repository = meta.repository
+        assert (repository.owner, repository.name, repository.license) == ("allauth", "django-allauth", "MIT")
+        assert (repository.archived, repository.topics, repository.html_url) == (False, ["django"], meta.url)
+
+    def test_null_facts_stay_unknown(self) -> None:
+        meta = package_meta({"repository": {"status": "found"}})
+
+        assert meta is not None and meta.repository is not None
+        assert (meta.repository.archived, meta.repository.pushed_at, meta.source_level) == (None, None, None)
+
+    def test_an_unread_repository_carries_no_facts(self) -> None:
+        meta = package_meta({"repository": {"status": "unsupported_host", "url": "https://git.acme.test/a/b"}})
+
+        assert meta is not None
+        assert (meta.status, meta.url, meta.repository) == (
+            RepositoryStatus.UNSUPPORTED_HOST,
+            "https://git.acme.test/a/b",
+            None,
+        )
+
+    def test_a_url_that_is_not_http_is_dropped_because_reports_link_it(self) -> None:
+        meta = package_meta({"repository": {"status": "found", "url": "javascript:alert(1)"}})
+
+        assert meta is not None and meta.repository is not None
+        assert (meta.url, meta.repository.html_url) == (None, None)
+
+    @pytest.mark.parametrize(
+        "damage",
+        [
+            {"status": "haunted"},
+            {"archived": "no"},
+            {"topics": [1]},
+            {"topics": 5},
+            {"pushed_at": "yesterday"},
+            {"pushed_at": "2026-12-10T18:22:03"},
+            {"source_level": "trusted"},
+            {"licenses": ["MIT"]},
+            {"url": 7},
+        ],
+    )
+    def test_anything_malformed_is_not_trusted(self, damage) -> None:
+        assert package_meta({"repository": {**self.FACTS, **damage}}) is None
+
+    @pytest.mark.parametrize("payload", [None, {}, {"repository": None}, []])
+    def test_a_payload_without_a_repository_is_not_trusted(self, payload) -> None:
+        assert package_meta(payload) is None
+
+
+class TestPrefetchPackageMeta:
+    @staticmethod
+    def fetch(httpserver: HTTPServer, results: dict, names: list[str]):
+        httpserver.expect_request("/v1/pypi/bulk/packages/meta", method="POST").respond_with_json({"results": results})
+        return prefetch_package_meta("pypi", names, httpserver.url_for("").rstrip("/"), 16)
+
+    def test_a_name_the_server_does_not_know_is_absent_but_not_a_failure(self, httpserver: HTTPServer) -> None:
+        results = {
+            "foo": {"status": "ok", "meta": {"repository": {"status": "no_repository"}}},
+            "ghost": {"status": "not_found"},
+        }
+
+        fetch = self.fetch(httpserver, results, ["foo", "ghost"])
+
+        assert fetch.status is DataSourceStatus.OK
+        assert list(fetch.data) == ["foo"]
+
+    def test_an_answer_that_fails_validation_is_a_failed_fetch(self, httpserver: HTTPServer) -> None:
+        results = {
+            "foo": {"status": "ok", "meta": {"repository": {"status": "found"}}},
+            "bar": {"status": "ok", "meta": {"repository": {"status": "haunted"}}},
+        }
+
+        fetch = self.fetch(httpserver, results, ["foo", "bar"])
+
+        assert fetch.status is DataSourceStatus.PARTIAL
+        assert list(fetch.data) == ["foo"]
+        assert fetch.diagnostics.failures == ((DegradeReason.UNKNOWN, 1),)
+
+    def test_nothing_to_ask_is_not_a_failure(self) -> None:
+        assert prefetch_package_meta("npm", [], "http://127.0.0.1:1", 16).status is DataSourceStatus.OK
 
 
 class TestPrefetchRemoteMaintenance:
@@ -501,6 +516,13 @@ class TestPrefetchRemoteMaintenance:
         assert list(fetch.data) == ["foo"]
         assert fetch.diagnostics.failures == ((DegradeReason.UNKNOWN, 1),)
 
+    def test_a_package_the_server_does_not_know_is_not_a_failed_fetch(self, httpserver: HTTPServer) -> None:
+        httpserver.expect_request("/v1/pypi/packages/internal/maintenance").respond_with_json({}, status=404)
+
+        fetch = prefetch_remote_maintenance("pypi", ["internal"], httpserver.url_for("").rstrip("/"), 16)
+
+        assert (fetch.status, fetch.data, fetch.diagnostics.failures) == (DataSourceStatus.OK, {}, ())
+
     def test_when_nothing_is_readable_the_source_is_unreachable(self) -> None:
         fetch = prefetch_remote_maintenance("pypi", ["foo"], "http://127.0.0.1:1", 16)
 
@@ -513,122 +535,10 @@ class TestPrefetchRemoteMaintenance:
         assert fetch.status is DataSourceStatus.OK
 
 
-class TestForecastGithubBudget:
-    """A quota that can't cover the scan is worth saying before the scan spends minutes finding
-    out - and a warm cache means the run may never touch the network to discover it at all."""
-
-    def provider(self, *budgets: RateLimitBudget) -> MagicMock:
-        provider = MagicMock()
-        provider.rate_limit_budgets.return_value = budgets
-        return provider
-
-    def test_forecast_counts_every_repo_for_rest_and_direct_repos_for_graphql(self):
-        provider = self.provider(
-            RateLimitBudget(resource="core", limit=5000, remaining=4000),
-            RateLimitBudget(resource="graphql", limit=5000, remaining=5000),
-        )
-        forecast = forecast_github_budget(
-            provider,
-            ["https://github.com/org/a", "https://github.com/org/b"],
-            ["https://github.com/org/a"],
-            stability=True,
-            responsiveness=True,
-        )
-
-        assert {budget.resource: budget.needed for budget in forecast} == {"core": 4, "graphql": 2}
-
-    def test_a_disabled_channel_is_not_forecast_for(self):
-        provider = self.provider(
-            RateLimitBudget(resource="core", remaining=100),
-            RateLimitBudget(resource="graphql", remaining=100),
-        )
-        forecast = forecast_github_budget(
-            provider,
-            ["https://github.com/org/a"],
-            ["https://github.com/org/a"],
-            stability=False,
-            responsiveness=False,
-        )
-
-        assert [budget.resource for budget in forecast] == ["core"]
-
-    def test_non_github_urls_are_not_counted(self):
-        provider = self.provider(RateLimitBudget(resource="core", remaining=100))
-        forecast = forecast_github_budget(
-            provider,
-            ["https://gitlab.com/org/a", "https://github.com/org/b"],
-            [],
-            stability=True,
-            responsiveness=True,
-        )
-
-        assert [budget.needed for budget in forecast] == [1]
-
-    def test_nothing_to_fetch_asks_github_nothing(self):
-        provider = self.provider(RateLimitBudget(resource="core", remaining=100))
-
-        assert forecast_github_budget(provider, [], [], stability=True, responsiveness=True) == ()
-        provider.rate_limit_budgets.assert_not_called()
-
-    def test_source_controls_cost_two_more_requests_per_direct_repo(self):
-        provider = self.provider(RateLimitBudget(resource="core", remaining=100))
-        repos = ["https://github.com/org/a", "https://github.com/org/b"]
-        direct = ["https://github.com/org/a"]
-
-        without = forecast_github_budget(provider, repos, direct, stability=False, responsiveness=False)
-        with_source = forecast_github_budget(
-            provider, repos, direct, stability=False, responsiveness=False, source_controls=True
-        )
-
-        assert (without[0].needed, with_source[0].needed) == (2, 4)
-
-
-class TestPrefetchRepositorySourceLevels:
-    URL = "https://github.com/org/a"
-
-    @staticmethod
-    def repository(branch: str | None) -> Repository:
-        return Repository(
-            provider="github", name="a", owner="org", description=None, html_url=None, default_branch=branch
-        )
-
-    def test_asks_for_the_default_branch_each_repo_names(self):
-        provider = MagicMock()
-        provider.branch_controls_batch.return_value = SourceFetch({self.URL: SourceLevel.REVIEWED})
-
-        fetch = prefetch_repository_source_levels(provider, {self.URL: self.repository("trunk")}, [self.URL])
-
-        provider.branch_controls_batch.assert_called_once_with({self.URL: "trunk"})
-        assert fetch.data == {self.URL: SourceLevel.REVIEWED}
-
-    def test_a_repo_whose_metadata_was_lost_has_no_branch_to_ask_about(self):
-        provider = MagicMock()
-
-        fetch = prefetch_repository_source_levels(provider, {}, [self.URL])
-
-        assert fetch.data == {}
-        provider.branch_controls_batch.assert_not_called()
-
-    def test_a_repo_that_named_no_default_branch_is_skipped(self):
-        provider = MagicMock()
-
-        prefetch_repository_source_levels(provider, {self.URL: self.repository(None)}, [self.URL])
-
-        provider.branch_controls_batch.assert_not_called()
-
-    def test_non_github_repos_are_not_asked_about(self):
-        provider = MagicMock()
-        gitlab = "https://gitlab.com/org/a"
-
-        prefetch_repository_source_levels(provider, {gitlab: self.repository("main")}, [gitlab])
-
-        provider.branch_controls_batch.assert_not_called()
-
-
 def test_prefetch_scan_data_records_data_completeness_per_step():
     """B4: the report's actual scenario, end to end through prefetch_scan_data — a firewalled
-    OSV host and an exhausted GitHub quota must show up in the result's data_completeness, not
-    just vanish into an empty-looking but "successful" cve_map/repositories_info.
+    OSV host and a rate-limited changelog IQ must show up in the result's data_completeness, not
+    just vanish into an empty-looking but "successful" cve_map/meta.
     """
     direct_dep = _make_dep("foo", dependency_path=None)
     sources = mock_sources()
@@ -642,17 +552,18 @@ def test_prefetch_scan_data_records_data_completeness_per_step():
     )
     sources.packages_registry.package_versions.return_value = []
 
-    # GitHub: quota exhausted mid-fetch.
-    provider = sources.get_source_code_provider.return_value
-    provider.repositories_info_batch.return_value = SourceFetch({}, DataSourceStatus.RATE_LIMITED)
-
     # OSV: host unreachable, every chunk failed.
     sources.cve_database.get_cves_batch.return_value = SourceFetch({}, DataSourceStatus.UNREACHABLE)
 
     # EPSS: fine, so the two degraded sources above are the only ones reported.
     sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
 
-    result = prefetch_scan_data(sources, [direct_dep], datetime(2025, 1, 11, tzinfo=UTC), MagicMock())
+    # changelog IQ: rate limited mid-fetch.
+    with patch(
+        "ossiq.service.project.scan.fetch.prefetch_package_meta",
+        return_value=SourceFetch({}, DataSourceStatus.RATE_LIMITED),
+    ):
+        result = prefetch_scan_data(sources, [direct_dep], datetime(2025, 1, 11, tzinfo=UTC), MagicMock())
 
     assert result.data_completeness.status_for(ScanStep.REPOSITORIES) == DataSourceStatus.RATE_LIMITED
     assert result.data_completeness.status_for(ScanStep.VULNERABILITIES) == DataSourceStatus.UNREACHABLE
@@ -672,7 +583,6 @@ def test_prefetch_scan_data_completeness_is_ok_on_a_clean_run():
         }
     )
     sources.packages_registry.package_versions.return_value = []
-    sources.get_source_code_provider.return_value.repositories_info_batch.return_value = SourceFetch({})
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
     sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
 
@@ -752,7 +662,6 @@ def test_prefetch_scan_data_leaves_out_what_the_registry_did_not_return_and_repo
         {"kept": _make_package("kept", "https://github.com/org/kept")}, DataSourceStatus.PARTIAL, failed=failed
     )
     sources.packages_registry.package_versions.return_value = []
-    sources.get_source_code_provider.return_value.repositories_info_batch.return_value = SourceFetch({})
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
     sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
     on_done = MagicMock()
@@ -978,48 +887,46 @@ class TestRegistryMoves:
 
 
 class TestPrivateNamesStayOffPublicServices:
-    """`foo` is the private package: a direct dependency on GitHub, beside `gl` (GitLab) and `bar` (transitive)."""
+    """`foo` is the private package: a direct dependency beside `gl` (direct) and `bar` (transitive)."""
 
     @staticmethod
     def prefetch(private: PrivateNames):
         sources = api_mode_sources()
         sources.private_names = private
         with (
-            patch(
-                "ossiq.service.project.scan.fetch.prefetch_source_code_repositories_info", return_value=SourceFetch({})
-            ) as repositories,
+            patch("ossiq.service.project.scan.fetch.prefetch_package_meta", return_value=SourceFetch({})) as meta,
             patch(
                 "ossiq.service.project.scan.fetch.prefetch_remote_maintenance", return_value=SourceFetch({})
             ) as remote,
         ):
             result = prefetch_scan_data(sources, API_MODE_DEPS, datetime(2025, 1, 11, tzinfo=UTC), ScanProgress())
         osv_names = sorted(package.name for package, _ in sources.cve_database.get_cves_batch.call_args.args[0])
-        return result, repositories.call_args.args[1], remote.call_args.args[1], osv_names
+        return result, sorted(meta.call_args.args[1]), remote.call_args.args[1], osv_names
 
-    def test_a_private_package_reaches_neither_github_changelog_iq_nor_osv(self):
-        result, repo_urls, maintenance, osv_names = self.prefetch(PrivateNames(patterns=("foo",)))
+    def test_a_private_package_reaches_neither_changelog_iq_nor_osv(self):
+        result, meta_names, maintenance, osv_names = self.prefetch(PrivateNames(patterns=("foo",)))
 
-        assert repo_urls == {"https://gitlab.com/org/gl", "https://github.com/org/bar"}
-        assert maintenance == []
+        assert meta_names == ["bar", "gl"]
+        assert maintenance == ["gl"]
         assert osv_names == ["bar", "gl"]
         assert result.private_names.covers("foo")
 
     def test_sharing_with_a_service_sends_it_the_private_names_again(self):
-        shared = frozenset({EgressService.GITHUB, EgressService.CHANGELOG_IQ, EgressService.OSV})
+        shared = frozenset({EgressService.CHANGELOG_IQ, EgressService.OSV})
 
-        _, repo_urls, maintenance, osv_names = self.prefetch(PrivateNames(patterns=("foo",), shared_with=shared))
+        _, meta_names, maintenance, osv_names = self.prefetch(PrivateNames(patterns=("foo",), shared_with=shared))
 
-        assert repo_urls == {"https://github.com/org/foo", "https://gitlab.com/org/gl", "https://github.com/org/bar"}
-        assert maintenance == ["foo"]
+        assert meta_names == ["bar", "foo", "gl"]
+        assert maintenance == ["foo", "gl"]
         assert osv_names == ["bar", "foo", "gl"]
 
     def test_sharing_with_one_service_leaves_the_others_closed(self):
         private = PrivateNames(patterns=("foo",), shared_with=frozenset({EgressService.OSV}))
 
-        _, repo_urls, maintenance, osv_names = self.prefetch(private)
+        _, meta_names, maintenance, osv_names = self.prefetch(private)
 
-        assert "https://github.com/org/foo" not in repo_urls
-        assert maintenance == []
+        assert "foo" not in meta_names
+        assert maintenance == ["gl"]
         assert osv_names == ["bar", "foo", "gl"]
 
 

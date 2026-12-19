@@ -9,7 +9,8 @@ It reads /scenario/data.json, which qa/smoke_services.py wrote, and answers:
     /osv/v1/...             OSV `querybatch` and `vulns/<id>`
     /epss                   EPSS scores
     /pypistats/..., /npm-downloads/...   download counts
-    /changelogiq/..., /github/...        404: the scenarios name no repository, so a scan never needs them
+    /changelogiq/v1/<eco>/bulk/packages/meta   `no_repository` for every name asked
+    /changelogiq/...                     404, which a scan reads as a package the server does not know
 
 On the host `acme-pypi` it is a private index laid out the way GitLab's is: every request needs a login,
 the Simple page is PEP 503 HTML with no upload times, the wheels sit under /files (outside the index
@@ -211,8 +212,8 @@ def make_app(data: Mapping[str, Any], fallback: WsgiApp) -> WsgiApp:
             record(environ, "pypi", [canonical(match[1])])
         elif match := re.fullmatch(r"/pypistats/packages/([^/]+)/recent|/npm-downloads/point/last-month/(.+)", path):
             record(environ, "downloads", [match[1] or match[2]])
-        elif match := re.fullmatch(r"/(changelogiq|github)/(.+)", path):
-            record(environ, match[1], [match[2]])
+        elif match := re.fullmatch(r"/changelogiq/(.+)", path):
+            record(environ, "changelogiq", [match[1]])
 
     def app(environ: Mapping[str, Any], start_response: Callable[..., Any]):
         path = environ["PATH_INFO"]
@@ -263,7 +264,13 @@ def make_app(data: Mapping[str, Any], fallback: WsgiApp) -> WsgiApp:
             return reply(
                 start_response, "200 OK", {"downloads": data["downloads"].get(match[1], 0), "package": match[1]}
             )
-        if path.startswith(("/changelogiq/", "/github/")):
+        if re.fullmatch(r"/changelogiq/v1/(?:npm|pypi)/bulk/packages/meta", path):
+            length = int(environ.get("CONTENT_LENGTH") or 0)
+            names = json.loads(environ["wsgi.input"].read(length))["packages"]
+            record(environ, "changelogiq", names)
+            answer = {"status": "ok", "meta": {"repository": {"status": "no_repository"}}}
+            return reply(start_response, "200 OK", {"results": dict.fromkeys(names, answer)})
+        if path.startswith("/changelogiq/"):
             return not_found(start_response)
         return fallback(environ, start_response)
 

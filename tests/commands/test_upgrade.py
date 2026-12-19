@@ -405,9 +405,9 @@ class TestShowProgress:
 
 
 class TestChangelogSource:
-    """--disable-ossiq-api keeps every request away from changelog IQ and hands the user a link instead."""
+    """An upgrade step reads its changelog from changelog IQ."""
 
-    def test_the_default_fetches_from_changelogiq(self, monkeypatch) -> None:
+    def test_the_fetcher_asks_changelogiq(self, monkeypatch) -> None:
         asked: list[str] = []
         monkeypatch.setattr(
             "ossiq.service.upgrade.preview.fetch_range_changelog",
@@ -419,19 +419,6 @@ class TestChangelogSource:
         env.fetch_changelog("npm", move("zod"))
 
         assert asked == ["zod"]
-
-    def test_disabling_the_api_answers_with_the_registry_link_and_no_request(self, monkeypatch) -> None:
-        monkeypatch.setattr(
-            "ossiq.service.upgrade.preview.fetch_range_changelog",
-            lambda *args, **kwargs: pytest.fail("changelog IQ was asked"),
-        )
-        env = make_env(Settings(disable_ossiq_api=True), "agent")
-        assert env.fetch_changelog is not None
-
-        changelog = env.fetch_changelog("npm", move("zod"))
-
-        assert changelog.status.value == "off"
-        assert changelog.web_url == "https://www.npmjs.com/package/zod?activeTab=versions"
 
 
 def move(name: str):

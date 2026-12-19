@@ -47,7 +47,7 @@ describe('ReportBanner', () => {
     expect(text).toContain('Incomplete data')
     expect(text).toContain('OSV.dev')
     expect(text).toContain('unreachable — no data')
-    expect(text).toContain('GitHub')
+    expect(text).toContain('changelog IQ')
     expect(text).toContain('partial — some data missing')
     // A source that came back ok is not a degradation to report.
     expect(text).not.toContain('api.first.org')
@@ -68,7 +68,7 @@ describe('ReportBanner', () => {
   it('renders metadata warnings, which had no reader either', () => {
     const wrapper = mountWithMetadata({
       data_completeness: { overall: 'ok', sources: [] },
-      warnings: ['Rate limit quota exhausted for GithubRepoBatchStrategy'],
+      warnings: ['Rate limit quota exhausted for NpmBatchStrategy'],
     })
 
     expect(wrapper.text()).toContain('Rate limit quota exhausted')

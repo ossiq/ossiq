@@ -11,6 +11,7 @@ from pytest_httpserver import HTTPServer
 from ossiq.clients.client_changelogiq import (
     API_URL,
     api_url,
+    fetch_meta_batch,
     fetch_package_batch,
     fetch_range_changelog,
     package_url,
@@ -336,3 +337,65 @@ def test_no_names_make_no_request(httpserver: HTTPServer) -> None:
     assert result.status is DataSourceStatus.OK
     assert result.data == {}
     assert httpserver.log == []
+
+
+# --- bulk repository facts ------------------------------------------------------------------
+
+META_PATH = "/v1/npm/bulk/packages/meta"
+FOUND = {"status": "ok", "meta": {"repository": {"status": "found"}}}
+PENDING = {"status": "pending", "retry_after": 2}
+
+
+def fetch_meta(httpserver: HTTPServer, names: list[str], **kwargs):
+    return fetch_meta_batch(requests.Session(), "npm", names, base_url=httpserver.url_for("").rstrip("/"), **kwargs)
+
+
+def test_each_name_of_a_bulk_answer_is_read_on_its_own(httpserver: HTTPServer) -> None:
+    results = {"react": FOUND, "ghost": {"status": "not_found"}, "not a name": {"status": "invalid_name"}}
+    httpserver.expect_request(META_PATH, method="POST").respond_with_json({"results": results})
+
+    result = fetch_meta(httpserver, ["react", "react", "ghost", "not a name"])
+
+    assert result.status is DataSourceStatus.OK  # "the server does not know it" is an answer
+    assert result.data == results
+    assert [request.get_json() for request, _ in httpserver.log] == [{"packages": ["react", "ghost", "not a name"]}]
+
+
+def test_a_pending_name_is_asked_again_after_its_retry_after(httpserver: HTTPServer, waits: list[float]) -> None:
+    httpserver.expect_ordered_request(META_PATH).respond_with_json({"results": {"react": FOUND, "slow": PENDING}})
+    httpserver.expect_ordered_request(META_PATH).respond_with_json({"results": {"react": FOUND, "slow": FOUND}})
+
+    result = fetch_meta(httpserver, ["react", "slow"])
+
+    assert result.status is DataSourceStatus.OK
+    assert set(result.data) == {"react", "slow"}
+    assert waits == pytest.approx([2.0], abs=0.5)
+
+
+def test_a_name_still_pending_when_the_budget_ends_keeps_the_others(httpserver: HTTPServer) -> None:
+    pending = {"status": "pending", "retry_after": 30}
+    httpserver.expect_request(META_PATH).respond_with_json({"results": {"react": FOUND, "slow": pending}})
+
+    result = fetch_meta(httpserver, ["react", "slow"], budget=10.0)
+
+    assert result.status is DataSourceStatus.PARTIAL
+    assert list(result.data) == ["react"]
+    assert result.diagnostics.failures == ((DegradeReason.EMPTY_RESPONSE, 1),)
+
+
+def test_a_refused_bulk_request_gives_nothing(httpserver: HTTPServer) -> None:
+    httpserver.expect_request(META_PATH).respond_with_json({"detail": "too many"}, status=422)
+
+    result = fetch_meta(httpserver, ["react"])
+
+    assert result.status is DataSourceStatus.UNREACHABLE
+    assert result.data == {}
+    assert result.diagnostics.failures == ((DegradeReason.REJECTED, 1),)
+
+
+def test_a_bulk_request_carries_at_most_500_names(httpserver: HTTPServer) -> None:
+    httpserver.expect_request(META_PATH).respond_with_json({"results": {}})
+
+    fetch_meta(httpserver, [f"pkg{number}" for number in range(501)])
+
+    assert sorted(len(request.get_json()["packages"]) for request, _ in httpserver.log) == [1, 500]

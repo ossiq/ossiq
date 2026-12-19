@@ -1015,7 +1015,7 @@ class TestSignalCoveragePanel:
         assert "Upstream Signal Coverage" in output
         assert "3 of 4 packages (including transitive) gave up less than the full signal set" in output
         for label, name in (
-            ("Not on GitHub (1)", "gitlab-pkg"),
+            ("Host changelog IQ can't read (1)", "gitlab-pkg"),
             ("No repository declared (1)", "orphan-pkg"),
             ("Repository unreachable (1)", "private-pkg"),
         ):
@@ -1045,7 +1045,7 @@ class TestSignalCoveragePanel:
         assert "dev-pkg" in output
 
     def test_transitive_packages_are_counted_too(self):
-        # The /repos fetch covers the whole graph, so a transitive package's failed fetch is in
+        # Repository facts are read for the whole graph, so a transitive package's failed fetch is in
         # the scan's degraded count. Leaving it out of the panel left that count unattributable.
         output = render_report(
             [make_record("prod-pkg")],
@@ -1061,7 +1061,7 @@ class TestSignalCoveragePanel:
         # assessment — two failed fetches for one package, and only one of them named here.
         output = render_report([uncovered("half-pkg", SignalCoverage.ACTIVITY_UNAVAILABLE)], full=True)
 
-        line = next(line for line in output.splitlines() if "Commit history unreachable (1)" in line)
+        line = next(line for line in output.splitlines() if "No commit statistics (1)" in line)
         assert "half-pkg" in line
 
     def test_long_name_lists_are_capped(self):
@@ -1073,6 +1073,25 @@ class TestSignalCoveragePanel:
         assert "pkg-00" in panel
         assert f"pkg-{COVERAGE_NAME_LIMIT:02d}" not in panel
         assert "(+4 more)" in panel
+
+
+class TestUnreadNote:
+    """A scan that did not ask changelog IQ says so in one line, so a blank never reads as clean."""
+
+    @pytest.mark.parametrize(
+        ("settings", "note"),
+        [
+            (Settings(cutoff_date="2026-01-01"), "Maintenance verdicts aren't read with --cutoff-date"),
+            (Settings(), None),
+        ],
+    )
+    def test_the_note_matches_what_was_not_asked(self, settings, note):
+        renderer = ConsoleStatusRenderer(settings)
+        with renderer.console.capture() as capture:
+            renderer.render_unread_note()
+
+        printed = " ".join(capture.get().split())
+        assert (note in printed) if note else not printed
 
 
 # --- supply-chain provenance ------------------------------------------------------------------

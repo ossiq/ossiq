@@ -61,7 +61,7 @@ describe('ReportTable provenance columns', () => {
     expect(cells).toContain('protected')
   })
 
-  it('draws a dash where the registry or GitHub could not be read', () => {
+  it('draws a dash where the registry or changelog IQ could not be read', () => {
     const cells = mountTable([row({ build_provenance: null, source_level: null })])
       .findAll('tbody tr')[0]
       .findAll('td')

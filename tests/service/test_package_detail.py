@@ -64,6 +64,12 @@ from ossiq.settings import Settings
 CONSTRAINT = ConstraintSource(type=ConstraintType.DECLARED, source_file="package.json")
 
 
+@pytest.fixture(autouse=True)
+def no_maintenance_verdicts(monkeypatch):
+    """Keep every test here off changelog IQ; one that needs a verdict patches it over this."""
+    monkeypatch.setattr("ossiq.service.package.prefetch_remote_maintenance", lambda *args: SourceFetch({}))
+
+
 def pv(
     version: str,
     *,
@@ -839,8 +845,8 @@ class TestProspectiveCheck:
         verdict.maintenance.state = state
         return MagicMock(data={"pkg": verdict} if state else {})
 
-    def test_the_maintenance_verdict_of_a_github_package_reaches_the_rules(self) -> None:
-        sources = prospective_sources(make_package(None, repo_url="https://github.com/o/pkg"), self.RELEASES)
+    def test_the_maintenance_verdict_of_a_package_on_any_host_reaches_the_rules(self) -> None:
+        sources = prospective_sources(make_package(None, repo_url="https://codeberg.org/o/pkg"), self.RELEASES)
 
         with patch("ossiq.service.package.prefetch_remote_maintenance", return_value=self.maintained_by("deprecated")):
             detail = fetch_prospective_detail("pkg", sources, Settings())
@@ -850,11 +856,10 @@ class TestProspectiveCheck:
     @pytest.mark.parametrize(
         ("repo_url", "settings", "private"),
         [
-            ("https://gitlab.com/o/pkg", Settings(), PrivateNames()),
-            ("https://github.com/o/pkg", Settings(disable_ossiq_api=True), PrivateNames()),
+            ("https://github.com/o/pkg", Settings(cutoff_date="2026-01-01"), PrivateNames()),
             ("https://github.com/o/pkg", Settings(), PrivateNames(patterns=("pkg",))),
         ],
-        ids=["not on GitHub", "changelog IQ switched off", "name kept private"],
+        ids=["cutoff date", "name kept private"],
     )
     def test_changelog_iq_is_not_asked_when_it_should_not_be(self, repo_url, settings, private) -> None:
         sources = prospective_sources(make_package(None, repo_url=repo_url), self.RELEASES)
@@ -915,12 +920,7 @@ class TestProspectiveLookalike:
 
         assert RULE_LOOKALIKE not in {w.rule_id for w in self.detail().warnings}
 
-    @pytest.mark.parametrize(
-        ("settings", "private"),
-        [(Settings(disable_ossiq_api=True), PrivateNames()), (Settings(), PrivateNames(patterns=("pkg",)))],
-        ids=["changelog IQ switched off", "name kept private"],
-    )
-    def test_changelog_iq_is_not_asked_when_it_should_not_be(self, no_similarity_lookup, settings, private) -> None:
-        self.detail(settings, private)
+    def test_changelog_iq_is_not_asked_about_a_private_name(self, no_similarity_lookup) -> None:
+        self.detail(private=PrivateNames(patterns=("pkg",)))
 
         no_similarity_lookup.assert_not_called()

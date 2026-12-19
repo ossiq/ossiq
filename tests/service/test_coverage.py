@@ -1,18 +1,16 @@
 """Tests for service/project/coverage.py."""
 
+import pytest
+
 from ossiq.domain.common import ConstraintType, SignalCoverage
 from ossiq.domain.project import ConstraintSource
-from ossiq.domain.repository import Repository
+from ossiq.domain.repository import RepositoryStatus
 from ossiq.domain.version import VersionsDifference
 from ossiq.service.project.coverage import classify_signal_coverage, coverage_gaps
 from ossiq.service.project.models import ScanRecord
 
 CONSTRAINT = ConstraintSource(type=ConstraintType.DECLARED, source_file="pyproject.toml")
 DIFF = VersionsDifference("1.0.0", "2.0.0", 2, diff_name="minor")
-
-
-def repo() -> Repository:
-    return Repository(provider="GITHUB", name="repo", owner="owner", description=None, html_url=None)
 
 
 def make_record(name: str, coverage: SignalCoverage = SignalCoverage.FULL) -> ScanRecord:
@@ -32,53 +30,41 @@ def make_record(name: str, coverage: SignalCoverage = SignalCoverage.FULL) -> Sc
 
 
 class TestClassifySignalCoverage:
-    def test_github_repo_that_answered_is_full(self) -> None:
-        assert classify_signal_coverage("https://github.com/owner/repo", repo()) == SignalCoverage.FULL
+    @pytest.mark.parametrize(
+        ("status", "expected"),
+        [
+            (RepositoryStatus.FOUND, SignalCoverage.FULL),
+            (RepositoryStatus.NO_REPOSITORY, SignalCoverage.NO_REPOSITORY),
+            (RepositoryStatus.UNSUPPORTED_HOST, SignalCoverage.UNSUPPORTED_HOST),
+            (RepositoryStatus.UNAVAILABLE, SignalCoverage.REPOSITORY_UNAVAILABLE),
+            (None, SignalCoverage.REPOSITORY_UNAVAILABLE),
+        ],
+    )
+    def test_each_answer_from_changelog_iq_names_its_coverage(self, status, expected) -> None:
+        assert classify_signal_coverage(status) == expected
 
-    def test_no_url_declared(self) -> None:
-        assert classify_signal_coverage(None, None) == SignalCoverage.NO_REPOSITORY
-
-    def test_a_repository_the_project_kept_from_github_is_withheld_not_unreachable(self) -> None:
+    def test_a_package_that_was_never_asked_about_is_withheld_not_unreachable(self) -> None:
         # Nothing was asked, so nothing can have failed: calling it unreachable would send the reader
         # to debug a network that was never used.
-        assert classify_signal_coverage("https://github.com/owner/repo", None, withheld=True) == SignalCoverage.WITHHELD
+        assert classify_signal_coverage(None, withheld=True) == SignalCoverage.WITHHELD
 
-    def test_non_github_host(self) -> None:
-        assert classify_signal_coverage("https://gitlab.com/owner/repo", None) == SignalCoverage.UNSUPPORTED_HOST
-
-    def test_github_url_with_nothing_fetched(self) -> None:
-        assert classify_signal_coverage("https://github.com/owner/repo", None) == SignalCoverage.REPOSITORY_UNAVAILABLE
-
-    def test_a_non_github_url_never_reports_a_failed_fetch(self) -> None:
-        # The distinction the panel exists for: a GitLab package was never asked about, so it is
-        # unmeasured, not unreachable. Passing a Repository cannot change that.
-        assert classify_signal_coverage("https://gitlab.com/owner/repo", repo()) == SignalCoverage.UNSUPPORTED_HOST
-
-    def test_repository_without_its_commits(self) -> None:
-        state = classify_signal_coverage(
-            "https://github.com/owner/repo", repo(), commits_expected=True, has_commits=False
-        )
+    def test_a_repository_without_commit_statistics(self) -> None:
+        state = classify_signal_coverage(RepositoryStatus.FOUND, commits_expected=True, has_commits=False)
         assert state == SignalCoverage.ACTIVITY_UNAVAILABLE
 
-    def test_repository_with_its_commits(self) -> None:
-        state = classify_signal_coverage(
-            "https://github.com/owner/repo", repo(), commits_expected=True, has_commits=True
-        )
+    def test_a_repository_with_commit_statistics(self) -> None:
+        state = classify_signal_coverage(RepositoryStatus.FOUND, commits_expected=True, has_commits=True)
         assert state == SignalCoverage.FULL
 
     def test_a_channel_that_never_ran_is_not_a_gap(self) -> None:
-        # Under --no-stability nobody gets commits. A flag the user set is not missing data, so
+        # Under --no-stability nothing is asked. A flag the user set is not missing data, so
         # the whole project would otherwise light up as degraded.
-        state = classify_signal_coverage(
-            "https://github.com/owner/repo", repo(), commits_expected=False, has_commits=False
-        )
+        state = classify_signal_coverage(RepositoryStatus.FOUND, commits_expected=False, has_commits=False)
         assert state == SignalCoverage.FULL
 
-    def test_a_missing_repository_outranks_a_missing_commit_history(self) -> None:
-        # Both fetches failed; the panel names the one that explains the other.
-        state = classify_signal_coverage(
-            "https://github.com/owner/repo", None, commits_expected=True, has_commits=False
-        )
+    def test_an_unread_repository_outranks_missing_commit_statistics(self) -> None:
+        # Both are missing; the panel names the one that explains the other.
+        state = classify_signal_coverage(RepositoryStatus.UNAVAILABLE, commits_expected=True, has_commits=False)
         assert state == SignalCoverage.REPOSITORY_UNAVAILABLE
 
 

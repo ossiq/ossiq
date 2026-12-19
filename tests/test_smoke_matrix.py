@@ -342,22 +342,6 @@ def test_classify_reports_known_issues_separately() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_token_is_passed_by_name_and_its_value_stays_out_of_argv(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(smoke.GITHUB_TOKEN_ENV, "ghp_secret_value")
-    case = make_case({"run": ["ossiq", "status", "."]})
-
-    command = smoke.docker_command(case, case.steps[0], 1, Path("/runs/t"), "img", "r1")
-
-    assert smoke.GITHUB_TOKEN_ENV in command
-    assert "ghp_secret_value" not in " ".join(command)
-
-
-def test_a_case_without_a_token_does_not_ask_docker_for_it() -> None:
-    case = make_case({"run": ["ossiq", "auth", "status"]}, token=False)
-
-    assert smoke.GITHUB_TOKEN_ENV not in smoke.docker_command(case, case.steps[0], 1, Path("/runs/t"), "img", "r1")
-
-
 def test_the_command_mounts_workspace_home_and_cache_and_runs_ossiq_under_timeout() -> None:
     case = make_case({"run": ["ossiq", "status", "."], "timeout": 77, "env": {"OSSIQ_COOLDOWN_PERIOD": "3"}})
 
@@ -376,11 +360,8 @@ def test_the_command_mounts_workspace_home_and_cache_and_runs_ossiq_under_timeou
     assert not any(arg.startswith("UV_PROJECT_ENVIRONMENT") for arg in command)
 
 
-def test_a_scenario_case_joins_the_run_network_with_its_own_cache_and_no_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(smoke.GITHUB_TOKEN_ENV, "ghp_secret_value")
-    case = make_case({"run": ["ossiq", "status", "."]}, scenario="cvefix", token=True)
+def test_a_scenario_case_joins_the_run_network_with_its_own_cache() -> None:
+    case = make_case({"run": ["ossiq", "status", "."]}, scenario="cvefix")
 
     command = smoke.docker_command(case, case.steps[0], 1, Path("/runs/t"), "img", "r1")
 
@@ -390,7 +371,6 @@ def test_a_scenario_case_joins_the_run_network_with_its_own_cache_and_no_token(
     assert "OSSIQ_OSV_API_URL=http://mocks:8080/osv/v1" in command
     # The registries are found in the project's own config, so the matrix must not hand them over.
     assert not any(arg.startswith(("OSSIQ_NPM_REGISTRY_URL", "OSSIQ_PYPI_")) for arg in command)
-    assert smoke.GITHUB_TOKEN_ENV not in command
 
 
 def test_a_case_without_a_scenario_stays_off_the_scenario_network() -> None:

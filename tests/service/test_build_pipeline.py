@@ -16,7 +16,7 @@ from ossiq.domain.package import Package
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.project import ConstraintSource, IncomingEdge, InstalledCopy
-from ossiq.domain.repository import Repository
+from ossiq.domain.repository import PackageMeta, Repository, RepositoryStatus
 from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.risk.maintenance import NO_DEPRECATION, DeprecationEvidence, DeprecationSignal
 from ossiq.service.project.models import DependencyDescriptor, PrefetchedData, ScanRecord
@@ -96,12 +96,17 @@ def make_version_rules() -> MagicMock:
     return rules
 
 
+def make_meta(status: RepositoryStatus = RepositoryStatus.FOUND, url: str | None = None) -> PackageMeta:
+    repository = make_repository() if status is RepositoryStatus.FOUND else None
+    return PackageMeta(status, url, repository)
+
+
 def make_prefetched(packages: dict[str, Package], pairs: list[tuple[str, str]]) -> PrefetchedData:
     return PrefetchedData(
         packages_info=packages,
         cve_map={},
         versions_since_map={(name, ver): [make_pv(ver)] for name, ver in pairs},
-        repositories_info={},
+        meta={},
     )
 
 
@@ -150,23 +155,17 @@ class TestBuildRecords:
         assert records[0].package_name == "requests"
         assert records[0].dependency_name == "requests-alias"
 
-    def test_signal_coverage_is_set_from_the_repo_url_and_what_came_back(self):
-        # The pipeline half of the coverage panel: without this, a GitLab package and a GitHub
-        # package whose fetch failed both reach the renderer as an indistinguishable `None`.
-        gitlab = make_package("gitlab-pkg")
-        gitlab.repo_url = "https://gitlab.com/owner/repo"
-        orphan = make_package("orphan-pkg")
-        missing = make_package("missing-pkg")
-        missing.repo_url = "https://github.com/owner/repo"
+    def test_signal_coverage_is_set_from_what_changelog_iq_answered(self):
+        # The pipeline half of the coverage panel: without this, a package on an unreadable host and one
+        # whose fetch failed both reach the renderer as an indistinguishable `None`.
+        names = ("hosted-pkg", "orphan-pkg", "unanswered-pkg")
+        prefetched = make_prefetched({name: make_package(name) for name in names}, [(name, "1.0.0") for name in names])
+        prefetched.meta = {
+            "hosted-pkg": make_meta(RepositoryStatus.UNSUPPORTED_HOST),
+            "orphan-pkg": make_meta(RepositoryStatus.NO_REPOSITORY),
+        }
 
-        records = build_records(
-            [make_dep(name) for name in ("gitlab-pkg", "orphan-pkg", "missing-pkg")],
-            make_version_rules(),
-            make_prefetched(
-                {"gitlab-pkg": gitlab, "orphan-pkg": orphan, "missing-pkg": missing},
-                [(name, "1.0.0") for name in ("gitlab-pkg", "orphan-pkg", "missing-pkg")],
-            ),
-        )
+        records = build_records([make_dep(name) for name in names], make_version_rules(), prefetched)
 
         assert [r.signal_coverage for r in records] == [
             SignalCoverage.UNSUPPORTED_HOST,
@@ -174,10 +173,19 @@ class TestBuildRecords:
             SignalCoverage.REPOSITORY_UNAVAILABLE,
         ]
 
+    def test_the_repository_url_changelog_iq_resolved_replaces_the_registrys(self):
+        package = make_package("moved-pkg")
+        package.repo_url = "https://github.com/old/repo"
+        prefetched = make_prefetched({"moved-pkg": package}, [("moved-pkg", "1.0.0")])
+        prefetched.meta = {"moved-pkg": make_meta(url="https://codeberg.org/new/repo")}
+
+        (record,) = build_records([make_dep("moved-pkg")], make_version_rules(), prefetched)
+
+        assert record.repo_url == "https://codeberg.org/new/repo"
+
     def test_a_private_package_is_flagged_has_no_registry_page_and_reads_as_withheld(self):
         private, public = make_package("@acme/lib"), make_package("lodash")
         for package in (private, public):
-            package.repo_url = f"https://github.com/owner/{package.name.rpartition('/')[2]}"
             package.package_url = f"https://www.npmjs.com/package/{package.name}/"
         prefetched = make_prefetched(
             {"@acme/lib": private, "lodash": public}, [("@acme/lib", "1.0.0"), ("lodash", "1.0.0")]
@@ -190,38 +198,29 @@ class TestBuildRecords:
         assert (lodash.is_private, lodash.package_url) == (False, "https://www.npmjs.com/package/lodash/")
         assert lodash.signal_coverage == SignalCoverage.REPOSITORY_UNAVAILABLE
 
-    def test_a_private_package_the_project_shares_with_github_is_not_withheld(self):
+    def test_a_private_package_the_project_shares_with_changelog_iq_is_not_withheld(self):
         package = make_package("@acme/lib")
-        package.repo_url = "https://github.com/owner/lib"
         prefetched = make_prefetched({"@acme/lib": package}, [("@acme/lib", "1.0.0")])
-        prefetched.private_names = PrivateNames(patterns=("@acme/*",), shared_with=frozenset({EgressService.GITHUB}))
+        prefetched.private_names = PrivateNames(
+            patterns=("@acme/*",), shared_with=frozenset({EgressService.CHANGELOG_IQ})
+        )
 
         (record,) = build_records([make_dep("@acme/lib")], make_version_rules(), prefetched)
 
         assert record.is_private
         assert record.signal_coverage == SignalCoverage.REPOSITORY_UNAVAILABLE
 
-    def test_commit_gap_is_reported_for_direct_deps_only(self):
-        # Commits are fetched for direct dependencies alone, so a transitive package without them
-        # is out of scope, not degraded — otherwise every graph would report as half-measured.
-        direct = make_package("direct-pkg")
-        direct.repo_url = "https://github.com/owner/direct"
-        deep = make_package("deep-pkg")
-        deep.repo_url = "https://github.com/owner/deep"
-
+    def test_a_missing_verdict_is_a_gap_for_direct_deps_only(self):
+        # Verdicts are asked for direct dependencies alone, so a transitive package without one is
+        # out of scope, not degraded - otherwise every graph would report as half-measured.
         prefetched = make_prefetched(
-            {"direct-pkg": direct, "deep-pkg": deep},
+            {name: make_package(name) for name in ("direct-pkg", "deep-pkg")},
             [("direct-pkg", "1.0.0"), ("deep-pkg", "1.0.0")],
         )
-        prefetched.repositories_info = {
-            "https://github.com/owner/direct": make_repository(),
-            "https://github.com/owner/deep": make_repository(),
-        }
-        # Some commits came back this scan, so the channel demonstrably ran — but not for these.
-        prefetched.commits = {"https://github.com/owner/other": [{"commit": {}}]}
+        prefetched.meta = {"direct-pkg": make_meta(), "deep-pkg": make_meta()}
+        prefetched.remote_maintenance = {}
 
-        deep_dep = make_dep("deep-pkg")
-        deep_dep = replace(deep_dep, dependency_path=["direct-pkg"])
+        deep_dep = replace(make_dep("deep-pkg"), dependency_path=["direct-pkg"])
         records = build_records([make_dep("direct-pkg"), deep_dep], make_version_rules(), prefetched)
 
         assert [r.signal_coverage for r in records] == [
@@ -229,55 +228,36 @@ class TestBuildRecords:
             SignalCoverage.FULL,
         ]
 
+    def test_verdicts_that_were_never_asked_for_are_not_a_gap(self):
+        prefetched = make_prefetched({"direct-pkg": make_package("direct-pkg")}, [("direct-pkg", "1.0.0")])
+        prefetched.meta = {"direct-pkg": make_meta()}
+
+        (record,) = build_records([make_dep("direct-pkg")], make_version_rules(), prefetched)
+
+        assert record.signal_coverage is SignalCoverage.FULL
+
     def test_a_remote_verdict_counts_as_measured_and_its_deprecation_replaces_the_local_one(self):
-        # Under changelog IQ no commits are fetched here: the verdict is the signal, and it already
-        # holds the README and pinned-issue evidence this machine never read.
-        measured = make_package("measured-pkg")
-        measured.repo_url = "https://github.com/owner/measured"
-        unanswered = make_package("unanswered-pkg")
-        unanswered.repo_url = "https://github.com/owner/unanswered"
-        prefetched = make_prefetched(
-            {"measured-pkg": measured, "unanswered-pkg": unanswered},
-            [("measured-pkg", "1.0.0"), ("unanswered-pkg", "1.0.0")],
-        )
-        prefetched.repositories_info = {
-            "https://github.com/owner/measured": make_repository(),
-            "https://github.com/owner/unanswered": make_repository(),
-        }
+        # The verdict already holds the README and pinned-issue evidence this machine never reads.
+        names = ("measured-pkg", "unanswered-pkg")
+        prefetched = make_prefetched({name: make_package(name) for name in names}, [(name, "1.0.0") for name in names])
+        prefetched.meta = {name: make_meta() for name in names}
         evidence = DeprecationEvidence(frozenset({DeprecationSignal.README_MARKED}), "successor-pkg")
         prefetched.remote_maintenance = {
             "measured-pkg": RemoteMaintenance(RepositoryStability(commits_sampled=9), evidence, None)
         }
 
-        records = build_records(
-            [make_dep("measured-pkg"), make_dep("unanswered-pkg")], make_version_rules(), prefetched
-        )
+        records = build_records([make_dep(name) for name in names], make_version_rules(), prefetched)
 
         assert [r.signal_coverage for r in records] == [SignalCoverage.FULL, SignalCoverage.ACTIVITY_UNAVAILABLE]
         assert records[0].deprecation is evidence
         assert records[1].deprecation is not None and not records[1].deprecation.signals
 
     def test_a_verdict_the_server_could_not_measure_is_a_gap_not_a_clean_bill(self):
-        package = make_package("quiet-pkg")
-        package.repo_url = "https://github.com/owner/quiet"
-        prefetched = make_prefetched({"quiet-pkg": package}, [("quiet-pkg", "1.0.0")])
-        prefetched.repositories_info = {"https://github.com/owner/quiet": make_repository()}
+        prefetched = make_prefetched({"quiet-pkg": make_package("quiet-pkg")}, [("quiet-pkg", "1.0.0")])
+        prefetched.meta = {"quiet-pkg": make_meta()}
         prefetched.remote_maintenance = {"quiet-pkg": RemoteMaintenance(None, NO_DEPRECATION, None)}
 
         (record,) = build_records([make_dep("quiet-pkg")], make_version_rules(), prefetched)
-
-        assert record.signal_coverage is SignalCoverage.ACTIVITY_UNAVAILABLE
-
-    def test_a_package_changelogiq_gave_no_answer_for_is_a_gap(self):
-        # The channel ran (an empty dict, not None), so a direct dependency missing from it is degraded;
-        # only a channel that never ran, as under --disable-ossiq-api or --no-stability, is not.
-        package = make_package("direct-pkg")
-        package.repo_url = "https://github.com/owner/direct"
-        prefetched = make_prefetched({"direct-pkg": package}, [("direct-pkg", "1.0.0")])
-        prefetched.repositories_info = {"https://github.com/owner/direct": make_repository()}
-        prefetched.remote_maintenance = {}
-
-        (record,) = build_records([make_dep("direct-pkg")], make_version_rules(), prefetched)
 
         assert record.signal_coverage is SignalCoverage.ACTIVITY_UNAVAILABLE
 
@@ -309,7 +289,6 @@ class TestBuildRecords:
             packages_info={"vuln-pkg": pkg},
             cve_map={("vuln-pkg", "1.0.0"): {cve}},
             versions_since_map={("vuln-pkg", "1.0.0"): [make_pv("1.0.0")]},
-            repositories_info={},
         )
         records = build_records([make_dep("vuln-pkg")], make_version_rules(), prefetched)
         assert len(records[0].cve) == 1

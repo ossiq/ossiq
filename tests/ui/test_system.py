@@ -2,7 +2,6 @@
 data source was actually degraded - see ossiq-defect-report.md, B4.
 """
 
-import time
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
@@ -17,19 +16,14 @@ from ossiq.domain.common import (
     RateLimitBudget,
     ScanStep,
 )
-from ossiq.domain.github_auth import TokenSource
 from ossiq.messages import HELP_WARNING_PARTIAL_DATA_BRIEF
 from ossiq.settings import Settings
 from ossiq.ui.system import (
     SCAN_STEPS,
     STEP_INDEX,
-    TOKEN_SOURCE_LABELS,
-    describe_token_source,
     is_interactive,
     render_scan_steps,
     show_scan_progress,
-    show_settings,
-    warn_about_budget,
     warn_about_degraded_steps,
 )
 
@@ -57,13 +51,13 @@ class TestRenderScanSteps:
             (
                 ScanStep.REPOSITORIES,
                 DataSourceStatus.RATE_LIMITED,
-                "✓  Fetching repository info and activity from GitHub",
+                "✓  Reading repository facts from changelog IQ",
                 ["rate limited"],
             ),
             (
                 ScanStep.REPOSITORIES,
                 DataSourceStatus.PARTIAL,
-                "✓  Fetching repository info and activity from GitHub",
+                "✓  Reading repository facts from changelog IQ",
                 ["⚠", "partial"],
             ),
         ],
@@ -184,7 +178,7 @@ class TestShowScanProgressIntegration:
 
 
 class TestMaintenanceStep:
-    """changelog IQ's verdicts are a scan step of their own, so an outage is not blamed on GitHub."""
+    """changelog IQ's verdicts are a scan step of their own, apart from the repository facts."""
 
     def test_the_stepper_has_a_row_for_it(self):
         text = render_to_text(STEP_INDEX[ScanStep.MAINTENANCE] + 1, {ScanStep.MAINTENANCE: DataSourceStatus.PARTIAL})
@@ -195,13 +189,13 @@ class TestMaintenanceStep:
     @pytest.mark.parametrize(
         ("settings", "drawn"),
         [
-            (Settings(verbose=False), True),
-            (Settings(verbose=False, disable_ossiq_api=True), False),
-            (Settings(verbose=False, stability=False), False),
+            (Settings(verbose=False), {ScanStep.REPOSITORIES, ScanStep.MAINTENANCE}),
+            (Settings(verbose=False, stability=False), {ScanStep.REPOSITORIES}),
+            (Settings(verbose=False, cutoff_date="2026-01-01"), {ScanStep.REPOSITORIES}),
         ],
-        ids=["default", "--disable-ossiq-api", "--no-stability"],
+        ids=["default", "--no-stability", "--cutoff-date"],
     )
-    def test_only_a_scan_that_asks_changelogiq_draws_the_row(self, settings, drawn):
+    def test_only_the_changelogiq_steps_a_scan_runs_are_drawn(self, settings, drawn):
         with (
             patch("ossiq.ui.system.RICH_AVAILABLE", True),
             patch("ossiq.ui.system.error_console", MagicMock()),
@@ -212,10 +206,10 @@ class TestMaintenanceStep:
             with show_scan_progress(settings) as progress:
                 progress.on_step_start(ScanStep.PACKAGES)
 
-        steps = render.call_args.args[2]
-        assert (ScanStep.MAINTENANCE in [key for key, _ in steps]) is drawn
+        steps = {key for key, _ in render.call_args.args[2]}
+        assert steps & {ScanStep.REPOSITORIES, ScanStep.MAINTENANCE} == drawn
 
-    def test_a_degraded_maintenance_step_points_at_disable_ossiq_api(self):
+    def test_a_degraded_maintenance_step_says_what_it_left_unassessed(self):
         with patch("ossiq.ui.system.show_warning") as warn:
             warn_about_degraded_steps(
                 DataCompleteness(by_step={ScanStep.MAINTENANCE: DataSourceStatus.UNREACHABLE}), verbose=True
@@ -223,15 +217,7 @@ class TestMaintenanceStep:
 
         message = warn.call_args.args[0]
         assert "Fetching maintenance verdicts from changelog IQ: unreachable" in message
-        assert "--disable-ossiq-api" in message
-
-    def test_a_degraded_github_step_does_not(self):
-        with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_degraded_steps(
-                DataCompleteness(by_step={ScanStep.REPOSITORIES: DataSourceStatus.RATE_LIMITED}), verbose=True
-            )
-
-        assert "--disable-ossiq-api" not in warn.call_args.args[0]
+        assert "show as unassessed" in message
 
 
 class TestWarnAboutDegradedSteps:
@@ -258,7 +244,7 @@ class TestWarnAboutDegradedSteps:
 
         message = warn.call_args.args[0]
         assert "Checking for vulnerabilities via OSV.dev: unreachable" in message
-        assert "GitHub" not in message
+        assert "changelog IQ" not in message
 
     def test_empty_completeness_is_not_a_warning(self):
         with patch("ossiq.ui.system.show_warning") as warn:
@@ -291,11 +277,11 @@ class TestWarnAboutDegradedSteps:
             warn_about_degraded_steps(completeness, verbose=True)
 
         message = warn.call_args.args[0]
-        assert "Counts are requests, not packages" in message
+        assert "Counts are requests or names that went unanswered" in message
         assert "Upstream Signal Coverage" in message
 
     def test_a_non_repository_step_gets_no_coverage_pointer(self):
-        # The panel only explains GitHub coverage; pointing at it from an OSV failure would send
+        # The panel only explains repository coverage; pointing at it from an OSV failure would send
         # the reader somewhere that says nothing about it.
         completeness = DataCompleteness(by_step={ScanStep.VULNERABILITIES: DataSourceStatus.UNREACHABLE})
         with patch("ossiq.ui.system.show_warning") as warn:
@@ -318,81 +304,6 @@ class TestWarnAboutDegradedSteps:
 
         message = warn.call_args.args[0]
         assert "core: 0/5000 left" in message
-
-
-class TestBudgetWarning:
-    """The forecast is only worth interrupting for when it says the scan won't fit."""
-
-    def test_an_ample_quota_is_not_news(self):
-        with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_budget((RateLimitBudget(resource="core", limit=5000, remaining=4900, needed=90),))
-
-        warn.assert_not_called()
-
-    def test_a_short_quota_is_warned_about_with_what_the_scan_needs(self):
-        now = time.time()
-        with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_budget(
-                (RateLimitBudget(resource="core", limit=5000, remaining=12, reset_at=now + 43 * 60, needed=90),)
-            )
-
-        message = warn.call_args.args[0]
-        assert "core: 12/5000 left, this scan needs ~90, resets in 4" in message
-        assert "OSSIQ_GITHUB_TOKEN" not in message  # a 5000 limit means a token is already in play
-        assert "ossiq auth login" not in message
-
-    def test_an_unauthenticated_limit_leads_with_the_token_and_offers_the_login_only_with_a_keyring(self):
-        with patch("ossiq.ui.system.show_warning") as warn:
-            warn_about_budget((RateLimitBudget(resource="core", limit=60, remaining=5, needed=90),))
-
-        message = warn.call_args.args[0]
-        assert "containers" in message
-        assert "where a system keyring is available" in message
-        assert message.index("OSSIQ_GITHUB_TOKEN") < message.index("ossiq auth login")
-
-
-class TestShowSettingsToken:
-    """The token is never printed; the panel says whether one is set and where it came from."""
-
-    def render(self, settings: Settings, token_source: TokenSource | None) -> str:
-        buf = StringIO()
-        with (
-            patch("ossiq.ui.system.RICH_AVAILABLE", True),
-            patch("ossiq.ui.system.error_console", Console(file=buf, width=200, no_color=True)),
-        ):
-            show_settings(MagicMock(obj=settings), "Settings", settings.model_dump(), token_source=token_source)
-        return buf.getvalue()
-
-    def test_names_the_source_of_a_token_and_hides_the_token(self):
-        text = self.render(Settings(verbose=True, github_token="ghp_SECRET"), TokenSource.ENV_OSSIQ)
-
-        assert "github_token: set (OSSIQ_GITHUB_TOKEN environment variable)" in text
-        assert "ghp_SECRET" not in text
-
-    def test_does_not_claim_the_environment_for_a_keyring_login(self):
-        text = self.render(Settings(verbose=True, github_token="gho_SECRET"), TokenSource.KEYRING)
-
-        assert "set from environment" not in text
-        assert "GitHub login (system keyring)" in text
-
-    def test_without_a_known_source_it_still_says_a_token_is_set(self):
-        text = self.render(Settings(verbose=True, github_token="ghp_SECRET"), None)
-
-        assert "github_token: set" in text
-        assert "ghp_SECRET" not in text
-
-    def test_no_token_is_shown_as_none(self):
-        assert "github_token: None" in self.render(Settings(verbose=True, github_token=None), None)
-
-
-class TestTokenSourceLabels:
-    def test_every_source_has_a_label(self):
-        assert set(TOKEN_SOURCE_LABELS) == set(TokenSource)
-
-    def test_labels_name_the_thing_the_user_can_act_on(self):
-        assert "OSSIQ_GITHUB_TOKEN" in describe_token_source(TokenSource.ENV_OSSIQ)
-        assert "--github-token" == describe_token_source(TokenSource.CLI_FLAG)
-        assert "~/.ossiq/config" in describe_token_source(TokenSource.LEGACY_CONFIG_FILE)
 
 
 class TestIsInteractive:

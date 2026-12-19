@@ -66,12 +66,9 @@ EPOCH = "2026-01-01T00:00:00Z"
 SCENARIO_ENV = {
     "OSSIQ_OSV_API_URL": f"{MOCKS_URL}/osv/v1",
     "OSSIQ_EPSS_API_URL": f"{MOCKS_URL}/epss",
-    "OSSIQ_GITHUB_API_URL": f"{MOCKS_URL}/github",
     "OSSIQ_CHANGELOGIQ_API_URL": f"{MOCKS_URL}/changelogiq",
     "OSSIQ_PYPISTATS_API_URL": f"{MOCKS_URL}/pypistats",
     "OSSIQ_NPM_DOWNLOADS_API_URL": f"{MOCKS_URL}/npm-downloads",
-    # A real GitHub token must never reach a mock, and there is no browser for a device-flow login.
-    "OSSIQ_GITHUB_AUTH": "off",
     "PIP_INDEX_URL": f"{PYPI_URL}/simple",
     "PIP_TRUSTED_HOST": "pypi",
     "PIP_DISABLE_PIP_VERSION_CHECK": "1",

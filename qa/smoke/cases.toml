@@ -18,10 +18,10 @@
 id = "cli-help"
 project = "empty"
 why = "help and version work, removed flags are rejected, and a directory with no manifest is a clean error"
-covers = ["TC-G01", "TC-H00", "TC-T01", "TC-U14", "TC-U17", "TC-O01"]
+covers = ["TC-G01", "TC-H00", "TC-T01", "TC-U14", "TC-U17"]
 steps = [
   { run = ["ossiq", "--version"], stdout = { has = ["ossiq version:"] } },
-  { run = ["ossiq", "--help"], stdout = { has = ["status", "plan", "apply", "export", "info", "add", "html", "install", "mcp", "auth"] } },
+  { run = ["ossiq", "--help"], stdout = { has = ["status", "plan", "apply", "export", "info", "add", "html", "install", "mcp"] } },
   { run = ["ossiq", "status", "--help"], stdout = { has = ["--format", "--ignore", "--production", "--allow-prerelease", "--registry-type", "--update-strategy", "--full"] } },
   { run = ["ossiq", "plan", "--help"], stdout = { has = ["--pin-all", "--rewrite-versions", "--override", "--ignore"], lacks = ["--script"] } },
   { run = ["ossiq", "apply", "--help"], stdout = { has = ["--yes", "--pin-all", "--rewrite-versions", "--override"] } },
@@ -554,19 +554,6 @@ steps = [
   { run = ["ossiq", "hook", "--agent", "claude"], stdout = { json = true, has = ['"permissionDecision": "deny"', "add packages through the install gate"] }, stdin = '''
 {"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm install lodash 2>&1 | tail -20"},"cwd":"/work"}
 ''' },
-]
-
-[[cases]]
-id = "auth-no-keyring"
-project = "npm-semver"
-token = false
-why = "with no system keyring and no token, auth says so plainly, logout is a no-op, and a scan still runs"
-covers = ["TC-O08", "TC-O10"]
-steps = [
-  { run = ["ossiq", "auth", "status"], stdout = { has = ["none available"] } },
-  { run = ["ossiq", "auth", "logout"], stdout = { has = ["Nothing to remove"] } },
-  { run = ["ossiq", "auth", "login"], rc = "nonzero", output = { has = ["Credential Store Unavailable"] } },
-  { run = ["ossiq", "status", "."], stdout = { has = ["Registry: NPM"] } },
 ]
 
 # ---------------------------------------------------------------------------

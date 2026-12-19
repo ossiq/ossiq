@@ -4,25 +4,22 @@ from pathlib import Path
 
 import pytest
 import requests
-from pydantic import ValidationError
 from rich.text import Text
 from typer.testing import CliRunner
 
 import ossiq.settings
 from ossiq.adapters.api_epss import EpssApiFirstOrg
-from ossiq.adapters.api_github import SourceCodeProviderApiGithub
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.api_osv import CveApiOsv
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
 from ossiq.cli import app
 from ossiq.clients.client_changelogiq import API_URL as CHANGELOGIQ_API
 from ossiq.clients.client_epss import EpssBatchStrategy
-from ossiq.clients.client_github import GITHUB_API
 from ossiq.clients.client_npm import NpmBatchStrategy
 from ossiq.clients.client_osv import OsvBatchStrategy
 from ossiq.clients.client_pypi import PYPI_REGISTRY, PypiSimpleIndexBatchStrategy
 from ossiq.domain.exceptions import InvalidConfiguration
-from ossiq.settings import GITHUB_CLIENT_ID, GithubAuthMode, Settings, default_config_dir
+from ossiq.settings import Settings, default_config_dir
 
 runner = CliRunner()
 
@@ -46,13 +43,13 @@ def new_config() -> Path:
 @pytest.fixture
 def config_file(tmp_path) -> Path:
     path = tmp_path / "config"
-    path.write_text("# comment\n\nOSSIQ_GITHUB_TOKEN=ghp_from_file\nOSSIQ_COOLDOWN_PERIOD=14\n")
+    path.write_text("# comment\n\nOSSIQ_GITHUB_TOKEN=ghp_from_an_old_config\nOSSIQ_COOLDOWN_PERIOD=14\n")
     return path
 
 
-def test_load_reads_config_file(config_file):
+def test_load_reads_config_file_and_ignores_a_key_that_no_longer_exists(config_file):
     settings = Settings.load(config_file)
-    assert settings.github_token == "ghp_from_file"
+    assert not hasattr(settings, "github_token")
     assert settings.cooldown_period == 14
 
 
@@ -65,14 +62,13 @@ def test_env_var_overrides_config_file(config_file, monkeypatch):
 def test_load_with_missing_default_file_uses_defaults(tmp_path, monkeypatch):
     monkeypatch.setattr(ossiq.settings, "CONFIG_PATH", tmp_path / "absent")
     settings = Settings.load()
-    assert settings.github_token is None
     assert settings.cooldown_period == 7
 
 
 def test_env_var_works_without_config_file(tmp_path, monkeypatch):
     monkeypatch.setattr(ossiq.settings, "CONFIG_PATH", tmp_path / "absent")
-    monkeypatch.setenv("OSSIQ_GITHUB_TOKEN", "ghp_from_env")
-    assert Settings.load().github_token == "ghp_from_env"
+    monkeypatch.setenv("OSSIQ_COOLDOWN_PERIOD", "11")
+    assert Settings.load().cooldown_period == 11
 
 
 def test_load_creates_config_dir_if_missing(tmp_path, monkeypatch):
@@ -84,26 +80,6 @@ def test_load_creates_config_dir_if_missing(tmp_path, monkeypatch):
 
 def test_cache_destination_defaults_under_config_dir():
     assert Settings().cache_destination == str(ossiq.settings.CONFIG_PATH.parent / "cache.sqlite3")
-
-
-def test_stability_cache_ttl_defaults_to_168():
-    assert Settings().stability_cache_ttl == 168
-
-
-def test_responsiveness_auto_follows_token_presence(monkeypatch):
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    assert Settings(github_token=None).responsiveness_enabled() is False
-    assert Settings(github_token="ghp_x").responsiveness_enabled() is True
-
-
-def test_responsiveness_explicit_flag_wins(monkeypatch):
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    assert Settings(github_token=None, stability_responsiveness=True).responsiveness_enabled() is True
-    assert Settings(github_token="ghp_x", stability_responsiveness=False).responsiveness_enabled() is False
-
-
-def test_responsiveness_off_when_stability_disabled():
-    assert Settings(github_token="ghp_x", stability=False).responsiveness_enabled() is False
 
 
 def test_cli_config_option_reaches_settings(config_file):
@@ -190,9 +166,9 @@ def test_explicit_config_file_replaces_both_default_files(legacy_config, new_con
     legacy_config.write_text("OSSIQ_CACHE_TTL=5\n")
     new_config.write_text("OSSIQ_COOLDOWN_PERIOD=20\n")
     explicit = tmp_path / "explicit"
-    explicit.write_text("OSSIQ_STABILITY_CACHE_TTL=99\n")
+    explicit.write_text("OSSIQ_HTTP_POOL_SIZE=99\n")
     settings = Settings.load(explicit)
-    assert settings.stability_cache_ttl == 99
+    assert settings.http_pool_size == 99
     assert settings.cache_ttl == 24
     assert settings.cooldown_period == 7
 
@@ -208,82 +184,6 @@ def test_cache_destination_follows_config_path(tmp_path, monkeypatch):
     assert Settings().cache_destination == str(tmp_path / "elsewhere" / "cache.sqlite3")
 
 
-def test_bare_github_token_env_is_picked_up(monkeypatch):
-    monkeypatch.setenv("GITHUB_TOKEN", "ghp_bare")
-    assert Settings().github_token == "ghp_bare"
-
-
-def test_prefixed_github_token_beats_bare_one(monkeypatch):
-    monkeypatch.setenv("GITHUB_TOKEN", "ghp_bare")
-    monkeypatch.setenv("OSSIQ_GITHUB_TOKEN", "ghp_prefixed")
-    assert Settings().github_token == "ghp_prefixed"
-
-
-def test_bare_github_token_env_beats_a_config_file_token(new_config, monkeypatch):
-    new_config.write_text("OSSIQ_GITHUB_TOKEN=ghp_from_file\n")
-    monkeypatch.setenv("GITHUB_TOKEN", "ghp_bare")
-    assert Settings.load().github_token == "ghp_bare"
-
-
-def test_responsiveness_follows_bare_github_token_env(monkeypatch):
-    monkeypatch.setenv("GITHUB_TOKEN", "ghp_bare")
-    assert Settings().responsiveness_enabled() is True
-
-
-def test_repr_and_str_leave_out_the_github_token():
-    settings = Settings(github_token="ghp_SECRETVALUE")
-
-    assert "ghp_SECRETVALUE" not in repr(settings)
-    assert "ghp_SECRETVALUE" not in str(settings)
-    assert settings.github_token == "ghp_SECRETVALUE"
-
-
-def test_a_token_set_through_model_copy_stays_out_of_repr():
-    # authenticate_github hands the keyring token on this way.
-    settings = Settings().model_copy(update={"github_token": "gho_SECRETVALUE"})
-
-    assert "gho_SECRETVALUE" not in repr(settings)
-    assert settings.github_token == "gho_SECRETVALUE"
-
-
-def test_github_auth_defaults_to_auto(monkeypatch):
-    monkeypatch.delenv("OSSIQ_GITHUB_AUTH")
-    assert Settings().github_auth is GithubAuthMode.AUTO
-
-
-@pytest.mark.parametrize("raw", ["off", "OFF", " Off "])
-def test_github_auth_off_from_env_in_any_casing(raw, monkeypatch):
-    monkeypatch.setenv("OSSIQ_GITHUB_AUTH", raw)
-    assert Settings().github_auth is GithubAuthMode.OFF
-
-
-def test_github_auth_can_be_set_in_the_new_config_file(new_config, monkeypatch):
-    monkeypatch.delenv("OSSIQ_GITHUB_AUTH")
-    new_config.write_text("OSSIQ_GITHUB_AUTH=off\n")
-    assert Settings.load().github_auth is GithubAuthMode.OFF
-
-
-def test_github_auth_can_be_set_in_the_legacy_config_file(legacy_config, monkeypatch):
-    monkeypatch.delenv("OSSIQ_GITHUB_AUTH")
-    legacy_config.write_text("OSSIQ_GITHUB_AUTH=off\n")
-    assert Settings.load().github_auth is GithubAuthMode.OFF
-
-
-def test_github_auth_rejects_an_unknown_value(monkeypatch):
-    monkeypatch.setenv("OSSIQ_GITHUB_AUTH", "maybe")
-    with pytest.raises(ValidationError):
-        Settings()
-
-
-def test_github_client_id_defaults_to_the_registered_app():
-    assert Settings().github_client_id == GITHUB_CLIENT_ID
-
-
-def test_github_client_id_can_be_overridden_by_env(monkeypatch):
-    monkeypatch.setenv("OSSIQ_GITHUB_CLIENT_ID", "Iv1.other")
-    assert Settings().github_client_id == "Iv1.other"
-
-
 def test_endpoint_defaults_match_the_clients_own_defaults():
     session = requests.Session()
     settings = Settings()
@@ -293,7 +193,6 @@ def test_endpoint_defaults_match_the_clients_own_defaults():
     assert settings.pypi_simple_url == PypiSimpleIndexBatchStrategy(session).base_url
     assert settings.osv_api_url == OsvBatchStrategy(session).base_url
     assert settings.epss_api_url == EpssBatchStrategy(session).base_url
-    assert settings.github_api_url == GITHUB_API
     assert settings.changelogiq_api_url == CHANGELOGIQ_API
 
 
@@ -304,7 +203,6 @@ def test_endpoint_env_vars_reach_the_adapters(monkeypatch):
         "PYPI_SIMPLE_URL": "http://pypi.test/simple",
         "OSV_API_URL": "http://osv.test/v1",
         "EPSS_API_URL": "http://epss.test/epss",
-        "GITHUB_API_URL": "http://github.test",
     }.items():
         monkeypatch.setenv(f"OSSIQ_{name}", url)
     settings = Settings()
@@ -317,23 +215,22 @@ def test_endpoint_env_vars_reach_the_adapters(monkeypatch):
     assert index.base_url == "http://pypi.test/simple"
     assert CveApiOsv(settings)._strategy.base_url == "http://osv.test/v1"
     assert EpssApiFirstOrg(settings)._strategy.base_url == "http://epss.test/epss"
-    assert SourceCodeProviderApiGithub(settings).api_url == "http://github.test"
 
 
 class TestInvalidConfiguration:
     """A mistyped setting is a message with a fix, not a stack trace - above all for a safety policy."""
 
     def test_a_bad_value_names_the_variable_and_what_is_allowed(self, monkeypatch):
-        monkeypatch.setenv("OSSIQ_GITHUB_AUTH", "sometimes")
+        monkeypatch.setenv("OSSIQ_SKIP_PYPI_ENRICHMENT", "sometimes")
 
         with pytest.raises(InvalidConfiguration) as error:
             Settings.load()
 
-        assert "OSSIQ_GITHUB_AUTH" in str(error.value)
-        assert "'auto' or 'off'" in str(error.value)
+        assert "OSSIQ_SKIP_PYPI_ENRICHMENT" in str(error.value)
+        assert "valid boolean" in str(error.value)
 
     def test_the_offending_value_is_never_echoed(self, monkeypatch):
-        monkeypatch.setenv("OSSIQ_GITHUB_AUTH", "hunter2-secret")
+        monkeypatch.setenv("OSSIQ_SKIP_PYPI_ENRICHMENT", "hunter2-secret")
 
         with pytest.raises(InvalidConfiguration) as error:
             Settings.load()
@@ -341,13 +238,13 @@ class TestInvalidConfiguration:
         assert "hunter2-secret" not in str(error.value)
 
     def test_every_bad_setting_is_reported_at_once(self, monkeypatch):
-        monkeypatch.setenv("OSSIQ_GITHUB_AUTH", "never")
+        monkeypatch.setenv("OSSIQ_SKIP_PYPI_ENRICHMENT", "never")
         monkeypatch.setenv("OSSIQ_COOLDOWN_PERIOD", "soon")
 
         with pytest.raises(InvalidConfiguration) as error:
             Settings.load()
 
-        assert "OSSIQ_GITHUB_AUTH" in str(error.value) and "OSSIQ_COOLDOWN_PERIOD" in str(error.value)
+        assert "OSSIQ_SKIP_PYPI_ENRICHMENT" in str(error.value) and "OSSIQ_COOLDOWN_PERIOD" in str(error.value)
 
     def test_a_bad_value_in_the_config_file_is_reported_the_same_way(self, tmp_path):
         path = tmp_path / "config"
@@ -357,43 +254,14 @@ class TestInvalidConfiguration:
             Settings.load(path)
 
     def test_the_cli_shows_the_panel_and_exits_with_an_error(self, monkeypatch):
-        monkeypatch.setenv("OSSIQ_GITHUB_AUTH", "sometimes")
+        monkeypatch.setenv("OSSIQ_SKIP_PYPI_ENRICHMENT", "sometimes")
 
         result = runner.invoke(app, ["status", "."])
 
         assert result.exit_code == 1
         assert "Invalid Configuration" in result.output
-        assert "OSSIQ_GITHUB_AUTH" in result.output
+        assert "OSSIQ_SKIP_PYPI_ENRICHMENT" in result.output
         assert "Traceback" not in result.output
-
-
-def test_maintenance_is_read_from_changelogiq_by_default():
-    assert Settings().measures_locally() is False
-
-
-def test_maintenance_is_measured_locally_when_the_api_is_disabled(monkeypatch):
-    assert Settings(disable_ossiq_api=True).measures_locally() is True
-    monkeypatch.setenv("OSSIQ_DISABLE_OSSIQ_API", "1")
-    assert Settings().measures_locally() is True
-
-
-def test_a_cutoff_date_always_measures_locally_because_the_server_holds_only_this_week():
-    assert Settings(cutoff_date="2026-05-01").measures_locally() is True
-
-
-def test_cli_flag_disables_the_api(monkeypatch):
-    result = runner.invoke(app, ["--no-cache", "--disable-ossiq-api", "--verbose", "help"])
-
-    assert result.exit_code == 0
-    assert "disable_ossiq_api: True" in result.output
-
-
-def test_cli_flag_reads_its_environment_variable(monkeypatch):
-    monkeypatch.setenv("OSSIQ_DISABLE_OSSIQ_API", "1")
-
-    result = runner.invoke(app, ["--no-cache", "--verbose", "help"])
-
-    assert "disable_ossiq_api: True" in result.output
 
 
 def test_the_http_pool_size_defaults_to_16():

@@ -60,7 +60,7 @@ class TestWithheld:
         names = PrivateNames(patterns=("@acme/*",), shared_with=frozenset({EgressService.OSV}))
 
         assert not names.holds_back(EgressService.OSV, "@acme/lib")
-        assert names.holds_back(EgressService.GITHUB, "@acme/lib")
+        assert names.holds_back(EgressService.CHANGELOG_IQ, "@acme/lib")
 
     def test_withheld_picks_the_private_names_out_of_many(self):
         assert PRIVATE.withheld(EgressService.OSV, ["lodash", "@acme/lib", "internal-x"]) == {"@acme/lib", "internal-x"}
@@ -72,4 +72,4 @@ class TestWithheld:
 
 
 def test_the_services_are_spelled_as_the_config_file_spells_them():
-    assert {service.value for service in EgressService} == {"osv", "changelog-iq", "github", "downloads"}
+    assert {service.value for service in EgressService} == {"osv", "changelog-iq", "downloads"}

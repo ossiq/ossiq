@@ -274,6 +274,11 @@ class TestLoadPrivateNames:
         assert names.patterns == ("acme-*", "@acme/*")
         assert names.shared_with == {EgressService.OSV, EgressService.CHANGELOG_IQ}
 
+    def test_sharing_with_github_still_loads_and_shares_with_nobody(self, tmp_path):
+        path = write(tmp_path, "version: 1\nregistries:\n  share-private-names-with: [github]\n")
+
+        assert load_private_names(path, self.settings()).shared_with == frozenset()
+
     def test_a_scope_routed_to_another_registry_is_private_without_being_listed(self):
         names = load_private_names(None, self.settings(npm_scoped_registries={"@acme": "https://npm.acme.example"}))
 
