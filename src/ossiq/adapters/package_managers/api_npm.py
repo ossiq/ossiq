@@ -12,7 +12,7 @@ import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
 from ossiq.adapters.package_managers.npm import manifest
@@ -211,6 +211,7 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         original_manifest: str,
         lock_only: bool = False,
         extra_flags: Sequence[str] = (),
+        quiet: bool = False,
     ) -> None:
         """Run `npm install` for *specs* without lifecycle scripts, restoring package.json if npm fails.
 
@@ -223,13 +224,15 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
             original_manifest: The text of package.json to restore on failure.
             lock_only: Resolve and write package-lock.json without touching node_modules.
             extra_flags: More flags for this run, such as `--min-release-age-exclude=<name>`.
+            quiet: Keep npm's output off the terminal and put it in the error instead.
 
         Raises:
             PackageManagerExecutionError: npm is not installed, or exited non-zero.
         """
         flags = ["--ignore-scripts", *(["--package-lock-only"] if lock_only else []), *extra_flags]
+        capture: dict[str, Any] = {"capture_output": True, "text": True} if quiet else {}
         try:
-            subprocess.run(["npm", "install", *flags, *specs], cwd=project_path, check=True)
+            subprocess.run(["npm", "install", *flags, *specs], cwd=project_path, check=True, **capture)
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
             (Path(project_path) / MANIFEST_FILE).write_text(original_manifest, encoding="utf-8")
             if isinstance(exc, FileNotFoundError):
@@ -237,7 +240,9 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
                     "npm was not found on PATH",
                     hint="Install npm and put it on PATH. The project files were left as they were.",
                 ) from exc
-            raise PackageManagerExecutionError(f"npm install failed (exit {exc.returncode})") from exc
+            detail = (exc.stderr or exc.stdout or "").strip() if quiet else ""
+            message = f"npm install failed (exit {exc.returncode})"
+            raise PackageManagerExecutionError(f"{message}:\n{detail}" if detail else message) from exc
 
     def release_age_exclude_flags(self, plan: UpdatePlan) -> list[str]:
         """Return the `npm install` flags that exempt the versions this plan forces past the cutoff.
@@ -258,7 +263,9 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
             return []
         return release_age_exclude_args(npm_config_layers(Path(self.project_path), os.environ), forced)
 
-    def execute_update(self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None) -> None:
+    def execute_update(
+        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
+    ) -> None:
         """Apply manifest changes pass by pass, then npm install. Restores package.json and the lockfile on failure.
 
         npm refuses a tree whose installed packages' peer ranges clash with what an update places
@@ -269,6 +276,7 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         Args:
             plan: The plan to apply.
             on_pass: Called as `(number, total)` before each pass of a multi-pass plan.
+            lock_only: Keep every pass lockfile-only.
 
         Raises:
             PackageManagerExecutionError: package.json is not valid JSON, or npm failed in some pass.
@@ -295,7 +303,12 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
                 write_transitive_overrides(draft, step)
                 manifest_path.write_text(json.dumps(draft, indent=2) + "\n", encoding="utf-8")
                 self.run_npm_install(
-                    plan.project_path, [], original_content, lock_only=number < total, extra_flags=exclude
+                    plan.project_path,
+                    [],
+                    original_content,
+                    lock_only=lock_only or number < total,
+                    extra_flags=exclude,
+                    quiet=lock_only,
                 )
         except PackageManagerExecutionError as exc:
             # run_npm_install put package.json back; a lock-only pass may have rewritten the lockfile.

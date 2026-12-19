@@ -1274,6 +1274,17 @@ class TestExecuteUpdateDirectRewrite:
         assert "requests==2.28.1" in deps
         assert len(deps) == 3
 
+    def test_lock_only_resolves_without_syncing(self, tmp_path, settings):
+        self._write_project(tmp_path, 'dependencies = ["requests==2.28.1"]\n')
+        pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
+        plan = UpdatePlan("demo", str(tmp_path), "PYPI", "uv", [], [])
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            pm.execute_update(plan, lock_only=True)
+
+        assert [call.args[0] for call in mock_run.call_args_list] == [["uv", "lock"]]
+
     def test_updating_pydantic_settings_does_not_touch_pydantic(self, tmp_path, settings):
         """The reverse direction: the shorter name must not be corrupted either."""
         pyproject_path = self._write_project(

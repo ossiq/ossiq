@@ -557,6 +557,17 @@ class TestExecuteUpdate:
         ]
         assert announced == [(1, 2), (2, 2)]
 
+    def test_lock_only_keeps_every_pass_off_node_modules(self, pnpm, temp_project_dir):
+        plan = self.two_pass_plan(temp_project_dir)
+
+        def fake_run(command, **kwargs):
+            pnpm_installs(temp_project_dir, "vue-router@5.4.0", "pinia@4.1.0")(command)
+
+        with patch(PNPM_RUN, side_effect=fake_run) as mock_run:
+            pnpm.execute_update(plan, lock_only=True)
+
+        assert all("--lockfile-only" in call.args[0] for call in mock_run.call_args_list)
+
     def test_a_one_pass_plan_never_announces_a_pass(self, pnpm, temp_project_dir):
         write_package_json(temp_project_dir, SIMPLE_PACKAGE)
         announced = []

@@ -29,7 +29,11 @@ from ossiq.adapters.package_managers.npm.settings import expand_npm_env
 from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_indexes, pip_release_cutoff
 from ossiq.adapters.package_managers.pypi_logins import pip_keyring_lookup
 from ossiq.domain.common import PypiIndex, RegistryCredential, normalize_dist_name
-from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
+from ossiq.domain.exceptions import (
+    PackageManagerExecutionError,
+    PackageManagerLockfileParsingError,
+    PackageManagerOperationUnsupported,
+)
 from ossiq.domain.packages_manager import PIP_CLASSIC, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
 from ossiq.domain.release_cutoff import ReleaseCutoff
@@ -453,7 +457,9 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
             has_lockfile=False,
         )
 
-    def execute_update(self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None) -> None:
+    def execute_update(
+        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
+    ) -> None:
         """Rewrite the direct requirements that have to move, then pip install with the plan as constraints.
 
         A constraint cannot override an `==` pin in requirements.txt, so a pin that moves is rewritten
@@ -462,6 +468,8 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
         Raises:
             PackageManagerExecutionError: pip is missing or exited non-zero; requirements.txt is put back as it was.
         """
+        if lock_only:
+            raise PackageManagerOperationUnsupported("pip has no lockfile to resolve without installing.")
         manifest_path = Path(plan.project_path) / "requirements.txt"
         original_content = manifest_path.read_text(encoding="utf-8")
         specs: dict[str, str] = {}

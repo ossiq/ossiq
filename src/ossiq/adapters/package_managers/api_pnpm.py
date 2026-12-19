@@ -15,6 +15,7 @@ from collections.abc import Callable, Collection, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import requests
 import semver
@@ -190,7 +191,9 @@ def restore_on_failure(root: Path) -> Generator[None, None, None]:
         raise
 
 
-def run_pnpm(project_path: str, command: str, *args: str, env: Mapping[str, str] | None = None) -> None:
+def run_pnpm(
+    project_path: str, command: str, *args: str, env: Mapping[str, str] | None = None, quiet: bool = False
+) -> None:
     """Run `pnpm <command>` in *project_path* without lifecycle scripts.
 
     Install scripts stay off for every pnpm run OSS IQ makes, so what gets installed cannot run
@@ -202,17 +205,22 @@ def run_pnpm(project_path: str, command: str, *args: str, env: Mapping[str, str]
         *args: Further arguments for the command.
         env: The environment to run in; None inherits this process's. A non-zero exit then points
             at the cooldown in its hint, since a minimumReleaseAge refusal is one of the ways it ends.
+        quiet: Keep pnpm's output off the terminal and put it in the error instead.
 
     Raises:
         PackageManagerExecutionError: pnpm is not installed, or exited non-zero.
     """
+    capture: dict[str, Any] = {"capture_output": True, "text": True} if quiet else {}
     try:
-        subprocess.run(["pnpm", command, "--ignore-scripts", *args], cwd=project_path, check=True, env=env)
+        subprocess.run(["pnpm", command, "--ignore-scripts", *args], cwd=project_path, check=True, env=env, **capture)
     except FileNotFoundError as exc:
         raise PackageManagerExecutionError("pnpm was not found on PATH", hint=PNPM_MISSING_HINT) from exc
     except subprocess.CalledProcessError as exc:
         hint = None if env is None else COOLDOWN_REFUSED_HINT
-        raise PackageManagerExecutionError(f"pnpm {command} failed (exit {exc.returncode})", hint=hint) from exc
+        # pnpm prints its errors on stdout.
+        detail = (exc.stdout or exc.stderr or "").strip() if quiet else ""
+        message = f"pnpm {command} failed (exit {exc.returncode})"
+        raise PackageManagerExecutionError(f"{message}:\n{detail}" if detail else message, hint=hint) from exc
 
 
 def check_targets_landed(root: Path, plan: UpdatePlan) -> None:
@@ -416,7 +424,9 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
             now=datetime.now(UTC),
         )
 
-    def execute_update(self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None) -> None:
+    def execute_update(
+        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
+    ) -> None:
         """Write the plan into package.json and pnpm-workspace.yaml, then `pnpm install`.
 
         Direct ranges go to package.json, or to the catalog entry for a `catalog:` dependency;
@@ -429,6 +439,7 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
         Args:
             plan: The plan to apply.
             on_pass: Called as `(number, total)` before each pass of a multi-pass plan.
+            lock_only: Keep every pass lockfile-only.
 
         Raises:
             PackageManagerExecutionError: package.json or pnpm-workspace.yaml cannot be read as
@@ -466,8 +477,9 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
                     if workspace_text is not None:
                         workspace_path.write_text(workspace_text, encoding="utf-8")
                     (root / MANIFEST_FILE).write_text(json.dumps(draft, indent=2) + "\n", encoding="utf-8")
-                    flags = ["--no-frozen-lockfile", *(["--lockfile-only"] if number < total else [])]
-                    run_pnpm(plan.project_path, "install", *flags, env=cooldown.environ if cooldown else None)
+                    flags = ["--no-frozen-lockfile", *(["--lockfile-only"] if lock_only or number < total else [])]
+                    env = cooldown.environ if cooldown else None
+                    run_pnpm(plan.project_path, "install", *flags, env=env, quiet=lock_only)
         except PackageManagerExecutionError as exc:
             if total > 1:
                 raise PackageManagerExecutionError(f"{exc} in pass {number} of {total}", hint=exc.hint) from exc

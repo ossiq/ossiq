@@ -742,6 +742,16 @@ class TestExecuteUpdate:
         ]
         assert announced == [(1, 2), (2, 2)]
 
+    def test_lock_only_keeps_every_pass_off_node_modules(self, npm, temp_project_dir):
+        plan = self.two_pass_plan(temp_project_dir)
+
+        with patch("ossiq.adapters.package_managers.api_npm.subprocess.run") as mock_run:
+            npm.execute_update(plan, lock_only=True)
+
+        assert [call.args[0] for call in mock_run.call_args_list] == [
+            ["npm", "install", "--ignore-scripts", "--package-lock-only"]
+        ] * 2
+
     def test_a_forced_version_past_the_cutoff_is_exempted_on_every_pass(self, npm, temp_project_dir):
         write_package_json(
             temp_project_dir,

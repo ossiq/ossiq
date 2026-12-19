@@ -1037,8 +1037,11 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
             entry.version_defined, entry.recommended_version, entry.constraint_type
         )
 
-    def execute_update(self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None) -> None:
+    def execute_update(
+        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
+    ) -> None:
         """Apply specifier rewrites, run uv lock + uv sync in-process. Restores pyproject.toml on failure.
+        With `lock_only`, only `uv lock` runs and the virtualenv is left alone.
 
         Parses pyproject.toml once and buckets every direct dependency string by normalised
         name, rather than calling find_pyproject_direct_specifiers (a full re-parse) once per
@@ -1131,7 +1134,8 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
             subprocess.run(
                 ["uv", "lock"] + upgrade_args, cwd=plan.project_path, check=True, stderr=subprocess.PIPE, text=True
             )
-            subprocess.run(["uv", "sync"], cwd=plan.project_path, check=True)
+            if not lock_only:
+                subprocess.run(["uv", "sync"], cwd=plan.project_path, check=True)
         except subprocess.CalledProcessError as exc:
             manifest_path.write_text(original_content, encoding="utf-8")
             # `uv lock` may have succeeded before `uv sync` failed; the lock must not outlive the manifest.

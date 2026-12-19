@@ -279,7 +279,9 @@ class AbstractPackageManagerApi(abc.ABC):
         """
         return {}
 
-    def execute_update(self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None) -> None:
+    def execute_update(
+        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
+    ) -> None:
         """Execute the update plan in-process.
 
         Supported package managers override this. Default raises PackageManagerOperationUnsupported.
@@ -288,6 +290,7 @@ class AbstractPackageManagerApi(abc.ABC):
             plan: The plan to apply.
             on_pass: Called as `(number, total)` before each install pass of a multi-pass plan, so the
                 caller can say where it is. A package manager that installs in one go never calls it.
+            lock_only: Resolve and write the manifest and lockfile, without touching the installed packages.
         """
         raise PackageManagerOperationUnsupported(
             f"In-process execution is not yet supported for {self.package_manager_type.name}."
