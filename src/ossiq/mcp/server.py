@@ -25,7 +25,7 @@ from ossiq.domain.exceptions import (
     GithubAuthTimeout,
 )
 from ossiq.domain.github_auth import DeviceChallenge
-from ossiq.service.agent import AgentDecision, build_add_decide, build_update_decide
+from ossiq.service.agent import AgentDecision, build_add_decide, build_check_decide, build_update_decide
 from ossiq.service.completeness import check_security_data_complete
 from ossiq.service.github_auth import (
     AuthDeps,
@@ -35,7 +35,13 @@ from ossiq.service.github_auth import (
     await_login,
     default_deps,
 )
-from ossiq.service.package import build_installed_detail, fetch_prospective_detail, matches
+from ossiq.service.package import (
+    build_installed_detail,
+    check_detail,
+    fetch_prospective_detail,
+    is_installed,
+    matches,
+)
 from ossiq.service.project.runtime_context import settings_with_stated_runtime
 from ossiq.service.project.scan import scan
 from ossiq.service.update_context import build_update_context_payload
@@ -73,13 +79,37 @@ RUNTIME_SCHEMA: dict[str, Any] = {
     ],
 }
 
+NON_SCANNING_TOOLS = frozenset({"ossiq_check"})
+"""Tools that never scan the project, so they never need the GitHub login a scan starts."""
+
 TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "ossiq_check",
+        "description": (
+            "The install gate: judge ONE package before adding it. Returns `verdict` (allow / warn / "
+            "block), `status` (maintained / winding_down / abandoned / deprecated / quarantined / "
+            "not_found / unknown), a one-line `reason` and the warning ids. On `block`, do not install "
+            "the package: tell the user why and ask. Reads the registry, advisories and the project's "
+            "`.ossiq.yaml` for that package alone, so it is fast: it never scans the project and never "
+            "starts a GitHub login. Takes `name@range` too, e.g. `react@^18` or `@scope/pkg@^2`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "package": {"type": "string", "description": "Package to judge, optionally with a range"},
+                "project_path": {"type": "string", "description": "Path to the project (default '.')"},
+                "registry_type": {"type": "string", "enum": ["npm", "pypi"], "description": "Force the registry"},
+            },
+            "required": ["package"],
+        },
+    },
     {
         "name": "ossiq_evaluate_dependency",
         "description": (
-            "Evaluate a package an agent is about to ADD to a project. Returns a `next_action` "
+            "Evaluate the health of ONE package, installed in the project or not. Returns a `next_action` "
             "(install / install with caution / do not install), the recommended version, CVEs, and "
-            "supply-chain warnings. Use before introducing a new dependency." + LOGIN_NOTE
+            "supply-chain warnings. To judge a package before adding it, use `ossiq_check` instead: it is "
+            "faster and never starts a GitHub login." + LOGIN_NOTE
         ),
         "inputSchema": {
             "type": "object",
@@ -101,8 +131,10 @@ TOOLS: list[dict[str, Any]] = [
             "alternative / Find alternative / Constrained. Check newer version / Withheld by "
             "strategy) with recommended "
             "versions, CVEs, and transitive impact, plus (npm) the peers a package cannot load "
-            "(`unresolved_peers`) and the repairs `apply` would make (`peer_repairs`). "
-            "Use before bumping dependency versions." + LOGIN_NOTE
+            "(`unresolved_peers`) and the repairs an upgrade would make (`peer_repairs`). "
+            "Use before bumping dependency versions. It changes nothing: to apply the updates, run "
+            "`ossiq upgrade plan`, then `ossiq upgrade start` (the ossiq-upgrade skill), never the package "
+            "manager directly." + LOGIN_NOTE
         ),
         "inputSchema": {
             "type": "object",
@@ -146,7 +178,8 @@ TOOLS: list[dict[str, Any]] = [
             "judges the target against OSS IQ's recommendation (recommended / suboptimal / breaking / "
             "vulnerable / deprecated / beyond_recommendation) and `better_available` names the version "
             "to take instead. Use before applying an update to a specific version, especially one that "
-            "isn't the recommended one." + LOGIN_NOTE
+            "isn't the recommended one. It changes nothing: to move an installed package, run "
+            "`ossiq upgrade start --to <package>@<range>` (the ossiq-upgrade skill)." + LOGIN_NOTE
         ),
         "inputSchema": {
             "type": "object",
@@ -166,6 +199,12 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
+def check_package(settings: Settings, args: dict[str, Any]) -> AgentDecision:
+    """The install gate's verdict for one package, as `ossiq check` gives it, without scanning the project."""
+    detail = check_detail(settings, args["package"], args.get("project_path", "."), args.get("registry_type"))
+    return build_check_decide(detail)
+
+
 def evaluate_dependency(settings: Settings, args: dict[str, Any]) -> AgentDecision:
     """Build an add-decision for a single package (installed or prospective)."""
     settings = settings_with_stated_runtime(settings, args.get("runtime"))
@@ -178,18 +217,20 @@ def evaluate_dependency(settings: Settings, args: dict[str, Any]) -> AgentDecisi
         allow_prerelease_packages=(),
         registry_type=args.get("registry_type"),
     )
-    scan_result = scan(sources)
-
-    all_records = scan_result.production_packages + scan_result.optional_packages + scan_result.transitive_packages
-    matched = [record for record in all_records if matches(record, package_name)]
     requested_version = args.get("version")
-    if matched:
-        detail = build_installed_detail(
-            matched, scan_result, package_name, sources, sources.settings, requested_version=requested_version
-        )
-    else:
-        detail = fetch_prospective_detail(package_name, sources, sources.settings, requested_version=requested_version)
-
+    # A package the lockfile does not install needs no scan: the prospective path never reads one.
+    with sources:
+        installed = is_installed(sources.packages_manager.project_info(), package_name)
+    if installed:
+        scan_result = scan(sources)
+        all_records = scan_result.production_packages + scan_result.optional_packages + scan_result.transitive_packages
+        matched = [record for record in all_records if matches(record, package_name)]
+        if matched:
+            detail = build_installed_detail(
+                matched, scan_result, package_name, sources, sources.settings, requested_version=requested_version
+            )
+            return build_add_decide(detail, requested_version=requested_version)
+    detail = fetch_prospective_detail(package_name, sources, sources.settings, requested_version=requested_version)
     return build_add_decide(detail, requested_version=requested_version)
 
 
@@ -235,6 +276,7 @@ def evaluate_update_context(settings: Settings, args: dict[str, Any]) -> dict[st
 
 
 TOOL_HANDLERS: dict[str, Callable[[Settings, dict[str, Any]], AgentDecision]] = {
+    "ossiq_check": check_package,
     "ossiq_evaluate_dependency": evaluate_dependency,
     "ossiq_evaluate_updates": evaluate_updates,
     "ossiq_update_context": evaluate_update_context,
@@ -365,8 +407,8 @@ def handle_tools_call(settings: Settings, params: dict[str, Any], login: GithubL
         return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
 
     try:
-        auth = login.authenticate(settings)
-        decision = handler(auth.settings, params.get("arguments") or {})
+        auth_settings = settings if name in NON_SCANNING_TOOLS else login.authenticate(settings).settings
+        decision = handler(auth_settings, params.get("arguments") or {})
     except GithubAuthRequired as required:  # before ApplicationError, which it subclasses
         login.watch(required.challenge)
         return login.challenge_result(required.challenge)

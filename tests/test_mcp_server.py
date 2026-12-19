@@ -204,7 +204,7 @@ def test_tools_list_returns_all_tools(idle_login):
     response = server.handle_request(Settings(), {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, idle_login)
     assert response is not None
     names = {tool["name"] for tool in response["result"]["tools"]}
-    assert names == {"ossiq_evaluate_dependency", "ossiq_evaluate_updates", "ossiq_update_context"}
+    assert names == {"ossiq_check", "ossiq_evaluate_dependency", "ossiq_evaluate_updates", "ossiq_update_context"}
 
 
 def test_notifications_get_no_response(idle_login):
@@ -362,9 +362,11 @@ def evaluate_dependency_with_stubs(monkeypatch, *, installed: bool, version: str
         "prospective": MagicMock(return_value="prospective-detail"),
         "installed": MagicMock(return_value="installed-detail"),
         "decide": MagicMock(return_value={}),
+        "scan": MagicMock(return_value=scan_result),
     }
     monkeypatch.setattr(server, "project_sources", MagicMock())
-    monkeypatch.setattr(server, "scan", lambda _sources: scan_result)
+    monkeypatch.setattr(server, "scan", stubs["scan"])
+    monkeypatch.setattr(server, "is_installed", lambda _project, _name: installed)
     monkeypatch.setattr(server, "matches", lambda _record, _name: True)
     monkeypatch.setattr(server, "fetch_prospective_detail", stubs["prospective"])
     monkeypatch.setattr(server, "build_installed_detail", stubs["installed"])
@@ -385,6 +387,12 @@ def test_evaluate_dependency_judges_the_requested_release_of_a_new_package(monke
     stubs["decide"].assert_called_once_with("prospective-detail", requested_version="1.3.0")
 
 
+def test_evaluate_dependency_never_scans_for_a_package_the_project_does_not_install(monkeypatch):
+    stubs = evaluate_dependency_with_stubs(monkeypatch, installed=False, version=None)
+
+    stubs["scan"].assert_not_called()
+
+
 def test_evaluate_dependency_judges_the_requested_release_of_an_installed_package(monkeypatch):
     stubs = evaluate_dependency_with_stubs(monkeypatch, installed=True, version="1.3.0")
 
@@ -398,6 +406,37 @@ def test_evaluate_dependency_without_a_version_asks_about_the_package_alone(monk
 
     assert stubs["prospective"].call_args.kwargs["requested_version"] is None
     stubs["decide"].assert_called_once_with("prospective-detail", requested_version=None)
+
+
+def test_check_gives_the_verdict_without_asking_for_a_github_login(monkeypatch):
+    login = MagicMock()
+    login.authenticate.side_effect = AssertionError("a check must not start a login")
+    monkeypatch.setitem(server.TOOL_HANDLERS, "ossiq_check", lambda _s, _a: {"verdict": "allow"})
+    params = {"name": "ossiq_check", "arguments": {"package": "left-pad"}}
+
+    response = server.handle_request(
+        Settings(), {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": params}, login
+    )
+
+    assert response is not None
+    assert response["result"]["content"][0]["text"] == '{"verdict": "allow"}'
+    assert "isError" not in response["result"]
+    login.authenticate.assert_not_called()
+
+
+def test_check_splits_the_range_off_a_scoped_name_and_judges_the_package_alone(monkeypatch):
+    fetch = MagicMock(return_value="prospective-detail")
+    decide = MagicMock(return_value={"verdict": "allow"})
+    monkeypatch.setattr("ossiq.service.package.project_sources", MagicMock())
+    monkeypatch.setattr("ossiq.service.package.fetch_prospective_detail", fetch)
+    monkeypatch.setattr(server, "build_check_decide", decide)
+    monkeypatch.setattr(server, "scan", MagicMock(side_effect=AssertionError("a check must not scan")))
+
+    assert server.check_package(Settings(), {"package": "@scope/pkg@^2"}) == {"verdict": "allow"}
+
+    assert fetch.call_args.args[0] == "@scope/pkg"
+    assert fetch.call_args.kwargs == {"version_range": "^2"}
+    decide.assert_called_once_with("prospective-detail")
 
 
 def test_a_missing_runtime_is_a_titled_error_not_a_probe(idle_login):
@@ -434,7 +473,8 @@ def test_a_stated_runtime_replaces_the_probe(monkeypatch):
 
 
 def test_every_scanning_tool_requires_a_runtime():
-    assert all("runtime" in tool["inputSchema"]["required"] for tool in server.TOOLS)
+    scanning = [tool for tool in server.TOOLS if tool["name"] not in server.NON_SCANNING_TOOLS]
+    assert scanning and all("runtime" in tool["inputSchema"]["required"] for tool in scanning)
 
 
 def test_every_tool_description_tells_the_agent_about_the_login():
