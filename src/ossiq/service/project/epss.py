@@ -5,11 +5,14 @@ Aggregates EPSS scores across the dependency graph.
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import chain
+from typing import TYPE_CHECKING
 
 from ossiq.domain.project import Dependency
 from ossiq.risk.epss import grouped_epss, package_epss
-from ossiq.service.project import models
 from ossiq.tree.walker import DependencyWalker
+
+if TYPE_CHECKING:  # annotations only; a real import would close a cycle with models
+    from ossiq.service.project import models
 
 
 @dataclass(frozen=True)

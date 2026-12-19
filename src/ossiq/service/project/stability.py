@@ -11,6 +11,7 @@ import statistics
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from ossiq.risk.maintenance import (
     MAINTENANCE_THRESHOLD,
@@ -42,8 +43,10 @@ from ossiq.risk.stability import (
     silence_survival,
 )
 from ossiq.risk.triage import TriageResult, triage
-from ossiq.service.project import models
 from ossiq.timeutil import age_days_from_iso
+
+if TYPE_CHECKING:  # annotations only; a real import would close a cycle with models
+    from ossiq.service.project import models
 
 __all__ = (
     "MaintenanceAssessment",

@@ -121,7 +121,7 @@ homepage = "https://github.com/ossiq/ossiq"
 repository = "https://github.com/ossiq/ossiq.git"
 
 [project.scripts]
-ossiq = "ossiq.cli:app"
+ossiq = "ossiq.__main__:main"
 
 [tool.hatch.build]
 # ignore-vcs ensures Hatch doesn't skip files listed in .gitignore
