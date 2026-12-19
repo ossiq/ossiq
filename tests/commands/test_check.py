@@ -24,9 +24,9 @@ def make_options(**overrides) -> CommandCheckOptions:
 @pytest.fixture
 def fetch():
     with (
-        patch("ossiq.commands.check.project_sources.ProjectSources", return_value=MagicMock()),
+        patch("ossiq.service.package.project_sources.ProjectSources", return_value=MagicMock()),
         patch("ossiq.commands.check.show_operation_progress"),
-        patch("ossiq.commands.check.fetch_prospective_detail") as fetch,
+        patch("ossiq.service.package.fetch_prospective_detail") as fetch,
     ):
         yield fetch
 

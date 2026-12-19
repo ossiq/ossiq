@@ -7,7 +7,7 @@ from typing import Literal
 import typer
 
 from ossiq.commands.upgrade import NEEDS_ATTENTION_EXIT, stdout_to_stderr
-from ossiq.domain.common import Command, ProjectPackagesRegistry, UserInterfaceType
+from ossiq.domain.common import Command, UserInterfaceType
 from ossiq.service.agent import build_check_decide
 from ossiq.service.package import PackageDetailResult, fetch_prospective_detail
 from ossiq.settings import Settings
@@ -37,13 +37,13 @@ def command_add(ctx: typer.Context, options: CommandAddOptions) -> None:
     """
     settings: Settings = ctx.obj
     is_agent = options.output_format == "agent"
-    sources = project_sources.ProjectSources(
-        settings=settings,
-        project_path=options.project_path,
+    sources = project_sources.build_project_sources(
+        settings,
+        options.project_path,
         production=False,
-        narrow_package_registry={"npm": ProjectPackagesRegistry.NPM, "pypi": ProjectPackagesRegistry.PYPI}.get(
-            options.registry_type or ""
-        ),
+        allow_prerelease=False,
+        allow_prerelease_packages=(),
+        registry_type=options.registry_type,
     )
 
     def fetch() -> PackageDetailResult:

@@ -7,7 +7,13 @@ import typer
 from rich.console import Console
 
 from ossiq.domain.common import Command, ProjectPackagesRegistry, UserInterfaceType
-from ossiq.service.package import build_installed_detail, fetch_prospective_detail, matches
+from ossiq.service.package import (
+    PackageDetailResult,
+    build_installed_detail,
+    fetch_prospective_detail,
+    is_installed,
+    matches,
+)
 from ossiq.service.project.scan import scan
 from ossiq.settings import Settings
 from ossiq.sources import project_sources
@@ -52,33 +58,41 @@ def command_info(ctx: typer.Context, options: CommandInfoOptions) -> None:
         ignore_packages=options.ignore_packages,
     )
 
-    # Agent format prints JSON to stdout, so progress and warnings must stay silent.
-    if is_agent:
-        scan_result = scan(sources)
-    else:
-        with show_scan_progress(settings) as progress:
-            scan_result = scan(sources, progress=progress)
+    # A package the lockfile does not install needs no scan: the prospective path never reads one.
+    with sources:
+        installed = is_installed(sources.packages_manager.project_info(), options.package_name)
 
-    if scan_result.manifest_lock_divergent and not is_agent:
-        Console().print(
-            f"[yellow]Warning:[/yellow] pyproject.toml and uv.lock are out of sync for: "
-            f"[bold]{', '.join(scan_result.manifest_lock_divergent)}[/bold]. "
-            "Run [bold]uv lock[/bold] to regenerate the lockfile."
-        )
+    detail: PackageDetailResult | None = None
+    if installed:
+        # Agent format prints JSON to stdout, so progress and warnings must stay silent.
+        if is_agent:
+            scan_result = scan(sources)
+        else:
+            with show_scan_progress(settings) as progress:
+                scan_result = scan(sources, progress=progress)
 
-    all_records = scan_result.production_packages + scan_result.optional_packages + scan_result.transitive_packages
-    matched = [r for r in all_records if matches(r, options.package_name)]
+        if scan_result.manifest_lock_divergent and not is_agent:
+            Console().print(
+                f"[yellow]Warning:[/yellow] pyproject.toml and uv.lock are out of sync for: "
+                f"[bold]{', '.join(scan_result.manifest_lock_divergent)}[/bold]. "
+                "Run [bold]uv lock[/bold] to regenerate the lockfile."
+            )
 
-    if matched:
-        detail = build_installed_detail(matched, scan_result, options.package_name, sources, sources.settings)
-    elif is_agent:
-        detail = fetch_prospective_detail(options.package_name, sources, sources.settings)
-    else:
-        # Package not in this project — run the prospective flow.
-        # sources.__enter__ was already called inside scan(), so packages_registry is live.
-        with show_operation_progress(settings, f"Fetching prospective info for {options.package_name}...") as progress:
-            with progress():
-                detail = fetch_prospective_detail(options.package_name, sources, sources.settings)
+        all_records = scan_result.production_packages + scan_result.optional_packages + scan_result.transitive_packages
+        matched = [r for r in all_records if matches(r, options.package_name)]
+        if matched:
+            detail = build_installed_detail(matched, scan_result, options.package_name, sources, sources.settings)
+
+    if detail is None:
+        # Not in this project (or installed but out of the scan, like an ignored package): the prospective flow.
+        if is_agent:
+            detail = fetch_prospective_detail(options.package_name, sources, sources.settings)
+        else:
+            with show_operation_progress(
+                settings, f"Fetching prospective info for {options.package_name}..."
+            ) as progress:
+                with progress():
+                    detail = fetch_prospective_detail(options.package_name, sources, sources.settings)
 
     renderer = get_renderer(
         command=Command.INFO,

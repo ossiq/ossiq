@@ -6,11 +6,10 @@ from typing import Literal
 import typer
 
 from ossiq.commands.upgrade import NEEDS_ATTENTION_EXIT
-from ossiq.domain.common import Command, ProjectPackagesRegistry, UserInterfaceType
+from ossiq.domain.common import Command, UserInterfaceType
 from ossiq.service.agent import build_check_decide
-from ossiq.service.package import PackageDetailResult, fetch_prospective_detail, parse_package_spec
+from ossiq.service.package import PackageDetailResult, check_detail
 from ossiq.settings import Settings
-from ossiq.sources import project_sources
 from ossiq.ui.registry import get_renderer
 from ossiq.ui.system import show_operation_progress
 
@@ -26,20 +25,10 @@ class CommandCheckOptions:
 def command_check(ctx: typer.Context, options: CommandCheckOptions) -> None:
     """Judge one package before it is installed; exits with `NEEDS_ATTENTION_EXIT` when the verdict is `block`."""
     settings: Settings = ctx.obj
-    name, version_range = parse_package_spec(options.spec)
     is_agent = options.output_format == "agent"
-    sources = project_sources.ProjectSources(
-        settings=settings,
-        project_path=options.project_path,
-        production=False,
-        narrow_package_registry={"npm": ProjectPackagesRegistry.NPM, "pypi": ProjectPackagesRegistry.PYPI}.get(
-            options.registry_type or ""
-        ),
-    )
 
     def fetch() -> PackageDetailResult:
-        with sources:
-            return fetch_prospective_detail(name, sources, sources.settings, version_range=version_range)
+        return check_detail(settings, options.spec, options.project_path, options.registry_type)
 
     if is_agent:
         detail = fetch()  # stdout carries only the JSON, so no progress
