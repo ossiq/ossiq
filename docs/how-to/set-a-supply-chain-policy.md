@@ -155,6 +155,43 @@ An exception for `build` leaves the same release's `source` and `cooldown` rules
 release that an exception covers still counts as history for `no-downgrade`, so it can't hide a
 downgrade in the releases after it.
 
+## Tune the install gate
+
+`ossiq check` and `ossiq add` stop a package on some health signals and only warn on others. A `gate`
+block in `.ossiq.yaml` changes which, and can name packages to always allow or always deny:
+
+```yaml
+# .ossiq.yaml
+version: 1
+gate:
+  block: [lookalike, abandoned]   # stop the install
+  warn: [deprecated]              # only warn
+  allow: ["request"]              # ignore these signals for these names
+  deny: ["left-pad", "@legacy/*"] # never install these
+```
+
+`block` and `warn` take these signals. A signal can't be in both lists:
+
+| Signal | Raised when | By default |
+|---|---|---|
+| `deprecated` | changelog IQ judges the upstream project deprecated | block |
+| `single-version` | the package has one published version | block |
+| `abandoned` | changelog IQ judges the upstream project abandoned | warn |
+| `winding-down` | changelog IQ judges its activity is winding down | warn |
+| `lookalike` | changelog IQ finds the name close to a popular package | warn |
+| `single-maintainer` | one person maintains the package | warn |
+| `cooldown` | the latest release is inside the cooldown | warn |
+
+`allow` and `deny` take names and globs over names, without regard to case:
+
+- **`allow`** drops the warnings above and a registry deprecation, such as npm's on `request`. It never
+  lifts a missing name or a quarantine. Your [supply-chain rules](#choose-the-rules) and the cooldown
+  still apply; waive them with an [exception](#allow-a-known-exception). CVEs still give `warn`.
+- **`deny`** blocks the name, even when `allow` matches it too.
+
+A missing name, a quarantine and a registry deprecation block whatever `block` and `warn` say. The gate
+decides installs only. It doesn't change what `plan` and `upgrade` recommend.
+
 ## What a policy does not do
 
 - **It does not verify signatures.** OSS IQ reads the evidence npm and PyPI report. Both

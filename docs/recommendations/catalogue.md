@@ -78,14 +78,17 @@ warning is one of:
   is otherwise live.
 - `SINGLE_VERSION`: only one version is published, a typosquatting signal.
 - `NOT_FOUND`: the registry has no package of that name.
+- `GATE_DENIED`: your `.ossiq.yaml` lists the name under `gate.deny`.
 - `MAINTENANCE_DEPRECATED`: changelog IQ judges the package's upstream project deprecated. It does not
   apply when the registry has retired the package, which `PACKAGE_DEPRECATED` already covers.
 
 `install with caution` covers the other warnings (`SINGLE_MAINTAINER`, `COOLDOWN_PERIOD`,
 `MAINTENANCE_ABANDONED` and `MAINTENANCE_WINDING_DOWN`, which are probabilities and so only warn,
-`LOOKALIKE` for a name within one edit of a popular package (two for names of 10 or more characters),
+`LOOKALIKE` for a name changelog IQ finds easily mistaken for a popular package (not checked with `--disable-ossiq-api`, or for a private package),
 `PRIVATE_NOT_CHECKED` for a private package OSS IQ didn't check against OSV), a CVE
 on the latest version, and a recommended version older than the latest.
+
+A `gate` block in `.ossiq.yaml` can [move these rules](../how-to/set-a-supply-chain-policy.md#tune-the-install-gate) between warning and blocking.
 
 When it picks a version, `ossiq add` drops the deprecated releases of a live package. When the
 registry has retired the whole package, no release is clean, so a forced add installs the usual

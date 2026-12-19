@@ -50,7 +50,8 @@ machine, because the server holds only the current week.
 
 **Privacy.** By default OSS IQ sends changelogiq.dev the names of your direct dependencies on GitHub,
 one request each. `ossiq upgrade` already sends package names and versions there to fetch
-changelogs. `--disable-ossiq-api` keeps both on your machine.
+changelogs, and `ossiq check` and `ossiq add` send the name they are about to judge. `--disable-ossiq-api`
+keeps all of it on your machine.
 
 The sections that follow describe the measurement itself: what the server does by default, and what
 your machine does with `--disable-ossiq-api`.
