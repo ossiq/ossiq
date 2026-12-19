@@ -155,8 +155,9 @@ ARGS_HELP_STABILITY = (
 )
 ARGS_HELP_DISABLE_OSSIQ_API = (
     "Never call changelog IQ (api.changelogiq.dev): measure maintenance on this machine from GitHub, "
-    "which is slower and spends your GitHub quota, and point `ossiq upgrade` at the registry's "
-    "version history instead of a changelog. --cutoff-date always measures maintenance on this "
+    "which is slower and spends your GitHub quota, point `ossiq upgrade` at the registry's "
+    "version history instead of a changelog, and skip the look-alike name check of `ossiq check` and "
+    "`ossiq add`. --cutoff-date always measures maintenance on this "
     "machine. Overrides OSSIQ_DISABLE_OSSIQ_API env var."
 )
 ARGS_HELP_STABILITY_CACHE_TTL = (
@@ -258,6 +259,7 @@ ERROR_OVERRIDE_SPEC_INVALID = (
 ERROR_OVERRIDE_DUPLICATE = "Conflicting --override values for `{package}`: specify each package only once."
 
 ERROR_OVERRIDE_IGNORE_CONFLICT = "Cannot both --override and --ignore the same package(s): {packages}."
+ERROR_PACKAGE_HELD = "{package} is held in .ossiq.yaml: {reason}. Delete its entry under upgrade.holds to move it."
 
 ERROR_OVERRIDE_UNKNOWN_PACKAGES = (
     "--override target(s) not found in the dependency tree: {packages}. Check the spelling, or remove the override."
@@ -334,6 +336,7 @@ HELP_PLAN_HELD_BY_PEERS_HEADER = (
 HELP_PLAN_HELD_BY_POLICY_HEADER = (
     "Held by your supply-chain policy — newer versions exist, but the policy in .ossiq.yaml rules them out:"
 )
+HELP_PLAN_HELD_BY_CONFIG_HEADER = "Held by .ossiq.yaml — delete the entry under upgrade.holds to release it:"
 
 HELP_PLAN_PEER_REPAIRS_HEADER = (
     "Repairs unresolved peers — installed only out of their requirers' reach; added where their requirers resolve them:"
@@ -451,6 +454,27 @@ update to a version other than `recommended_version`.
 
 HELP_UPDATE_CONTEXT_TO = "Target version to evaluate against. Default: OSS IQ's recommended_version."
 
+HELP_HOOK_AGENT = "Which agent's answer to print."
+HELP_UPGRADE_TO = (
+    "Move one package to this version, such as vite@^7, with the packages that must move with it. Not with --package."
+)
+ERROR_UPGRADE_TO_PACKAGE = "--to and --package cannot be combined."
+ERROR_TARGET_NOT_INSTALLED = "{name} is not installed. A new package goes through `ossiq add`."
+ERROR_TARGET_REFUSED = "{needed_by}: no release of {package} can be used. {why}."
+ERROR_TARGET_DOWNGRADE = (
+    "{package}: the newest usable release in the range is {version}, older than the installed {installed}."
+)
+ERROR_TARGET_PEER = "{package} {version} peer-requires {peer} {spec}"
+ERROR_TARGET_PEER_CONFLICT = "{need}, but the plan already moves {peer} to {version}."
+ERROR_TARGET_REQUIRER = "{requirer} peer-requires {package} {spec}"
+ERROR_TARGET_REQUIRES = "{requirer} requires {package} {spec}"
+ERROR_TARGET_CAPPED = "{need}, and no newer release of {requirer} accepts {package} {version}."
+ERROR_TARGET_RESOLVER = "The package manager refused the step that moves {packages}. {error}"
+ERROR_TARGET_MAJOR = (
+    "Reaching the target would move {package} across a major version ({current} → {target}). Only "
+    "--update-strategy latest or cutting-edge allows that for a package other than {root}."
+)
+HELP_TARGET_ALREADY_THERE = "{spec}: already at the newest usable release in that range."
 HELP_UPGRADE_APP = "Upgrade packages one step at a time: preview, apply, test, then keep, roll back or skip each step."
 HELP_UPGRADE_PACKAGE = "Queue only this direct package (and what has to move with it)."
 HELP_UPGRADE_ACK_LEGEND = "⚠ widens a declared range or carries a known break"
@@ -476,3 +500,6 @@ HELP_UPGRADE_SHOW_PROGRESS = (
     "Show the step list while the project is scanned, in place of one spinner line. Beats --silent."
 )
 HELP_UPGRADE_SKIP_REASON = "Why the step is skipped; kept in the session."
+HELP_UPGRADE_SKIP_HOLD = "Also keep the step's package out of later runs, in .ossiq.yaml. Needs --reason."
+ERROR_UPGRADE_HOLD_NEEDS_REASON = "--hold needs a --reason: it is what later runs show for the held package."
+ERROR_UPGRADE_HOLD_NOTHING = "This step only adds or removes what another package needs, so there is nothing to hold."

@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import datetime
+from pathlib import Path
 
-from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.common import ProjectPackagesRegistry, normalize_dist_name
 from ossiq.domain.policy import Policy
-from ossiq.domain.update_plan import UpdatePlan
+from ossiq.domain.update_plan import ConfigHold, UpdatePlan
 from ossiq.domain.version import PeerDependency
 from ossiq.service.completeness import check_security_data_complete
 from ossiq.service.install_passes import assign_install_passes
@@ -27,6 +28,7 @@ from ossiq.service.update.models import PlanOptions
 from ossiq.service.update.overrides import apply_forced_overrides
 from ossiq.settings import Settings
 from ossiq.sources import project_sources
+from ossiq.sources.project_config import load_upgrade_config
 from ossiq.sources.project_sources import ProjectSources
 from ossiq.strategy.overrides import StrategyPlan
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY, UpdateStrategy
@@ -45,6 +47,7 @@ def build_update_plan(
     enforces_cooldown_on_install: bool = False,
     policy: Policy | None = None,
     past_cutoff: Callable[[str, str], datetime | None] | None = None,
+    holds: tuple[ConfigHold, ...] = (),
 ) -> UpdatePlan:
     """Build an UpdatePlan from the scan's solver recommendations that differ from the installed versions.
 
@@ -76,11 +79,13 @@ def build_update_plan(
             waives the cooldown for is never held for it.
         past_cutoff: Looks up (package, version) and returns its publish instant when the package
             manager's release cutoff refuses it; marks forced entries the package manager must exempt.
+        holds: The project's `upgrade.holds`; those the scan reached are listed on the plan.
     """
     plan = strategy or StrategyPlan(default=DEFAULT_STRATEGY)
     direct_records = scan_result.production_packages + scan_result.optional_packages
     all_records = direct_records + scan_result.transitive_packages
     installed_versions = {r.package_name: r.installed_version for r in all_records}
+    scanned_names = {normalize_dist_name(name) for name in installed_versions}
     direct = [
         entry_from_record(r, is_direct=True)
         for r in direct_records
@@ -128,6 +133,7 @@ def build_update_plan(
         held_by_user_overrides=user_holds,
         held_by_peers=peer_holds(direct_records),
         held_by_policy=policy_holds(direct_records),
+        held_by_config=[hold for hold in holds if normalize_dist_name(hold.package) in scanned_names],
         peer_repairs=list(scan_result.peer_repairs),
         unneeded_overrides=scan_result.unneeded_overrides,
         # A package this plan forces is already being exempted; offering it again would repeat the question.
@@ -159,6 +165,7 @@ def plan_project(
         ApplicationError: The security data is incomplete and `options.allow_partial` is off.
     """
     strategy = StrategyPlan(default=options.update_strategy, overrides=dict(options.strategy_overrides))
+    holds = load_upgrade_config(Path(options.project_path)).holds
     sources = project_sources.build_project_sources(
         settings,
         options.project_path,
@@ -167,7 +174,9 @@ def plan_project(
         options.allow_prerelease_packages,
         options.registry_type,
         strategy=strategy,
-        ignore_packages=options.ignore_packages,
+        # A held package is left out like an ignored one; the session's options stay clean, so deleting
+        # the entry releases it at the next re-plan.
+        ignore_packages=options.ignore_packages + tuple(hold.package for hold in holds),
         rewrite_versions=options.rewrite_versions,
     )
     scan_result = scan(sources, progress=progress)
@@ -203,13 +212,17 @@ def plan_from_scan(
         published = parse_iso_datetime(release.published_date_iso) if release is not None else None
         return published if published is not None and not cutoff.admits(package_name, published, version) else None
 
+    holds = load_upgrade_config(Path(options.project_path)).holds
+    held = {normalize_dist_name(hold.package) for hold in holds}
     plan = build_update_plan(
         scan_result,
         sources.packages_manager.package_manager_type.name,
         pin_all=options.pin_all,
         cooldown_period=sources.settings.cooldown_period,
         strategy=StrategyPlan(default=options.update_strategy, overrides=dict(options.strategy_overrides)),
-        forced_overrides=dict(options.overrides),
+        # A hold beats an override the session already stored: `skip --hold` can come after `--override`.
+        forced_overrides={n: v for n, v in options.overrides if normalize_dist_name(n) not in held},
+        holds=holds,
         rewrite_versions=options.rewrite_versions,
         peers_of=sources.packages_registry.package_version_peers,
         enforces_cooldown_on_install=sources.packages_manager.enforces_cooldown_on_install,

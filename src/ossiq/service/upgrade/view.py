@@ -21,6 +21,8 @@ class Outcome(StrEnum):
     FINISHED = "FINISHED"
     ABORTED = "ABORTED"
     NOTHING_TO_DO = "NOTHING_TO_DO"
+    BLOCKED = "BLOCKED"
+    """`--to` found no way to the version asked for; `message` says what stands in the way."""
 
 
 @dataclass(frozen=True)

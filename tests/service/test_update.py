@@ -23,9 +23,17 @@ from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import PolicyHold
 from ossiq.domain.release_cutoff import ReleaseCutoff
-from ossiq.domain.update_plan import ImpactKind, PeerRepair, RecommendationReason, TransitiveImpact, UpdatePlan
+from ossiq.domain.update_plan import (
+    ConfigHold,
+    ImpactKind,
+    PeerRepair,
+    RecommendationReason,
+    TransitiveImpact,
+    UpdatePlan,
+)
 from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.service.project.models import ScanRecord, ScanResult
+from ossiq.service.update import plan as plan_service
 from ossiq.service.update.entries import override_bump_entry
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.update.overrides import find_override_record, override_alias_siblings
@@ -1247,3 +1255,42 @@ class TestPlanFromScan:
 
     def test_without_a_cutoff_nothing_is_marked(self):
         assert self.plan("2026.10.18", cutoff=None).transitive_entries[0].published_past_cutoff is None
+
+
+class TestConfigHolds:
+    def test_only_the_held_packages_the_scan_reached_are_listed(self):
+        result = make_scan_result(production=[make_record("requests", "2.28.0")])
+        holds = (ConfigHold("requests", "too new"), ConfigHold("absent", "gone"))
+
+        plan = build_update_plan(result, "uv", holds=holds)
+
+        assert plan.held_by_config == [ConfigHold("requests", "too new")]
+        assert plan.has_holds
+
+    def test_a_held_package_is_planned_as_ignored_and_beats_a_stored_override(self, tmp_path, monkeypatch):
+        (tmp_path / ".ossiq.yaml").write_text(
+            "version: 1\nupgrade:\n  holds:\n    - package: requests\n      reason: x\n", encoding="utf-8"
+        )
+        seen: dict = {}
+        sources = MagicMock()
+        sources.release_cutoff = None
+        sources.settings.cooldown_period = 0
+        sources.policy = Policy()
+
+        def fake_build(*args, **kwargs):
+            seen["ignore"] = kwargs["ignore_packages"]
+            return sources
+
+        monkeypatch.setattr(plan_service.project_sources, "build_project_sources", fake_build)
+        monkeypatch.setattr(
+            plan_service,
+            "scan",
+            lambda sources, progress=None: make_scan_result(production=[make_record("requests", "2.28.0")]),
+        )
+        monkeypatch.setattr(plan_service, "check_security_data_complete", lambda *a, **k: None)
+        options = PlanOptions(project_path=str(tmp_path), ignore_packages=("a",), overrides=(("requests", "3.0.0"),))
+
+        _, _, plan = plan_service.plan_project(MagicMock(), options)
+
+        assert seen["ignore"] == ("a", "requests")
+        assert plan.direct_entries == [] and plan.held_by_config == [ConfigHold("requests", "x")]

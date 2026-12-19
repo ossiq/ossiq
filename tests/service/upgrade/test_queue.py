@@ -162,6 +162,18 @@ def test_package_keeps_one_step_and_leaves_the_transitive_one_and_the_repairs_ou
     assert names(queue) == [["b"]]
 
 
+def test_moves_keeps_every_step_that_moves_a_named_package_direct_or_not() -> None:
+    plan = plan_of([entry("a"), entry("b")], [entry("t", direct=False), entry("u", direct=False)])
+
+    assert names(queue_of(plan, moves={"a": "a", "t": "t"})) == [["a"], ["t"]]
+
+
+def test_a_move_lifted_for_another_lands_in_its_step() -> None:
+    plan = plan_of([entry("a"), entry("b")], [entry("t", direct=False)])
+
+    assert names(queue_of(plan, moves={"t": "t", "a": "t"})) == [["a", "t"]]
+
+
 def test_package_matches_an_npm_alias_by_either_name() -> None:
     aliased = entry("uuid", dependency_name="uuid-v7")
 

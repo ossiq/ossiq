@@ -90,9 +90,12 @@ def apply_forced_overrides(
         if record is None:
             unknown_overrides.append(name)
             continue
-        if version == record.installed_version:
-            continue
         is_direct = record.identity_name in direct_identities
+        # An override on a transitive name collapses every nested copy, so one already at `version` is not enough.
+        if version == record.installed_version and (
+            is_direct or all(copy.version == version for copy in record.installed_copies)
+        ):
+            continue
         published = past_cutoff(record.package_name, version) if past_cutoff is not None else None
         entry = forced_entry_from_record(record, version, is_direct, published)
         if is_direct:

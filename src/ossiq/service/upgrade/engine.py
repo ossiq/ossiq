@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,8 +24,13 @@ from ossiq.domain.exceptions import (
     UpgradeSessionError,
 )
 from ossiq.domain.privacy import PrivateNames
-from ossiq.domain.update_plan import UpdatePlan
-from ossiq.messages import HELP_PLAN_NO_RECOMMENDATIONS, HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER
+from ossiq.domain.update_plan import ConfigHold, UpdatePlan
+from ossiq.messages import (
+    ERROR_UPGRADE_HOLD_NEEDS_REASON,
+    ERROR_UPGRADE_HOLD_NOTHING,
+    HELP_PLAN_NO_RECOMMENDATIONS,
+    HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER,
+)
 from ossiq.sequence.steps import group_steps
 from ossiq.service.project.models import ScanResult
 from ossiq.service.update.models import PlanOptions
@@ -36,7 +41,7 @@ from ossiq.service.upgrade.queue import build_queue, step_links, step_packages
 from ossiq.service.upgrade.runner import run_command
 from ossiq.service.upgrade.view import Outcome, UpgradeView
 from ossiq.settings import Settings
-from ossiq.sources.project_config import find_project_config, load_private_names, load_upgrade_config
+from ossiq.sources.project_config import append_hold, find_project_config, load_private_names, load_upgrade_config
 from ossiq.sources.project_sources import ProjectSources
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY
 
@@ -218,11 +223,55 @@ def nothing_to_do(plan: UpdatePlan) -> UpgradeView:
     return UpgradeView(Outcome.NOTHING_TO_DO, None, None, message=message, plan=plan)
 
 
+def queue_steps(
+    planned: Planned,
+    *,
+    package: str | None = None,
+    moves: Mapping[str, str] | None = None,
+    limit: int | None = None,
+) -> list[tuple[tuple[StepPackage, ...], tuple[str, ...]]]:
+    """Each step a session of this plan runs, as the moves it makes and the overrides it removes.
+
+    Raises:
+        UpgradeSessionError: The package manager does not support upgrade sessions.
+    """
+    sources, scan, plan = planned
+    manager = sources.packages_manager
+    if not manager.supports_upgrade_session:
+        raise UpgradeSessionError(
+            f"`ossiq upgrade` does not support {manager.package_manager_type.name} projects yet.",
+            hint="It works with npm, pnpm and uv. `ossiq apply` still applies the whole plan at once.",
+        )
+    epss = {r.package_name: r.epss or 0.0 for r in scan.production_packages + scan.optional_packages}
+    parents = {r.package_name: r.dependency_path[0] for r in scan.transitive_packages if r.dependency_path}
+    # Dropping overrides moves nothing, so it goes first: whatever fails after it is not its doing.
+    # A run for one package asks for that package only.
+    cleanup = [((), plan.unneeded_overrides)] if plan.unneeded_overrides and package is None and moves is None else []
+    steps = build_queue(
+        plan,
+        epss,
+        version_bump(sources),
+        parents,
+        package=package,
+        moves=moves,
+        limit=None if limit is None else max(0, limit - len(cleanup)),
+    )
+    return [*cleanup, *((packages, ()) for packages in steps)]
+
+
+def step_plan(plan: UpdatePlan, packages: tuple[StepPackage, ...], removes_overrides: tuple[str, ...]) -> UpdatePlan:
+    """The part of `plan` one step installs."""
+    if removes_overrides:
+        return plan.overrides_cleanup(removes_overrides)
+    return plan.only({p.move_key for p in packages}, {p.name for p in packages if p.is_repair})
+
+
 def queue_session(
     env: UpgradeEnv,
     options: PlanOptions,
     *,
     package: str | None = None,
+    moves: Mapping[str, str] | None = None,
     limit: int | None = None,
     test_command: str | None = None,
     planned: Planned | None = None,
@@ -233,6 +282,7 @@ def queue_session(
         env: Planning, output and settings.
         options: The project and the tier to plan with; kept so every later step re-plans the same way.
         package: Queue only this direct package.
+        moves: Queue only the steps that move one of these packages, each with the one it lands with (target mode).
         limit: Queue only the first this many steps.
         test_command: Stored in the session; nothing runs it here.
         planned: A plan the caller already made, so the project is not scanned twice.
@@ -244,39 +294,20 @@ def queue_session(
         UpgradeSessionError: The package manager does not support upgrade sessions.
     """
     planned = planned or env.plan(options)
-    sources, scan, plan = planned
+    sources, scan, _ = planned
+    queued = queue_steps(planned, package=package, moves=moves, limit=limit)
     manager = sources.packages_manager
-    name = manager.package_manager_type.name
-    if not manager.supports_upgrade_session:
-        raise UpgradeSessionError(
-            f"`ossiq upgrade` does not support {name} projects yet.",
-            hint="It works with npm, pnpm and uv. `ossiq apply` still applies the whole plan at once.",
-        )
-    epss = {r.package_name: r.epss or 0.0 for r in scan.production_packages + scan.optional_packages}
-    parents = {r.package_name: r.dependency_path[0] for r in scan.transitive_packages if r.dependency_path}
-    # Dropping overrides moves nothing, so it goes first: whatever fails after it is not its doing.
-    # A run for one package asks for that package only.
-    cleanup = [((), plan.unneeded_overrides)] if plan.unneeded_overrides and package is None else []
-    steps = build_queue(
-        plan,
-        epss,
-        version_bump(sources),
-        parents,
-        package=package,
-        limit=None if limit is None else max(0, limit - len(cleanup)),
-    )
-    queued = [*cleanup, *((moves, ()) for moves in steps)]
     session = UpgradeSession(
         session_id=f"seq_{uuid.uuid4().hex[:10]}",
         created_at=datetime.now(UTC).isoformat(timespec="seconds"),
-        package_manager=name,
+        package_manager=manager.package_manager_type.name,
         registry=scan.packages_registry.lower(),
         options=options,
         test_command=test_command,
         snapshot_files=manager.snapshot_files(),
         steps=tuple(
-            UpgradeStep(number=i, status=StepStatus.PENDING, packages=moves, removes_overrides=removes)
-            for i, (moves, removes) in enumerate(queued, 1)
+            UpgradeStep(number=i, status=StepStatus.PENDING, packages=packages, removes_overrides=removes)
+            for i, (packages, removes) in enumerate(queued, 1)
         ),
     )
     return session, planned
@@ -287,6 +318,7 @@ def open_session(
     options: PlanOptions,
     *,
     package: str | None = None,
+    moves: Mapping[str, str] | None = None,
     limit: int | None = None,
     test_command: str | None = None,
     planned: Planned | None = None,
@@ -297,6 +329,7 @@ def open_session(
         env: Planning, output and settings.
         options: The project and the tier to plan with.
         package: Queue only this direct package.
+        moves: Queue only the steps that move one of these packages (target mode).
         limit: Queue only the first this many steps; the project's `upgrade.limit` when None.
         test_command: Run once now, as a baseline, and after every applied step; the project's
             `upgrade.test-command` when None.
@@ -316,6 +349,7 @@ def open_session(
         env,
         options,
         package=package,
+        moves=moves,
         limit=limit if limit is not None else config.limit,
         test_command=test_command or config.test_command,
         planned=planned,
@@ -337,13 +371,16 @@ def open_session(
     return session, planned
 
 
-def plan(env: UpgradeEnv, options: PlanOptions, planned: Planned | None = None) -> UpgradeView:
+def plan(
+    env: UpgradeEnv, options: PlanOptions, planned: Planned | None = None, *, moves: Mapping[str, str] | None = None
+) -> UpgradeView:
     """Show every step `start` would queue and what the plan holds back, saving nothing.
 
     Args:
         env: Planning, output and settings.
         options: The project and the tier to plan with.
         planned: A plan the caller already made, so the project is not scanned twice.
+        moves: Show only the steps that move one of these packages (target mode).
 
     Returns:
         A PLANNED view, or a NOTHING_TO_DO one when the plan has no moves.
@@ -351,7 +388,7 @@ def plan(env: UpgradeEnv, options: PlanOptions, planned: Planned | None = None) 
     Raises:
         UpgradeSessionError: The package manager does not support upgrade sessions.
     """
-    session, planned = queue_session(env, options, planned=planned)
+    session, planned = queue_session(env, options, moves=moves, planned=planned)
     if not session.steps:
         return nothing_to_do(planned[2])
     return UpgradeView(Outcome.PLANNED, session, None, plan=planned[2], lists_steps=True)
@@ -362,6 +399,7 @@ def start(
     options: PlanOptions,
     *,
     package: str | None = None,
+    moves: Mapping[str, str] | None = None,
     limit: int | None = None,
     test_command: str | None = None,
     planned: Planned | None = None,
@@ -372,6 +410,7 @@ def start(
         env: Planning, output and settings.
         options: The project and the tier to plan with; kept so every later step re-plans the same way.
         package: Queue only this direct package.
+        moves: Queue only the steps that move one of these packages (target mode).
         limit: Queue only the first this many steps; the project's `upgrade.limit` when None.
         test_command: Run once now, as a baseline, and after every applied step; the project's
             `upgrade.test-command` when None.
@@ -385,7 +424,7 @@ def start(
             command already fails.
     """
     session, planned = open_session(
-        env, options, package=package, limit=limit, test_command=test_command, planned=planned
+        env, options, package=package, moves=moves, limit=limit, test_command=test_command, planned=planned
     )
     if not session.steps:
         return nothing_to_do(planned[2])
@@ -476,13 +515,9 @@ def apply(env: UpgradeEnv, path: str) -> UpgradeView:
 
     manager = sources.packages_manager
     store.snapshot(root, step_snapshot(step), session.snapshot_files)
-    step_plan = (
-        plan.overrides_cleanup(step.removes_overrides)
-        if step.removes_overrides
-        else plan.only({p.move_key for p in step.packages}, {p.name for p in step.packages if p.is_repair})
-    )
+    install = step_plan(plan, step.packages, step.removes_overrides)
     try:
-        manager.execute_update(step_plan)
+        manager.execute_update(install)
     except (PackageManagerExecutionError, PackageManagerUpdateIncomplete) as exc:
         undo_step(root, session, step, manager)
         return pending_view(
@@ -549,21 +584,40 @@ def rollback(env: UpgradeEnv, path: str) -> UpgradeView:
     return pending_view(env, root, session, message=f"Step {step.number} is rolled back. {ROLLBACK_NOTE}")
 
 
-def skip(env: UpgradeEnv, path: str, reason: str | None = None) -> UpgradeView:
+def skip(env: UpgradeEnv, path: str, reason: str | None = None, *, hold: bool = False) -> UpgradeView:
     """Leave the current step out, rolling it back first if it was applied.
 
+    Args:
+        env: Planning, output and settings.
+        path: The project directory.
+        reason: Why the step is skipped.
+        hold: Also write the step's package under `upgrade.holds`, so later runs leave it out. Needs `reason`.
+
     Raises:
-        UpgradeSessionError: No step is open.
+        UpgradeSessionError: No step is open, or `hold` is set on a step with no package of its own.
     """
     root = Path(path)
     session = store.load(root)
     step = require_step(session, StepStatus.PENDING, *APPLIED)
+    held = None
+    if hold:
+        if not reason:
+            raise UpgradeSessionError(ERROR_UPGRADE_HOLD_NEEDS_REASON)
+        primary = step.packages[0] if step.packages else None
+        if primary is None or primary.is_repair:
+            raise UpgradeSessionError(ERROR_UPGRADE_HOLD_NOTHING)
+        held = ConfigHold(primary.registry_name, reason)
+        # Before the rollback and the re-plan, so a broken file stops the command and the preview omits it.
+        append_hold(root, held)
     if step.status in APPLIED:
         undo_step(root, session, step, find_manager(env.settings, root, session.package_manager))
     session = session.with_step(
         dataclasses.replace(step, status=StepStatus.SKIPPED, note=reason or "skipped", last_run=None)
     )
-    return pending_view(env, root, session, message=f"Step {step.number} skipped.")
+    message = f"Step {step.number} skipped."
+    if held:
+        message += f" {held.package} is now held in .ossiq.yaml; commit that file."
+    return pending_view(env, root, session, message=message)
 
 
 def accept(env: UpgradeEnv, path: str) -> UpgradeView:

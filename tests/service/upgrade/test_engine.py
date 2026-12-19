@@ -9,13 +9,14 @@ from typing import Any, cast
 import pytest
 
 from ossiq.domain.exceptions import UpgradeSessionError
-from ossiq.domain.update_plan import PeerRepair
+from ossiq.domain.update_plan import ConfigHold, PeerRepair
 from ossiq.messages import HELP_PLAN_NO_RECOMMENDATIONS, HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER
 from ossiq.service.upgrade import engine, store
 from ossiq.service.upgrade.engine import UpgradeEnv
 from ossiq.service.upgrade.models import StepStatus
 from ossiq.service.upgrade.view import Outcome, UpgradeView
 from ossiq.settings import Settings
+from ossiq.sources.project_config import load_upgrade_config
 from ossiq.strategy.pyramid import UpdateStrategy
 from tests.service.upgrade.helpers import (
     BREAKS_ON_UPGRADE,
@@ -248,6 +249,27 @@ def test_skip_a_pending_step_touches_no_file(project: Project) -> None:
     assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
     assert project.manager.synced == 0
     assert current(view) == (2, StepStatus.PENDING)
+
+
+def test_skip_with_hold_writes_the_package_into_the_config(project: Project) -> None:
+    start(project)
+
+    view = engine.skip(env_for(project), str(project.root), "breaks the build", hold=True)
+
+    assert load_upgrade_config(project.root).holds == (ConfigHold("vite", "breaks the build"),)
+    assert "vite is now held" in (view.message or "")
+
+
+def test_skip_with_hold_needs_a_reason_and_a_package(project: Project) -> None:
+    project.unneeded = ("ms@2.1.2",)
+    start(project)
+
+    with pytest.raises(UpgradeSessionError):
+        engine.skip(env_for(project), str(project.root), hold=True)
+    with pytest.raises(UpgradeSessionError):  # the first step only drops an override
+        engine.skip(env_for(project), str(project.root), "x", hold=True)
+
+    assert load_upgrade_config(project.root).holds == ()
 
 
 def test_a_refused_install_restores_the_files_and_leaves_the_step_pending(project: Project) -> None:

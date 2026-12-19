@@ -88,6 +88,7 @@ def build_queue(
     parents: Mapping[str, str],
     *,
     package: str | None = None,
+    moves: Mapping[str, str] | None = None,
     limit: int | None = None,
 ) -> list[tuple[StepPackage, ...]]:
     """Order the plan's moves into steps; every move lands in one, and a failure costs only its own.
@@ -108,6 +109,8 @@ def build_queue(
         bump: Size of a move as a version-difference index; a larger index is a larger bump.
         parents: The direct package each transitive package sits under, by package name.
         package: Keep only the step of this direct package.
+        moves: Keep only the steps that move one of these packages, direct or not (target mode). Each maps
+            to the package it lands with in one step (itself when it is free).
         limit: Keep only the first this many steps.
 
     Returns:
@@ -121,7 +124,13 @@ def build_queue(
     entries = {e.move_key: e for e in sorted(plan.all_entries, key=order)}
     packages = step_packages(plan, entries.values(), bump)
     repairs = {repair_key(repair): repair for repair in plan.peer_repairs}
-    ranked = list(enumerate(group_steps(list(packages), step_links(plan))))
+    links = step_links(plan)
+    if moves:
+        keys: dict[str, list[str]] = {}
+        for key, moved in packages.items():
+            keys.setdefault(moved.registry_name, []).append(key)
+        links += [(a, b) for name, lands in moves.items() for a in keys.get(name, ()) for b in keys.get(lands, ())]
+    ranked = list(enumerate(group_steps(list(packages), links)))
 
     def is_direct(group: list[str]) -> bool:
         return any(packages[key].is_direct for key in group)
@@ -131,6 +140,13 @@ def build_queue(
 
     def install_pass(group: list[str]) -> int:
         return min(entries[key].install_pass for key in group if key in entries)
+
+    if moves is not None:
+        names = set(moves)
+        wanted = [
+            group for _, group in ranked if any({packages[k].name, packages[k].registry_name} & names for k in group)
+        ]
+        return [step_of(group, packages) for group in wanted[:limit]]
 
     if package is not None:
         wanted = [
