@@ -20,11 +20,29 @@ from ossiq.solver.version_matchers import (
     engine_mismatch_reason,
     engine_version_satisfies_requirement,
     has_engine_mismatch,
+    is_version_range,
     npm_version_satisfies_range,
     pypi_version_satisfies_specifier,
     stricter_engine_floor,
     version_satisfies_constraint,
 )
+
+
+@pytest.mark.parametrize(
+    ("constraint", "registry", "expected"),
+    [
+        ("^18", ProjectPackagesRegistry.NPM, True),
+        ("1.x", ProjectPackagesRegistry.NPM, True),
+        ("18.2.0", ProjectPackagesRegistry.NPM, True),
+        ("next", ProjectPackagesRegistry.NPM, False),
+        (">=2,<3", ProjectPackagesRegistry.PYPI, True),
+        ("2.31.0", ProjectPackagesRegistry.PYPI, False),
+        ("beta", ProjectPackagesRegistry.PYPI, False),
+    ],
+)
+def test_is_version_range_tells_a_range_from_a_dist_tag(constraint, registry, expected) -> None:
+    assert is_version_range(constraint, registry) is expected
+
 
 # ── npm_version_satisfies_range ────────────────────────────────────────────
 

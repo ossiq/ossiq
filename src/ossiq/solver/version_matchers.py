@@ -153,6 +153,18 @@ def version_satisfies_constraint(version: str, constraint: str | None, registry:
         return True
 
 
+def is_version_range(constraint: str, registry: ProjectPackagesRegistry) -> bool:
+    """Whether *constraint* parses as a range in *registry*'s own syntax; a dist-tag such as `next` does not."""
+    try:
+        if registry == ProjectPackagesRegistry.PYPI:
+            SpecifierSet(constraint)
+        else:
+            parse_npm_range(constraint)
+    except ValueError:
+        return False
+    return True
+
+
 def major_key(version: str, registry: ProjectPackagesRegistry) -> tuple[int, int] | None:
     """Return the (epoch, major) identity of *version*'s major line, or None if unparseable.
 
