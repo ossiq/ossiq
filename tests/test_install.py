@@ -282,28 +282,6 @@ def test_skills_command_does_not_ask_for_a_token(tmp_path, monkeypatch):
     assert "env" not in config["mcpServers"]["ossiq"]
 
 
-def test_skills_command_points_at_the_login(tmp_path, monkeypatch):
-    use_home(tmp_path, monkeypatch)
-    runner = CliRunner()
-
-    result = runner.invoke(app, ["install", "skills", "claude"])
-
-    assert "ossiq auth login" in result.stdout
-
-
-def test_skills_command_no_longer_stores_a_token_passed_on_the_command_line(tmp_path, monkeypatch):
-    use_home(tmp_path, monkeypatch)
-    runner = CliRunner()
-
-    result = runner.invoke(app, ["install", "skills", "claude", "--github-token", "ghp_abc"])
-
-    assert result.exit_code == 0
-    assert "no longer stored" in result.stderr
-    config_text = (tmp_path / ".claude" / "mcp.json").read_text(encoding="utf-8")
-    assert "ghp_abc" not in config_text
-    assert not list(tmp_path.rglob("config"))  # no config file written anywhere under home
-
-
 def test_skills_command_scrubs_an_old_token_and_says_so(tmp_path, monkeypatch):
     use_home(tmp_path, monkeypatch)
     path = tmp_path / ".claude" / "mcp.json"
@@ -324,8 +302,9 @@ def test_skills_command_never_edits_the_legacy_config_file(tmp_path, monkeypatch
     legacy.write_text("OSSIQ_GITHUB_TOKEN=ghp_legacy\n", encoding="utf-8")
     runner = CliRunner()
 
-    runner.invoke(app, ["install", "skills", "claude", "--github-token", "ghp_abc"])
+    result = runner.invoke(app, ["install", "skills", "claude"])
 
+    assert result.exit_code == 0, result.output
     assert legacy.read_text(encoding="utf-8") == "OSSIQ_GITHUB_TOKEN=ghp_legacy\n"
 
 
@@ -351,14 +330,12 @@ def rendered() -> dict[str, str]:
 FRAGMENT_HEADINGS = {
     "no_raw_installs": "## Dependencies change only through OSS IQ",
     "session_loop": "## The session loop",
-    "github_login": "## When OSS IQ asks for a GitHub login",
 }
 FRAGMENTS_OF = {
-    # `check` and `add` never start a GitHub login, so ossiq-add has no use for the login steps.
     "ossiq-add": {"no_raw_installs"},
-    "ossiq-status": {"github_login"},
-    "ossiq-security": {"no_raw_installs", "session_loop", "github_login"},
-    "ossiq-upgrade": {"no_raw_installs", "session_loop", "github_login"},
+    "ossiq-status": set(),
+    "ossiq-security": {"no_raw_installs", "session_loop"},
+    "ossiq-upgrade": {"no_raw_installs", "session_loop"},
 }
 RULES_OF = {
     "ossiq-add": ["run the gate and follow its verdict", "Never pass `--force`", "ask before you install"],
@@ -485,7 +462,6 @@ def test_skills_command_via_npx_writes_npx_commands_and_entry(tmp_path, monkeypa
     config = json.loads((tmp_path / ".claude" / "mcp.json").read_text(encoding="utf-8"))
     assert config["mcpServers"]["ossiq"] == {"command": "/usr/local/bin/npx", "args": ["--yes", "@ossiq/cli", "mcp"]}
     assert "the skills run ossiq as: npx --yes @ossiq/cli" in result.stdout
-    assert "npx --yes @ossiq/cli auth login" in result.stdout
 
 
 def test_skills_command_detects_a_binary_installed_from_npm(tmp_path, monkeypatch):
