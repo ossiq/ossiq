@@ -154,6 +154,8 @@ class UpdateEntry:
     is_private: bool = False
     # Set by --override; bypasses the solver and the cooldown.
     is_forced: bool = False
+    # A forced entry `--to` chose: OSS IQ judged it (cooldown, policy, peers), so it carries no override warning.
+    is_aimed: bool = False
     # Ladder rung recommended_version came from. IN_MAJOR/LATEST need version_defined widened first, so
     # is_held_for_widening holds them out of the plan unless the tier or widening_authorized reaches
     # that far.
@@ -213,6 +215,14 @@ class UpdateEntry:
 
 
 @dataclass(frozen=True)
+class ConfigHold:
+    """A package `upgrade.holds` in `.ossiq.yaml` keeps out of every plan, and why."""
+
+    package: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class UpdatePlan:
     """Atomic update plan derived from solver recommendations for a scanned project."""
 
@@ -250,6 +260,8 @@ class UpdatePlan:
     # The newest release refused per package by the supply-chain policy in .ossiq.yaml. Only the
     # user can relax a policy, so the plan names what it kept out rather than going quiet.
     held_by_policy: list[PolicyHold] = field(default_factory=list)
+    # Packages the project holds under `upgrade.holds`; only deleting the entry releases one.
+    held_by_config: list[ConfigHold] = field(default_factory=list)
     # Peers installed only out of their requirers' reach. Each is added to the manifest, and its
     # family's stale copies move with it (those moves are in transitive_entries).
     peer_repairs: list[PeerRepair] = field(default_factory=list)
@@ -289,6 +301,7 @@ class UpdatePlan:
             or self.held_by_user_overrides
             or self.held_by_peers
             or self.held_by_policy
+            or self.held_by_config
         )
 
     @property
