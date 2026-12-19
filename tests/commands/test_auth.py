@@ -455,8 +455,9 @@ class TestKeyringSlowNotice:
 
 SCANNING_COMMANDS = {"status", "html", "export", "info", "update-context", "plan", "apply"}
 # `check` and `add` read one package, not the project: at most one GitHub call, and an agent calls them on
-# every install, so they must never stop on a login the person is not there to approve.
-NON_SCANNING_COMMANDS = {"help", "mcp", "check", "add"}
+# every install, so they must never stop on a login the person is not there to approve. `hook` reads no
+# project at all.
+NON_SCANNING_COMMANDS = {"help", "mcp", "check", "add", "hook"}
 
 
 class TestEveryCommandIsClassified:

@@ -6,7 +6,7 @@ import dataclasses
 import os
 import sys
 import webbrowser
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Literal
@@ -22,6 +22,7 @@ from ossiq.service.update.plan import plan_from_scan, plan_project
 from ossiq.service.upgrade import engine
 from ossiq.service.upgrade.engine import Planned, UpgradeEnv
 from ossiq.service.upgrade.preview import changelog_fetcher, release_history_fetcher
+from ossiq.service.upgrade.target import plan_target
 from ossiq.service.upgrade.view import UpgradeView
 from ossiq.settings import Settings
 from ossiq.ui.registry import get_renderer
@@ -225,9 +226,34 @@ def offer_cve_fix_exemptions(planned: Planned, options: PlanOptions) -> tuple[Pl
     return plan_from_scan(sources, scan_result, options), options
 
 
-def command_upgrade_plan(ctx: typer.Context, options: PlanOptions, output_format: Literal["console", "agent"]) -> None:
+def aim(
+    env: UpgradeEnv, options: PlanOptions, to: str | None
+) -> tuple[Planned, PlanOptions, Mapping[str, str] | None] | UpgradeView:
+    """Plan the project, and with `--to` re-plan toward that target.
+
+    Returns:
+        The plan, the options to keep, and the packages to queue (None for all); or the view that says
+        why the target cannot be reached.
+    """
+    planned = first_plan(env, options)
+    if to is None:
+        return planned, options, None
+    return plan_target(planned, options, to)
+
+
+def command_upgrade_plan(
+    ctx: typer.Context, options: PlanOptions, output_format: Literal["console", "agent"], to: str | None = None
+) -> None:
     """Show the steps and the holds, and save nothing."""
-    run_engine(ctx, output_format, lambda env: engine.plan(env, options, planned=first_plan(env, options)))
+
+    def show(env: UpgradeEnv) -> UpgradeView:
+        aimed = aim(env, options, to)
+        if isinstance(aimed, UpgradeView):
+            return aimed
+        planned, plan_options, moves = aimed
+        return engine.plan(env, plan_options, planned=planned, moves=moves)
+
+    run_engine(ctx, output_format, show)
 
 
 def command_upgrade_start(
@@ -239,17 +265,28 @@ def command_upgrade_start(
     test_command: str | None,
     output_format: Literal["console", "agent"],
     interactive: bool = False,
+    to: str | None = None,
 ) -> None:
 
     def start(env: UpgradeEnv) -> UpgradeView:
         # Refuse before the scan, not after it: a session in the way makes the scan wasted work.
         engine.require_no_session(Path(options.project_path))
-        planned, start_options = first_plan(env, options), options
+        aimed = aim(env, options, to)
+        if isinstance(aimed, UpgradeView):
+            return aimed
+        planned, start_options, moves = aimed
         # Only a person at a console can consent; an agent or a pipe gets the command in the output instead.
-        if output_format == "console" and is_interactive():
+        # A target queues its own moves only, so an exempted CVE fix would not be queued with them.
+        if to is None and output_format == "console" and is_interactive():
             planned, start_options = offer_cve_fix_exemptions(planned, options)
         return engine.start(
-            env, start_options, package=package, limit=limit, test_command=test_command, planned=planned
+            env,
+            start_options,
+            package=package,
+            moves=moves,
+            limit=limit,
+            test_command=test_command,
+            planned=planned,
         )
 
     run_engine(ctx, output_format, start, options.project_path if interactive else None)

@@ -10,6 +10,7 @@ import typer
 
 from ossiq.commands.plan import (
     check_override_ignore_conflict,
+    check_plan_overrides,
     confirm_acknowledged,
     parse_override_specs,
     warn_uninstallable_override_versions,
@@ -17,7 +18,7 @@ from ossiq.commands.plan import (
 from ossiq.domain.common import ConstraintType
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.release_cutoff import ReleaseCutoff
-from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
+from ossiq.domain.update_plan import ConfigHold, UpdateEntry, UpdatePlan
 from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.service.project.models import ScanRecord, ScanResult
 from ossiq.service.update.models import PlanOptions
@@ -276,3 +277,13 @@ class TestWarnUninstallableOverrideVersions:
     def test_unknown_version_is_still_named(self, capsys) -> None:
         self.warn(self.sources(self.CUTOFF), "9.9")
         assert "version not found in the registry" in capsys.readouterr().err
+
+
+def test_an_override_of_a_held_package_is_refused(capsys) -> None:
+    plan = MagicMock(unknown_override_packages=(), held_by_config=[ConfigHold("vite", "breaks the build")])
+    options = PlanOptions(project_path=".", overrides=(("vite", "2.0.0"),))
+
+    with pytest.raises(typer.Exit):
+        check_plan_overrides(MagicMock(), MagicMock(), plan, options)
+
+    assert "breaks the build" in capsys.readouterr().err

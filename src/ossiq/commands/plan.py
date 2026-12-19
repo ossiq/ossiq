@@ -15,6 +15,7 @@ from ossiq.messages import (
     ERROR_OVERRIDE_IGNORE_CONFLICT,
     ERROR_OVERRIDE_SPEC_INVALID,
     ERROR_OVERRIDE_UNKNOWN_PACKAGES,
+    ERROR_PACKAGE_HELD,
     ERROR_STRATEGY_OVERRIDE_IGNORE_CONFLICT,
     HELP_APPLY_PASS,
     HELP_APPLY_RERUN_HINT,
@@ -179,6 +180,12 @@ def check_plan_overrides(
         packages = ", ".join(plan.unknown_override_packages)
         show_error(ERROR_OVERRIDE_UNKNOWN_PACKAGES.format(packages=packages))
         raise typer.Exit(2)
+
+    holds = {normalize_dist_name(hold.package): hold for hold in plan.held_by_config}
+    for name, _ in options.overrides:
+        if hold := holds.get(normalize_dist_name(name)):
+            show_error(ERROR_PACKAGE_HELD.format(package=name, reason=hold.reason))
+            raise typer.Exit(2)
 
     if options.overrides:
         warn_uninstallable_override_versions(sources, scan_result, plan, options.overrides)

@@ -437,3 +437,17 @@ def move(name: str):
     from ossiq.service.upgrade.models import StepPackage
 
     return StepPackage(move_key=name, name=name, registry_name=name, is_direct=True, current="1.0.0", target="2.0.0")
+
+
+@pytest.mark.parametrize("command", ["start", "plan"])
+def test_to_is_offered_on_both_planning_commands(command: str) -> None:
+    result = runner.invoke(app, ["upgrade", command, "--help"])
+
+    assert "--to" in result.output
+
+
+def test_to_and_package_cannot_be_combined(tmp_path) -> None:
+    result = runner.invoke(app, ["upgrade", "start", str(tmp_path), "--to", "vite@^7", "--package", "vite"])
+
+    assert result.exit_code == 2
+    assert "cannot be combined" in result.output

@@ -44,6 +44,7 @@ from ossiq.commands.upgrade import (
     command_upgrade_start,
 )
 from ossiq.domain.exceptions import ApplicationError, InvalidConfiguration
+from ossiq.hook import main as hook_main
 from ossiq.mcp.server import serve as serve_mcp
 from ossiq.messages import (
     ARGS_HELP_CACHE_DESTINATION,
@@ -62,6 +63,8 @@ from ossiq.messages import (
     ARGS_HELP_STABILITY,
     ARGS_HELP_STABILITY_CACHE_TTL,
     ARGS_HELP_STABILITY_RESPONSIVENESS,
+    ERROR_UPGRADE_HOLD_NEEDS_REASON,
+    ERROR_UPGRADE_TO_PACKAGE,
     HELP_ADD_FORCE,
     HELP_ADD_FORMAT,
     HELP_ADD_PACKAGE_NAME,
@@ -71,6 +74,7 @@ from ossiq.messages import (
     HELP_CHECK_FORMAT,
     HELP_CHECK_SPEC,
     HELP_EXPORT_FULL,
+    HELP_HOOK_AGENT,
     HELP_IGNORE_PACKAGE,
     HELP_LAG_THRESHOULD,
     HELP_OVERRIDE_PACKAGE,
@@ -92,8 +96,10 @@ from ossiq.messages import (
     HELP_UPGRADE_LIMIT,
     HELP_UPGRADE_PACKAGE,
     HELP_UPGRADE_SHOW_PROGRESS,
+    HELP_UPGRADE_SKIP_HOLD,
     HELP_UPGRADE_SKIP_REASON,
     HELP_UPGRADE_TEST_COMMAND,
+    HELP_UPGRADE_TO,
 )
 from ossiq.service.github_auth import find_token_source
 from ossiq.service.package import parse_package_spec
@@ -527,6 +533,15 @@ def help():  # pylint: disable=redefined-builtin
 def mcp(context: typer.Context):
     """Run a local stdio MCP server exposing OSS IQ decisions to AI agents."""
     serve_mcp(context.obj)
+
+
+@app.command()
+def hook(
+    agent: Annotated[Literal["claude", "copilot", "codex"], typer.Option("--agent", help=HELP_HOOK_AGENT)] = "claude",
+):
+    """Agent pre-tool hook: read a tool call on stdin, deny raw package-manager changes."""
+    # `ossiq.__main__` runs this without loading the CLI; the command here is what `--help` lists.
+    raise typer.Exit(hook_main(["--agent", agent]))
 
 
 @app.command()
@@ -1014,6 +1029,7 @@ app.add_typer(upgrade_app, name="upgrade")
 
 UpgradeFormatOption = Annotated[Literal["console", "agent"], typer.Option("--format", "-f", help=HELP_UPGRADE_FORMAT)]
 UpgradeInteractiveOption = Annotated[bool, typer.Option("--interactive", help=HELP_UPGRADE_INTERACTIVE)]
+UpgradeToOption = Annotated[str | None, typer.Option("--to", help=HELP_UPGRADE_TO)]
 UpgradeShowProgressOption = Annotated[bool, typer.Option("--show-progress", help=HELP_UPGRADE_SHOW_PROGRESS)]
 
 
@@ -1044,6 +1060,7 @@ def upgrade_plan(
     rewrite_versions: RewriteVersionsOption = False,
     override: OverrideOption = None,
     allow_partial: AllowPartialOption = False,
+    to: UpgradeToOption = None,
     output_format: UpgradeFormatOption = "console",
     show_progress: UpgradeShowProgressOption = False,
 ):
@@ -1064,7 +1081,7 @@ def upgrade_plan(
         allow_partial,
     )
     with error_boundary(context.obj):
-        command_upgrade_plan(context, options, output_format)
+        command_upgrade_plan(context, options, output_format, to)
 
 
 @upgrade_app.command("start")
@@ -1086,11 +1103,14 @@ def upgrade_start(
     package: Annotated[str | None, typer.Option("--package", help=HELP_UPGRADE_PACKAGE)] = None,
     limit: Annotated[int | None, typer.Option("--limit", min=1, help=HELP_UPGRADE_LIMIT)] = None,
     test_command: Annotated[str | None, typer.Option("--test-command", help=HELP_UPGRADE_TEST_COMMAND)] = None,
+    to: UpgradeToOption = None,
     output_format: UpgradeFormatOption = "console",
     interactive: UpgradeInteractiveOption = False,
     show_progress: UpgradeShowProgressOption = False,
 ):
     """Queue the project's updates as steps, test the project, and show the first step."""
+    if to and package:
+        raise typer.BadParameter(ERROR_UPGRADE_TO_PACKAGE)
     set_upgrade_progress(context, show_progress)
     check_interactive(interactive, output_format)
     options = plan_options(
@@ -1116,6 +1136,7 @@ def upgrade_start(
             test_command=test_command,
             output_format=output_format,
             interactive=interactive,
+            to=to,
         )
 
 
@@ -1137,13 +1158,21 @@ def upgrade_skip(
     context: typer.Context,
     project_path: Annotated[str, typer.Argument()] = ".",
     reason: Annotated[str | None, typer.Option("--reason", help=HELP_UPGRADE_SKIP_REASON)] = None,
+    hold: Annotated[bool, typer.Option("--hold", help=HELP_UPGRADE_SKIP_HOLD)] = False,
     output_format: UpgradeFormatOption = "console",
     show_progress: UpgradeShowProgressOption = False,
 ):
     """Leave this step out, rolling it back first if it was applied, and show the next one."""
+    if hold and not reason:
+        raise typer.BadParameter(ERROR_UPGRADE_HOLD_NEEDS_REASON)
     set_upgrade_progress(context, show_progress)
     with error_boundary(context.obj):
-        command_upgrade(context, lambda env, path: upgrade_engine.skip(env, path, reason), project_path, output_format)
+        command_upgrade(
+            context,
+            lambda env, path: upgrade_engine.skip(env, path, reason, hold=hold),
+            project_path,
+            output_format,
+        )
 
 
 @upgrade_app.command("status")
