@@ -77,16 +77,10 @@ qa-build:
 # The regression engine: drives the real CLI through add, plan, apply and `upgrade` (console, menu and
 # the agent loop) on tiny npm, pnpm, uv and pip projects, one throwaway Docker container per step
 # (cases in qa/smoke/cases.toml). Rebuilds the image first; that is a cache hit when src/ and
-# qa/Dockerfile are unchanged. OSSIQ_GITHUB_TOKEN is optional but avoids GitHub rate limits.
-# See qa/README.md.
+# qa/Dockerfile are unchanged. See qa/README.md.
 # e.g. just qa-matrix --cases npm-security,uv-standard   or   just qa-matrix --cases 'pnpm-*,*-upgrade-*'
 qa-matrix *ARGS: qa-build
     uv run python qa/smoke_matrix.py {{ARGS}}
-
-# Validate the gap-based repository-stability estimator against a hand-labelled corpus of live
-# GitHub repos. Prerequisite: OSSIQ_GITHUB_TOKEN env var set. See docs/explanation/repository-stability-calibration.md
-calibrate-stability:
-    uv run python qa/calibrate_stability.py
 
 # Rewrite the committed skills.sh copies in skills/ from src/ossiq/data/skills/ (commit the diff)
 skills-render:

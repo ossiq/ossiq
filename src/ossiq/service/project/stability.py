@@ -1,5 +1,5 @@
 """
-Computes repository stability and maintenance state across the dependency graph.
+Reads changelog IQ's repository stability and maintenance verdicts into the scan's records.
 
 Neither stability nor maintenance composes: "at least one dependency is unmaintained" is not a
 probability, so there is deliberately no project-level index. The project view reports counts,
@@ -7,10 +7,9 @@ including how many packages could not be assessed at all.
 """
 
 import logging
-import statistics
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from ossiq.risk.maintenance import (
@@ -21,27 +20,8 @@ from ossiq.risk.maintenance import (
     DeprecationSignal,
     MaintenanceAssessment,
     MaintenanceState,
-    assess_maintenance,
-    gated_observations,
-    push_age_bucket,
-    release_age_bucket,
 )
-from ossiq.risk.stability import (
-    ENGAGEMENT_BUCKET_DAYS,
-    MIN_GAPS,
-    RESPONSIVENESS_WINDOW_DAYS,
-    SECONDS_PER_DAY,
-    EngagementBucket,
-    EngagementSeries,
-    commit_gaps,
-    commit_timestamps,
-    flow_ratios,
-    flow_trend,
-    gap_dispersion,
-    has_stopped,
-    is_bot_author,
-    silence_survival,
-)
+from ossiq.risk.stability import EngagementBucket, EngagementSeries
 from ossiq.risk.triage import TriageResult, triage
 from ossiq.timeutil import age_days_from_iso
 
@@ -54,73 +34,11 @@ __all__ = (
     "RemoteMaintenance",
     "RepositoryStability",
     "TriageResult",
-    "engagement_series",
     "populate_stability",
     "remote_maintenance",
-    "repository_stability",
 )
 
 logger = logging.getLogger(__name__)
-
-
-def iso_epoch(value: str | None) -> float | None:
-    """Epoch seconds for a GraphQL ISO-8601 timestamp, or None."""
-    return datetime.fromisoformat(value).timestamp() if value else None
-
-
-def engagement_series(activity: Mapping, boundary: float) -> EngagementSeries:
-    """Reduce one repo's raw GraphQL activity payload to ~30-day flow buckets and a trend verdict.
-
-    `boundary` is epoch seconds (now, or the scan's cutoff). Bots are filtered before counting.
-    Items are bucketed by *opened* date; closes land in the bucket they closed in, regardless of
-    when they opened - the cohort-matched denominator arXiv:2508.01358's cumulative totals
-    lacked. Pull requests are counted by `closedAt`, which GitHub sets on a merge too, so a
-    merged and a rejected PR both count as the maintainer responding. Bucket index 0 is the
-    oldest in the window.
-    """
-
-    bucket_count = RESPONSIVENESS_WINDOW_DAYS // ENGAGEMENT_BUCKET_DAYS
-    bucket_seconds = ENGAGEMENT_BUCKET_DAYS * SECONDS_PER_DAY
-
-    def bucket_of(epoch: float | None) -> int | None:
-        if epoch is None:
-            return None
-        offset = boundary - epoch
-        if offset < 0 or offset >= bucket_count * bucket_seconds:
-            return None
-        return bucket_count - 1 - int(offset // bucket_seconds)
-
-    issues_opened = [0] * bucket_count
-    issues_closed = [0] * bucket_count
-    prs_opened = [0] * bucket_count
-    prs_closed = [0] * bucket_count
-
-    def tally(nodes: Iterable[Mapping], opened: list[int], done: list[int], done_field: str) -> None:
-        for node in nodes:
-            if is_bot_author(node.get("author")):
-                continue
-            opened_bucket = bucket_of(iso_epoch(node.get("createdAt")))
-            if opened_bucket is not None:
-                opened[opened_bucket] += 1
-            done_bucket = bucket_of(iso_epoch(node.get(done_field)))
-            if done_bucket is not None:
-                done[done_bucket] += 1
-
-    tally(activity.get("issues") or [], issues_opened, issues_closed, "closedAt")
-    tally(activity.get("pulls") or [], prs_opened, prs_closed, "closedAt")
-
-    buckets = [
-        EngagementBucket(
-            index=index,
-            issues_opened=issues_opened[index],
-            issues_closed=issues_closed[index],
-            prs_opened=prs_opened[index],
-            prs_closed=prs_closed[index],
-        )
-        for index in range(bucket_count)
-    ]
-    ratios = flow_ratios([(b.issues_opened + b.prs_opened, b.issues_closed + b.prs_closed) for b in buckets])
-    return EngagementSeries(buckets, flow_trend(ratios))
 
 
 @dataclass(frozen=True)
@@ -133,7 +51,7 @@ class RepositoryStability:
 
     gap_cv: float | None = None
     """Coefficient of variation of inter-commit gaps from the last 100 commits - volume-free,
-    unlike a weekly-bucket CV. None below MIN_GAPS gaps."""
+    unlike a weekly-bucket CV. None below the server's minimum number of gaps."""
 
     median_gap_days: float | None = None
     """Median inter-commit gap, in days, from the sampled commits."""
@@ -175,81 +93,15 @@ class ProjectStability:
     """Packages with no assessment: no repository, no deprecation evidence, nothing to go on."""
 
 
-def repository_stability(
-    commits: list[dict], now: datetime | None, activity: Mapping | None = None
-) -> RepositoryStability | None:
-    """Build the stability record from a repository's last 100 commits and activity sample.
-
-    None when no non-bot commit was sampled at all - a repo that doesn't exist, is private, or
-    was rate-limited. Any repository with at least one sampled commit gets a record;
-    `commits_sampled` / `span_days` populate even without enough gaps for `gap_cv`, and the
-    engagement trends populate only when `activity` is present.
-    """
-
-    boundary = (now or datetime.now(tz=UTC)).timestamp()
-    timestamps = commit_timestamps(commits)
-    if not timestamps:
-        return None
-
-    gaps = commit_gaps(timestamps)
-    silence_days = (boundary - max(timestamps)) / SECONDS_PER_DAY
-    engagement = engagement_series(activity, boundary) if activity else None
-
-    return RepositoryStability(
-        gap_cv=gap_dispersion(gaps) if len(gaps) >= MIN_GAPS else None,
-        median_gap_days=statistics.median(gaps) if gaps else None,
-        silence_days=silence_days,
-        silence_p=silence_survival(gaps, silence_days),
-        commits_sampled=len(timestamps),
-        span_days=(max(timestamps) - min(timestamps)) / SECONDS_PER_DAY,
-        flow_trend=engagement.flow_trend if engagement else None,
-        engagement=engagement,
-    )
-
-
-def maintenance_observations(
-    stability: RepositoryStability | None,
-    deprecation: DeprecationEvidence | None,
-    days_since_push: int | None,
-    latest_release_age_days: int | None,
-) -> dict[str, object]:
-    """The observation dict for one package, before None values are dropped by the model.
-
-    A `"none"` deprecation strength on its own is not enough to assess a package: a repository we
-    never measured and found no markers on stays unknown rather than pinned to the prior. The
-    other gates live in `gated_observations`, shared with the calibration harness. Takes values,
-    not a `ScanRecord`, so the changelog IQ server composes the same verdict from the same code.
-
-    Args:
-        stability: The repository's commit-rhythm record, None when it could not be measured.
-        deprecation: Every deprecation marker found for the package, None when none were collected.
-        days_since_push: Days since the repository's last push, None when unknown.
-        latest_release_age_days: Days since the registry's latest release, None when unknown.
-
-    Returns:
-        Observation name to value, with None for an observation that is unknown or gated off.
-    """
-
-    strength = deprecation.strength if deprecation is not None and deprecation.signals else None
-    stopped = has_stopped(stability.silence_p, stability.silence_days) if stability is not None else None
-    return gated_observations(
-        deprecation_strength=strength,
-        has_stopped=stopped,
-        push_age=push_age_bucket(days_since_push),
-        flow_trend=stability.flow_trend if stability is not None else None,
-        release_age=release_age_bucket(latest_release_age_days),
-    )
-
-
 @dataclass(frozen=True)
 class RemoteMaintenance:
     """One package's maintenance verdict as changelog IQ measured it, already validated."""
 
     stability: RepositoryStability | None
-    """None when the server found no repository on GitHub or no non-bot commit."""
+    """None when the server could not measure a repository or found no non-bot commit."""
 
     deprecation: DeprecationEvidence
-    """Every marker the server found, including the README and pinned issues this machine never fetched."""
+    """Every marker the server found, including the README and pinned issues this machine never reads."""
 
     maintenance: MaintenanceAssessment | None
     """None when the server had no observation to assess."""
@@ -332,7 +184,7 @@ def assessment_from_payload(data: Mapping) -> MaintenanceAssessment:
 
 
 def remote_maintenance(payload: Mapping) -> RemoteMaintenance | None:
-    """Rebuild changelog IQ's `/maintenance` answer into the dataclasses a local scan would have built.
+    """Rebuild changelog IQ's `/maintenance` answer into the scan's dataclasses.
 
     This is the trust boundary for the server's JSON: the state and the posterior's keys must be known
     states, probabilities must lie in [0, 1] and deprecation signals must be known ones. Unknown keys
@@ -364,54 +216,32 @@ def remote_maintenance(payload: Mapping) -> RemoteMaintenance | None:
 
 def populate_stability(
     records: Iterable["models.ScanRecord"],
-    commits: Mapping[str, list[dict]],
     now: datetime | None = None,
-    activity: Mapping[str, dict] | None = None,
     *,
     cve_data_unavailable: bool = False,
     remote: Mapping[str, RemoteMaintenance] | None = None,
 ) -> ProjectStability:
     """Assign `record.stability`, `record.maintenance` and `record.triage` on every record.
 
-    `commits` and `activity` are keyed by repository URL, so packages sharing a monorepo are
-    measured once and the result reused. `activity` is empty when the responsiveness channel is
-    disabled (no token / --no-stability-responsiveness).
-
-    `remote` is changelog IQ's verdict by canonical package name. A record it covers takes
-    `stability` and `maintenance` from it as measured; every other record, transitive ones and direct
-    ones the server could not answer for, is assessed here from whatever this machine has.
+    `remote` is changelog IQ's verdict by canonical package name, the only source of `stability` and
+    `maintenance`. A record it does not cover (a transitive dependency, or one the server could not answer
+    for) stays unknown, which is never the same as healthy or unmaintained.
 
     `cve_data_unavailable` (N1): this scan's vulnerabilities fetch was itself degraded, so an
     empty `record.cve` cannot be read as "checked, found nothing" - forwarded to every triage()
     call so its reason text does not claim a confidence the scan does not have.
     """
 
-    by_url: dict[str, RepositoryStability | None] = {}
     by_package: dict[str, MaintenanceAssessment | None] = {}
 
     for record in records:
         verdict = remote.get(record.package_name) if remote else None
-        url = record.repo_url or ""
-        repo_commits = commits.get(url)
-        if verdict is not None:
-            record.stability = verdict.stability
-        elif repo_commits:
-            if url not in by_url:
-                repo_activity = activity.get(url) if activity else None
-                by_url[url] = repository_stability(repo_commits, now, repo_activity)
-            record.stability = by_url[url]
+        record.stability = verdict.stability if verdict else None
+        record.maintenance = verdict.maintenance if verdict else None
 
         if record.repository is not None:
             record.days_since_push = age_days_from_iso(record.repository.pushed_at, now=now)
 
-        if verdict is not None:
-            record.maintenance = verdict.maintenance
-        else:
-            record.maintenance = assess_maintenance(
-                maintenance_observations(
-                    record.stability, record.deprecation, record.days_since_push, record.latest_release_age_days
-                )
-            )
         unstable = None
         if record.maintenance is not None:
             unstable = record.maintenance.p_not_maintained >= MAINTENANCE_THRESHOLD
