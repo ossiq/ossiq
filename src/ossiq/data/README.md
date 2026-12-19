@@ -3,51 +3,6 @@
 Reference data that OSS IQ reads at run time. Each section says what a file holds, where it came from
 and how to refresh it. [OPERATIONS.md](../../../OPERATIONS.md) says how often.
 
-## Popular package names
-
-`popular_npm.json` and `popular_pypi.json` each hold the 5,000 most-downloaded package names of one
-registry, most popular first. `ossiq check` and `ossiq add` compare the name you are about to install
-with them. They warn with `LOOKALIKE` when it is a typo away from a popular package, such as `reakt`
-for `react`. [`popular_names`](../service/package.py) loads them and
-[`lookalike`](../risk/lookalike.py) does the comparison.
-
-### Where the names come from
-
-| File | Source | What the source ranks |
-|---|---|---|
-| `popular_pypi.json` | [top-pypi-packages](https://github.com/hugovk/top-pypi-packages) by Hugo van Kemenade (`hugovk`), at `https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json` | The 15,000 most-downloaded PyPI projects of the last month, from the [ClickHouse PyPI dataset](https://clickpy.clickhouse.com/). The source updates on the first of each month |
-| `popular_npm.json` | [npm-high-impact](https://github.com/wooorm/npm-high-impact) by `wooorm`, MIT, file `lib/top-download.js` of the npm package | npm's own list of high-impact packages (1,000,000 or more downloads a week, or 500 or more dependents), crawled through [ecosyste.ms](https://ecosyste.ms/) and sorted by downloads. The package publishes a new version every three to six months |
-
-OSS IQ keeps the first 5,000 names of each list and nothing else: no download counts and no dates.
-
-### What the files hold
-
-Each file is a JSON array of strings, one name per line, so a refresh reads as a diff of names.
-PyPI names follow PEP 503: lowercase, with each run of `-`, `_` and `.` turned into one `-`. npm
-names stay as published, scoped names such as `@types/node` included.
-
-The lists are a heuristic, not a statement that a package is safe:
-
-- A name on the list is never flagged, and neither is a name under 5 characters.
-- OSS IQ flags a name that is one edit from a popular one, or two edits for names of 10 or more
-  characters. A scoped npm name is also compared by its unscoped part.
-- The npm source warns that some entries are false positives, because people can game download counts.
-- A package that became popular after the last refresh is not covered until the next one.
-
-### Refresh the files
-
-```bash
-uv run just popular-refresh
-```
-
-This runs [`qa/refresh_popular.py`](../../../qa/refresh_popular.py), which fetches both sources and
-rewrites both files. It exits with an error when a source returns fewer than 5,000 names, which usually
-means the source changed its format. Then run the tests that read the files:
-
-```bash
-uv run just test tests/risk/test_lookalike.py tests/service/test_package_detail.py tests/test_packaging.py
-```
-
 ## npm registry signing keys
 
 `npm_registry_keys.json` holds the public keys that the npm registry signs packages with. OSS IQ uses
