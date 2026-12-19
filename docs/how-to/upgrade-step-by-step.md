@@ -56,13 +56,74 @@ OSS IQ orders the steps by:
 4. Name.
 
 `start` accepts the options of [`plan`](../reference/commands.md#plan-and-apply), such as
-`--update-strategy latest`, and three of its own:
+`--update-strategy latest`, and four of its own:
 
 | Option | Effect |
 |---|---|
 | `--test-command CMD` | Run `CMD` before the first step and after every install |
 | `--limit N` | Queue only the first `N` steps |
-| `--package NAME` | Queue only the step of one direct dependency |
+| `--package NAME` | Queue only the step of one direct dependency, at the version the plan picks |
+| `--to NAME@RANGE` | [Move one package to a version you need](#upgrade-one-package-to-a-version) |
+
+## Upgrade one package to a version
+
+When you need a feature from a newer release, aim `--to` at the range. The package can be one you
+declare or one that another package pulls in. `plan` shows the path first and changes nothing:
+
+```bash
+ossiq upgrade plan --to 'semver@^7'
+ossiq upgrade start --to 'semver@^7' --test-command "npm test"
+```
+
+OSS IQ picks the newest release in the range that isn't deprecated. It must also pass the cooldown, your
+[supply-chain policy](set-a-supply-chain-policy.md), your runtime and the package manager's own limits.
+
+Other packages move only where they must, all in one step:
+
+- Peers: the ones the new release needs, and the installed packages whose peer range rejects it.
+- Parents: a package whose range rejects the new version. OSS IQ takes its lowest release that accepts
+  it and passes the same filters, then checks that package's own parents the same way.
+- With uv, which installs one copy of each package, what the new releases require moves too.
+
+The manifest gets the exact versions, as `--override` writes them. A package you don't declare gets an
+override: `overrides` for npm and pnpm, `override-dependencies` for uv. OSS IQ doesn't check npm aliases
+as parents, or packages the scan leaves out, such as dev-only ones under `--production`.
+
+Before it shows the path, OSS IQ has your package manager resolve each step, lockfile only, and then
+puts your files back. Your installed packages don't change.
+
+For example, `debug@2.6.9` pins `ms` at `2.0.0`. Reaching `ms@^2.1` means moving `debug` across a major
+version, which the default tier refuses:
+
+```bash
+ossiq upgrade plan --to 'ms@^2.1'
+```
+
+```text
+  Reaching the target would move debug across a major version (2.6.9 → 3.2.7). Only 
+--update-strategy latest or cutting-edge allows that for a package other than ms.
+```
+
+With `latest`, one step moves both:
+
+```bash
+ossiq upgrade plan --to 'ms@^2.1' --update-strategy latest
+```
+
+```text
+──────────────────────────────────── OSS IQ — Upgrade: planned ─────────────────────────────────────
+       1  debug 2.6.9 → 3.2.7 +1 more
+```
+
+`--to` answers `BLOCKED` (exit status 3) with what stands in the way, in these cases:
+
+- No release in the range passes the filters.
+- The package isn't installed (add it with `ossiq add`), or a package the path needs is [held](#hold-a-package-out-of-later-runs).
+- A needed release is older than the installed one.
+- A peer or a parent has no release that fits.
+- Under `security`, `deprecation` or `standard`, the path would move another package across a major
+  version. `--update-strategy latest` or `cutting-edge` allows it.
+- Your package manager refuses a step. The message holds its own error.
 
 ## Read a step
 
@@ -192,6 +253,30 @@ After you keep or skip the last step the session stays open, so `abort` can stil
 everything since `start`. Run `finish` to keep the result, or `abort` to undo it. Only those two end
 the session.
 
+## Hold a package out of later runs
+
+`skip` leaves a step out of this session only. Add `--hold` to keep its package out of every later
+run:
+
+```bash
+ossiq upgrade skip --reason "the new major breaks our parser" --hold
+```
+
+OSS IQ writes the package and the reason to `.ossiq.yaml`, keeping your comments, and creates the file
+when there is none:
+
+```yaml
+# .ossiq.yaml
+version: 1
+upgrade:
+  holds:
+    - package: semver
+      reason: the new major breaks our parser
+```
+
+Every `plan`, `upgrade` and `apply` then lists it under *Held by .ossiq.yaml* and leaves it where it is.
+Delete the entry to release it. `--hold` needs `--reason`. Commit the file so your team gets the hold.
+
 ## Work from a menu
 
 Add `--interactive` to `start`, `continue` or `status`, and OSS IQ asks which action to take after
@@ -238,8 +323,11 @@ whole changelog (`changelogs[].markdown`).
 
 Every document starts with `schema_version`, which is `1`. `steps` lists the whole queue only in
 the output of `plan` and `status`; elsewhere it is `null`, and `session.pending` counts the steps
-left. [`ossiq install skills`](../reference/commands.md#install-skills)
-teaches Claude Code, Codex and Copilot this loop.
+left. The `ossiq-upgrade` and `ossiq-security` skills ([`ossiq install skills`](../reference/commands.md#install-skills))
+teach Claude Code, Codex and Copilot this loop. After each step that passes, the agent commits the manifest, the
+lockfile and its code changes with one `deps: <package> <from> → <to>` line per package the step moved. When a
+step fails, it makes one attempt to fix the code. If that fails too, it skips the step with a reason and reverts its
+own edits with git, since `skip` restores only the manifest and the lockfile.
 
 ## Set defaults for the project
 
