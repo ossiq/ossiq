@@ -32,6 +32,7 @@ from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import Dependency
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.repository import Repository
+from ossiq.domain.version import PackageVersion
 from ossiq.messages import (
     HINT_INDEX_NO_LOGIN,
     HINT_REGISTRY_NO_TOKEN,
@@ -41,7 +42,6 @@ from ossiq.messages import (
     IGNORE_REASON_NON_REGISTRY,
 )
 from ossiq.risk.stability import engagement_window_since
-from ossiq.service.common import package_versions
 from ossiq.service.project.models import DependencyDescriptor, IgnoredDependency, ScanRecord
 from ossiq.service.project.stability import RemoteMaintenance, remote_maintenance
 from ossiq.sources.core import AbstractProjectSources
@@ -57,7 +57,7 @@ def get_package_versions_since(
     installed_version: str,
     *,
     prereleases: Prereleases = NO_PRERELEASES,
-) -> list[package_versions.PackageVersion]:
+) -> list[PackageVersion]:
     """
     Calculate Package versions lag: delta between
     installed package and the latest one.
@@ -102,9 +102,9 @@ def prefetch_versions_since(
     unique_pairs: Iterable[tuple[str, str]],
     *,
     prereleases: Prereleases = NO_PRERELEASES,
-) -> dict[tuple[str, str], list[package_versions.PackageVersion]]:
+) -> dict[tuple[str, str], list[PackageVersion]]:
     """Pre-compute versions-since-installed for all unique (package_name, installed_version) pairs."""
-    result: dict[tuple[str, str], list[package_versions.PackageVersion]] = {}
+    result: dict[tuple[str, str], list[PackageVersion]] = {}
     for name, version in unique_pairs:
         if (name, version) not in result:
             result[(name, version)] = get_package_versions_since(
@@ -177,7 +177,7 @@ def prefetch_packages_info(
 def installed_versions_missing(
     deps: Iterable[DependencyDescriptor],
     packages_info: Mapping[str, Package],
-    versions_since: Mapping[tuple[str, str], list[package_versions.PackageVersion]],
+    versions_since: Mapping[tuple[str, str], list[PackageVersion]],
 ) -> list[str]:
     """The installed releases the registry does not list, as `name@version`.
 
@@ -271,7 +271,7 @@ def nearest_cve_fix_version(
 def cve_fix_age_days(
     cve: CVE,
     installed_version: str,
-    releases: Iterable[package_versions.PackageVersion],
+    releases: Iterable[PackageVersion],
     registry: AbstractPackageRegistryApi,
     now: datetime | None,
 ) -> int | None:
@@ -321,11 +321,11 @@ def enrich_cves_with_epss_and_fix_age(
     epss_fetch = epss_client.get_epss_batch(cve_ids)
     epss_scores = epss_fetch.data
 
-    release_cache: dict[str, tuple[package_versions.PackageVersion, ...]] = {}
+    release_cache: dict[str, tuple[PackageVersion, ...]] = {}
     enriched_map: dict[tuple[str, str], set[CVE]] = {}
 
     for (package_name, installed_version), cves in cve_map.items():
-        releases: tuple[package_versions.PackageVersion, ...] = ()
+        releases: tuple[PackageVersion, ...] = ()
 
         if any(cve.fix_versions for cve in cves):
             if package_name not in release_cache:

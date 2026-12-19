@@ -12,8 +12,8 @@ from ossiq.domain.package import Package
 from ossiq.domain.privacy import EgressService
 from ossiq.domain.project import ConstraintSource, InstalledCopy, PeerRequirement, UnresolvedPeer
 from ossiq.domain.repository import Repository
+from ossiq.domain.version import PackageVersion
 from ossiq.risk.maintenance import DeprecationEvidence, deprecation_evidence
-from ossiq.service.common import package_versions
 from ossiq.service.project.breaking_changes import (
     compute_latest_compatible_major,
     compute_latest_preserving_module_system,
@@ -38,7 +38,7 @@ def parse_iso(datetime_str: str | None):
 
 
 def calculate_time_lag_in_days(
-    versions: list[package_versions.PackageVersion], installed_version: str, latest_version: str | None
+    versions: list[PackageVersion], installed_version: str, latest_version: str | None
 ) -> int | None:
     """
     Calculates the time difference in days between the installed and latest package versions.
@@ -62,7 +62,7 @@ def calculate_time_lag_in_days(
 
 
 def calculate_version_age_days(
-    versions: list[package_versions.PackageVersion],
+    versions: list[PackageVersion],
     installed_version: str,
     *,
     now: datetime | None = None,
@@ -127,7 +127,7 @@ def scan_record(
     package_version: str,
     is_optional_dependency: bool,
     prefetched_cves: set[CVE],
-    prefetched_versions_since: list[package_versions.PackageVersion],
+    prefetched_versions_since: list[PackageVersion],
     constraint_info: ConstraintSource,
     dependency_path: list[str] | None = None,
     version_constraint: str | None = None,

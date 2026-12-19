@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from ossiq.domain.common import EngineContext, ModuleSystem
 from ossiq.domain.project import ConstraintSource
-from ossiq.service.common.package_versions import PackageVersion
+from ossiq.domain.version import PackageVersion
 from ossiq.service.project.breaking_changes import (
     crosses_module_system,
     module_break_reason,

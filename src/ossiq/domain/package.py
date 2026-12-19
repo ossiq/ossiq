@@ -5,7 +5,6 @@ Module to define abstract Package
 from ossiq.domain.common import END_OF_LIFE_STATUSES, ProjectPackagesRegistry, RegistryStatus
 
 from .repository import Repository
-from .version import Version
 
 
 class Package:
@@ -33,7 +32,6 @@ class Package:
     deprecation_message: str | None
 
     _repository: Repository | None
-    _versions: list[Version] | None
 
     def __init__(
         self,
@@ -78,7 +76,6 @@ class Package:
         self.deprecation_message = deprecation_message
 
         self._repository = None
-        self._versions = None
 
     def __repr__(self):
         return f"""{self.registry} Package(
@@ -96,16 +93,6 @@ class Package:
         marks old releases and leaves `latest` alone) is on `PackageVersion`, not here.
         """
         return self.registry_status in END_OF_LIFE_STATUSES
-
-    @property
-    def versions(self):
-        if self._versions is None:
-            raise ValueError("Versions not set yet")
-        return self._versions
-
-    @versions.setter
-    def versions(self, versions: list[Version]):
-        self._versions = versions
 
     @property
     def repository(self):

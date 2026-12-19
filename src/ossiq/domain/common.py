@@ -11,10 +11,6 @@ from datetime import datetime
 from enum import Enum, StrEnum
 from urllib.parse import quote
 
-# Source of versions data within target source code repository
-VERSION_DATA_SOURCE_GITHUB_RELEASES = "GITHUB-RELEASES"
-VERSION_DATA_SOURCE_GITHUB_TAGS = "GITHUB-TAGS"
-
 
 class RepositoryProvider(StrEnum):
     PROVIDER_GITHUB = "GITHUB"
@@ -787,19 +783,11 @@ class UnsupportedPackageRegistry(Exception):
     pass
 
 
-class UnsupportedRepositoryProvider(Exception):
-    pass
-
-
 class UnknownCommandException(Exception):
     pass
 
 
 class UnknownUserInterfaceType(Exception):
-    pass
-
-
-class NoPackageVersionsFound(Exception):
     pass
 
 

@@ -1,5 +1,5 @@
 """
-Tests for the pure pipeline helpers in service/project/ and service/common/package_versions.py.
+Tests for the pure pipeline helpers in service/project/.
 
 All functions here are data-in / data-out — zero network mocks needed.
 """
@@ -19,7 +19,6 @@ from ossiq.domain.project import ConstraintSource, IncomingEdge, InstalledCopy
 from ossiq.domain.repository import Repository
 from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.risk.maintenance import NO_DEPRECATION, DeprecationEvidence, DeprecationSignal
-from ossiq.service.common.package_versions import filter_versions_between
 from ossiq.service.project.models import DependencyDescriptor, PrefetchedData, ScanRecord
 from ossiq.service.project.recommendations import (
     apply_conflicts,
@@ -706,36 +705,3 @@ class TestSettleTransitivePicks:
 
         assert ts_eslint.recommended_version == "8.71.0"
         registry.package_version_requires.assert_not_called()
-
-
-# ============================================================================
-# filter_versions_between
-# ============================================================================
-
-
-def _cmp(a: str, b: str) -> int:
-    """Simple lexicographic comparator for test version strings like '1.0', '2.0'."""
-    if a == b:
-        return 0
-    return -1 if a < b else 1
-
-
-class TestFilterVersionsBetween:
-    def test_returns_versions_in_range_inclusive(self):
-        versions = ["1.0", "1.5", "2.0", "2.5", "3.0"]
-        result = list(filter_versions_between(versions, "1.5", "2.5", _cmp))
-        assert result == ["1.5", "2.0", "2.5"]
-
-    def test_same_installed_and_latest_yields_nothing(self):
-        result = list(filter_versions_between(["1.0", "2.0"], "1.0", "1.0", _cmp))
-        assert result == []
-
-    def test_versions_outside_range_excluded(self):
-        versions = ["0.5", "1.0", "1.5", "2.0", "3.0"]
-        result = list(filter_versions_between(versions, "1.0", "2.0", _cmp))
-        assert "0.5" not in result
-        assert "3.0" not in result
-
-    def test_empty_versions_list_yields_nothing(self):
-        result = list(filter_versions_between([], "1.0", "2.0", _cmp))
-        assert result == []

@@ -2,7 +2,7 @@
 Domain-specific exceptions.
 """
 
-from ossiq.domain.github_auth import RAISE_LIMIT_ADVICE, DeviceChallenge
+from ossiq.domain.github_auth import DeviceChallenge
 
 
 class ApplicationError(Exception):
@@ -42,20 +42,6 @@ class InvalidPolicyFile(ApplicationError):
 
     title = "Invalid policy file"
     hint = "Correct the entries named above in the project's .ossiq.yaml, then run the command again."
-
-
-class GithubRateLimitError(ApplicationError):
-    """Raised when the GitHub API rate limit is exceeded."""
-
-    title = "GitHub Rate Limit"
-    hint = RAISE_LIMIT_ADVICE
-
-    def __init__(self, remaining: str, total: str, reset_time: str):
-        self.remaining = remaining
-        self.total = total
-        self.reset_time = reset_time
-        message = f"GitHub API rate limit exceeded. Limit: {remaining} of {total} remaining. Resets at: {reset_time}."
-        super().__init__(message)
 
 
 class GithubAuthRequired(ApplicationError):

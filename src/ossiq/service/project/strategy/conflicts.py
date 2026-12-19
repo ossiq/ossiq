@@ -7,8 +7,7 @@ from functools import partial
 
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.release_cutoff import ReleaseCutoff
-from ossiq.domain.version import PeerDependency
-from ossiq.service.common.package_versions import PackageVersion
+from ossiq.domain.version import PackageVersion, PeerDependency
 from ossiq.service.update_impact.projection import find_best_satisfying_package_version
 from ossiq.solver.ports import RegistryReader
 from ossiq.solver.version_matchers import version_satisfies_constraint

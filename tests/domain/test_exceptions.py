@@ -9,7 +9,6 @@ from ossiq.domain.exceptions import (
     GithubAuthRequired,
     GithubAuthTimeout,
     GithubLoginUnavailable,
-    GithubRateLimitError,
     NoLoginInProgress,
     UnknownProjectPackageManager,
 )
@@ -79,10 +78,3 @@ class TestGithubLoginErrors:
 
         assert lines[0].startswith(f"{title}: ")
         assert len(lines) == 2
-
-    def test_rate_limit_hint_leads_with_the_token_and_offers_the_login_only_with_a_keyring(self):
-        rendered = GithubRateLimitError(remaining="0", total="60", reset_time="noon").render()
-
-        assert "containers" in rendered
-        assert "where a system keyring is available" in rendered
-        assert rendered.index("OSSIQ_GITHUB_TOKEN") < rendered.index("ossiq auth login")

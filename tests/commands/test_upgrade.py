@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import pytest
 import typer
 import typer.main
+from rich.text import Text
 from typer.testing import CliRunner
 
 from ossiq.cli import app
@@ -443,7 +444,8 @@ def move(name: str):
 def test_to_is_offered_on_both_planning_commands(command: str) -> None:
     result = runner.invoke(app, ["upgrade", command, "--help"])
 
-    assert "--to" in result.output
+    # Rich colors help under CI (GITHUB_ACTIONS) and splits the option name across ANSI codes.
+    assert "--to" in Text.from_ansi(result.output).plain
 
 
 def test_to_and_package_cannot_be_combined(tmp_path) -> None:

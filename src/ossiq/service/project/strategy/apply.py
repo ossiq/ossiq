@@ -10,7 +10,7 @@ from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.provenance import VersionBlocks
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.update_plan import RecommendationReason
-from ossiq.service.common.package_versions import PackageVersion
+from ossiq.domain.version import PackageVersion
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.project.strategy.candidates import (
     BuiltCandidates,

@@ -4,8 +4,8 @@ Tests for version.py domain module.
 This module tests:
 - Version difference creation
 - Version normalization (comprehensive)
-- Version sorting
-- Dataclass structures (User, Commit, PackageVersion, RepositoryVersion, Version)
+- Dataclass structures (VersionsDifference, PackageVersion)
+- Specifier classification
 """
 
 import pytest
@@ -20,18 +20,13 @@ from ossiq.domain.version import (
     VERSION_INVERSED_DIFF_TYPES_MAP,
     VERSION_LATEST,
     VERSION_NO_DIFF,
-    Commit,
     PackageVersion,
-    RepositoryVersion,
-    User,
-    Version,
     VersionsDifference,
     classify_npm_specifier,
     classify_pypi_specifier,
     create_version_difference_no_diff,
     normalize_version,
     pad_npm_version,
-    sort_versions,
 )
 
 
@@ -168,80 +163,6 @@ class TestPadNpmVersion:
         assert pad_npm_version("") == ".0.0"
 
 
-class TestSortVersions:
-    """
-    Test suite for sort_versions() function.
-
-    Tests sorting of PackageVersion lists using custom comparators.
-    """
-
-    def test_sort_ascending(self):
-        """Test sorting versions in ascending order."""
-        versions = [
-            PackageVersion(
-                version="2.0.0",
-                license="MIT",
-                package_url="https://example.com",
-                declared_dependencies={},
-            ),
-            PackageVersion(
-                version="1.0.0",
-                license="MIT",
-                package_url="https://example.com",
-                declared_dependencies={},
-            ),
-            PackageVersion(
-                version="1.5.0",
-                license="MIT",
-                package_url="https://example.com",
-                declared_dependencies={},
-            ),
-        ]
-
-        def comparator(v1, v2):
-            """Simple string comparison."""
-            if v1 < v2:
-                return -1
-            elif v1 > v2:
-                return 1
-            return 0
-
-        sorted_versions = sort_versions(versions, comparator)
-
-        assert sorted_versions[0].version == "1.0.0"
-        assert sorted_versions[1].version == "1.5.0"
-        assert sorted_versions[2].version == "2.0.0"
-
-    def test_sort_single_version(self):
-        """Test sorting with single version."""
-        versions = [
-            PackageVersion(
-                version="1.0.0",
-                license="MIT",
-                package_url="https://example.com",
-                declared_dependencies={},
-            )
-        ]
-
-        def comparator(v1, v2):
-            return 0
-
-        sorted_versions = sort_versions(versions, comparator)
-
-        assert len(sorted_versions) == 1
-        assert sorted_versions[0].version == "1.0.0"
-
-    def test_sort_empty_list(self):
-        """Test sorting empty list."""
-
-        def comparator(v1, v2):
-            return 0
-
-        sorted_versions = sort_versions([], comparator)
-
-        assert len(sorted_versions) == 0
-
-
 class TestVersionsDifference:
     """
     Test suite for VersionsDifference dataclass.
@@ -272,99 +193,6 @@ class TestVersionsDifference:
         assert VERSION_INVERSED_DIFF_TYPES_MAP[VERSION_DIFF_BUILD] == "DIFF_BUILD"
         assert VERSION_INVERSED_DIFF_TYPES_MAP[VERSION_NO_DIFF] == "NO_DIFF"
         assert VERSION_INVERSED_DIFF_TYPES_MAP[VERSION_LATEST] == "LATEST"
-
-
-class TestUser:
-    """
-    Test suite for User dataclass.
-
-    Tests user information structure and representation.
-    """
-
-    def test_user_is_frozen(self):
-        """Test that User dataclass is immutable."""
-        user = User(
-            id=123,
-            username="johndoe",
-            email="john@example.com",
-            display_name="John Doe",
-            profile_url="https://github.com/johndoe",
-        )
-
-        with pytest.raises(AttributeError):
-            user.username = "janedoe"  # type: ignore
-
-
-class TestCommit:
-    """
-    Test suite for Commit dataclass.
-
-    Tests commit information structure and properties.
-    """
-
-    def test_commit_creation_with_author(self):
-        """Test Commit creation with author."""
-        author = User(
-            id=1,
-            username="author",
-            email="author@example.com",
-            display_name="Author Name",
-            profile_url="https://github.com/author",
-        )
-
-        commit = Commit(
-            sha="abc123",
-            message="Fix bug",
-            author=author,
-            authored_at="2023-01-01T00:00:00Z",
-            committer=None,
-            committed_at=None,
-        )
-
-        assert commit.sha == "abc123"
-        assert commit.message == "Fix bug"
-        assert commit.author == author
-        assert commit.commit_user_name == "Author Name"
-
-    def test_commit_user_name_fallback(self):
-        """Test commit_user_name when both author and committer are None."""
-        commit = Commit(
-            sha="xyz789",
-            message="Update docs",
-            author=None,
-            authored_at="2023-01-01T00:00:00Z",
-            committer=None,
-            committed_at=None,
-        )
-
-        assert commit.commit_user_name == "<N/A>"
-
-    def test_simplified_message_multiline(self):
-        """Test simplified_message extracts first line only."""
-        commit = Commit(
-            sha="abc123",
-            message="Fix bug\n\nDetailed explanation\nMore details",
-            author=None,
-            authored_at="2023-01-01T00:00:00Z",
-            committer=None,
-            committed_at=None,
-        )
-
-        assert commit.simplified_message == "Fix bug"
-
-    def test_commit_is_frozen(self):
-        """Test that Commit dataclass is immutable."""
-        commit = Commit(
-            sha="abc123",
-            message="Fix bug",
-            author=None,
-            authored_at="2023-01-01T00:00:00Z",
-            committer=None,
-            committed_at=None,
-        )
-
-        with pytest.raises(AttributeError):
-            commit.sha = "def456"  # type: ignore
 
 
 class TestPackageVersion:
@@ -401,196 +229,6 @@ class TestPackageVersion:
 
         assert pv.is_unpublished is True
         assert pv.unpublished_date_iso == "2023-01-01T00:00:00Z"
-
-
-class TestRepositoryVersion:
-    """
-    Test suite for RepositoryVersion dataclass.
-
-    Tests repository version information structure.
-    """
-
-    def test_repository_version_minimal(self):
-        """Test RepositoryVersion with minimal fields."""
-        rv = RepositoryVersion(version_source_type="GITHUB-RELEASES", version="1.0.0")
-
-        assert rv.version_source_type == "GITHUB-RELEASES"
-        assert rv.version == "1.0.0"
-        assert rv.commits is None
-        assert rv.ref_previous is None
-
-    def test_repository_version_with_commits(self):
-        """Test RepositoryVersion with commits."""
-        author = User(
-            id=1,
-            username="author",
-            email="author@example.com",
-            display_name="Author",
-            profile_url="https://github.com/author",
-        )
-        commit = Commit(
-            sha="abc123",
-            message="Add feature",
-            author=author,
-            authored_at="2023-01-01T00:00:00Z",
-            committer=None,
-            committed_at=None,
-        )
-
-        rv = RepositoryVersion(
-            version_source_type="GITHUB-RELEASES",
-            version="1.1.0",
-            commits=[commit],
-            ref_previous="1.0.0",
-            ref_name="v1.1.0",
-            release_name="Release 1.1.0",
-            release_notes="New features added",
-            source_url="https://github.com/owner/repo/releases/tag/v1.1.0",
-            patch_url="https://github.com/owner/repo/compare/1.0.0...1.1.0.patch",
-        )
-
-        assert rv.commits is not None
-        assert len(rv.commits) == 1
-        assert rv.commits[0].sha == "abc123"
-        assert rv.ref_previous == "1.0.0"
-        assert rv.release_name == "Release 1.1.0"
-
-
-class TestVersion:
-    """
-    Test suite for Version class.
-
-    Tests aggregated version information from registry and repository.
-    """
-
-    def test_version_creation(self):
-        """Test Version class creation."""
-        pv = PackageVersion(
-            version="1.0.0",
-            license="MIT",
-            package_url="https://pypi.org/project/test/",
-            declared_dependencies={},
-        )
-        rv = RepositoryVersion(version_source_type="GITHUB-RELEASES", version="1.0.0")
-
-        version = Version(
-            package_registry="PYPI",
-            repository_provider="GITHUB",
-            package_data=pv,
-            repository_data=rv,
-        )
-
-        assert version.package_registry == "PYPI"
-        assert version.repository_provider == "GITHUB"
-        assert version.version == "1.0.0"
-
-    def test_version_properties(self):
-        """Test Version class properties."""
-        pv = PackageVersion(
-            version="1.0.0",
-            license="MIT",
-            package_url="https://pypi.org/project/test/",
-            declared_dependencies={},
-        )
-        rv = RepositoryVersion(
-            version_source_type="GITHUB-RELEASES",
-            version="1.0.0",
-            ref_previous="0.9.0",
-            source_url="https://github.com/owner/repo/releases/tag/v1.0.0",
-        )
-
-        version = Version(
-            package_registry="PYPI",
-            repository_provider="GITHUB",
-            package_data=pv,
-            repository_data=rv,
-        )
-
-        assert version.ref_previous == "0.9.0"
-        assert version.source_url == "https://github.com/owner/repo/releases/tag/v1.0.0"
-
-    def test_version_summary_description_setter(self):
-        """Test summary_description property setter."""
-        pv = PackageVersion(
-            version="1.0.0",
-            license="MIT",
-            package_url="https://pypi.org/project/test/",
-            declared_dependencies={},
-        )
-        rv = RepositoryVersion(version_source_type="GITHUB-RELEASES", version="1.0.0")
-
-        version = Version(
-            package_registry="PYPI",
-            repository_provider="GITHUB",
-            package_data=pv,
-            repository_data=rv,
-        )
-
-        version.summary_description = "This is a summary"
-        assert version.summary_description == "This is a summary"
-
-    def test_version_summary_description_not_set_raises(self):
-        """Test that accessing summary_description before setting raises ValueError."""
-        pv = PackageVersion(
-            version="1.0.0",
-            license="MIT",
-            package_url="https://pypi.org/project/test/",
-            declared_dependencies={},
-        )
-        rv = RepositoryVersion(version_source_type="GITHUB-RELEASES", version="1.0.0")
-
-        version = Version(
-            package_registry="PYPI",
-            repository_provider="GITHUB",
-            package_data=pv,
-            repository_data=rv,
-        )
-
-        with pytest.raises(ValueError) as excinfo:
-            _ = version.summary_description
-
-        assert "Summary description not set yet" in str(excinfo.value)
-
-    def test_version_repr(self):
-        """Test Version string representation."""
-        pv = PackageVersion(
-            version="1.0.0",
-            license="MIT",
-            package_url="https://pypi.org/project/test/",
-            declared_dependencies={},
-        )
-        rv = RepositoryVersion(version_source_type="GITHUB-RELEASES", version="1.0.0")
-
-        version = Version(
-            package_registry="PYPI",
-            repository_provider="GITHUB",
-            package_data=pv,
-            repository_data=rv,
-        )
-
-        repr_str = repr(version)
-        assert "1.0.0" in repr_str
-        assert "PYPI" in repr_str
-        assert "GITHUB" in repr_str
-
-    def test_version_requires_repository_data(self):
-        """Test that Version requires non-None repository_data."""
-        pv = PackageVersion(
-            version="1.0.0",
-            license="MIT",
-            package_url="https://pypi.org/project/test/",
-            declared_dependencies={},
-        )
-
-        with pytest.raises(AssertionError) as excinfo:
-            Version(
-                package_registry="PYPI",
-                repository_provider="GITHUB",
-                package_data=pv,
-                repository_data=None,  # type: ignore
-            )
-
-        assert "Repository version info cannot be None" in str(excinfo.value)
 
 
 # ============================================================================

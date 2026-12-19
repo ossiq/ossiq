@@ -6,7 +6,7 @@ from functools import cache
 
 from ossiq.domain.common import RUNG_ORDER, PeerHold, RejectedCandidate, RejectionDetail
 from ossiq.domain.update_plan import ImpactKind
-from ossiq.service.common.package_versions import PackageVersion
+from ossiq.domain.version import PackageVersion
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.project.strategy.candidates import BuiltCandidates, classify_rung
 from ossiq.service.project.strategy.conflicts import PeerConflict, RequirementCheck, find_peer_conflict

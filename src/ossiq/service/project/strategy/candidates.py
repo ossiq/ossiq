@@ -7,8 +7,8 @@ from functools import cmp_to_key
 
 from ossiq.domain.common import RUNG_ORDER, RecommendationRung, RejectedCandidate
 from ossiq.domain.policy import Policy, PolicyRule
+from ossiq.domain.version import PackageVersion
 from ossiq.risk.maintenance import DEPRECATION_NONE
-from ossiq.service.common.package_versions import PackageVersion
 from ossiq.service.project.ladder import classify_rung as ladder_classify_rung
 from ossiq.service.project.ladder import installable_releases
 from ossiq.service.project.models import ScanRecord

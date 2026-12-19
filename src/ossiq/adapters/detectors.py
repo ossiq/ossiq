@@ -4,8 +4,6 @@ Module with various rules to detect different types of data sources
 
 from urllib.parse import urlparse
 
-from ossiq.domain.common import RepositoryProvider, UnsupportedRepositoryProvider
-
 GITHUB_HOSTNAME = "github.com"
 
 
@@ -36,20 +34,6 @@ def is_repository_root_url(url: str | None) -> bool:
         return False
     segments = [segment for segment in urlparse(url or "").path.split("/") if segment]
     return len(segments) == 2
-
-
-def detect_source_code_provider(repo_url: str | None) -> RepositoryProvider:
-    """
-    Identify Source Code Provider by URL.
-    """
-
-    if not repo_url:
-        return RepositoryProvider.PROVIDER_UNKNOWN
-
-    if repo_url.startswith("https://github.com/") or repo_url.startswith("git@github.com:"):
-        return RepositoryProvider.PROVIDER_GITHUB
-
-    raise UnsupportedRepositoryProvider(f"Unknown repository provider for the URL: {repo_url}")
 
 
 GIT_MARKERS = (

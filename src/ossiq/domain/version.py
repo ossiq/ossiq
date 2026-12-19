@@ -3,9 +3,7 @@ Module to operate with package versions
 """
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import cmp_to_key
 
 from ossiq.domain.common import ConstraintType, ModuleSystem
 from ossiq.domain.provenance import TrustTier
@@ -44,48 +42,6 @@ class VersionsDifference:
     version2: str
     diff_index: int
     diff_name: str
-
-
-@dataclass(frozen=True)
-class User:
-    """Class to contains user information."""
-
-    id: int
-    username: str
-    email: str
-    display_name: str
-    profile_url: str
-
-    def __repr__(self):
-        return f"""User(login='{self.username}', name='{self.display_name}')"""
-
-
-@dataclass(frozen=True)
-class Commit:
-    """Class to contains commit information."""
-
-    sha: str
-    message: str
-    author: User | None
-    authored_at: str
-    committer: User | None
-    committed_at: str | None
-
-    def __repr__(self):
-        return f"Commit(sha='{self.sha}', author='{self.commit_user_name}', message = '{self.simplified_message}')"
-
-    @property
-    def commit_user_name(self):
-        if self.author:
-            return self.author.display_name
-        if self.committer:
-            return self.committer.display_name
-        return "<N/A>"
-
-    @property
-    def simplified_message(self):
-        # TODO: would be great to actually sum up changes, especially with
-        return self.message.split("\n")[0]
 
 
 @dataclass(frozen=True)
@@ -131,85 +87,6 @@ class PackageVersion:
     trust_tier: TrustTier | None = None
     """Build evidence the registry holds for this release. None when it could not be determined
     (the lookup failed, or the release is only known as unpublished/deleted); never a stand-in for NONE."""
-
-
-@dataclass
-class RepositoryVersion:
-    """
-    Partial version information typically pulled from source code repository.
-    """
-
-    version_source_type: str
-    version: str
-    commits: list[Commit] | None = None
-    ref_previous: str | None = None
-    ref_name: str | None = None
-    release_name: str | None = None
-    release_notes: str | None = None
-    source_url: str | None = None
-    # NOTE: patches could be pretty sizable so let's not load it every time
-    patch_url: str | None = None
-
-
-class Version:
-    """
-    Class to contains aggregated version information from both sides:
-    Package Registry and Source Code Repository
-    """
-
-    package_registry: str
-    repository_provider: str
-
-    package_data: PackageVersion
-    repository_data: RepositoryVersion
-
-    _summary_description: str | None
-
-    def __init__(
-        self,
-        package_registry: str,
-        repository_provider: str,
-        package_data: PackageVersion,
-        repository_data: RepositoryVersion,
-    ):
-        assert repository_data is not None, "Repository version info cannot be None"
-        # FIXME: fix validation here with custom exceptions + types from domain.common
-        # assert package_registry in PACKAGE_REGISTRIES, \
-        #     f"Invalid package registry {package_registry}"
-        # assert repository_provider in REPOSITORY_PROVIDERS, \
-        #     f"Invalid repository provider {repository_provider}"
-
-        self.package_registry = package_registry
-        self.repository_provider = repository_provider
-        self.package_data = package_data
-        self.repository_data = repository_data
-
-        self._summary_description = None
-
-    def __repr__(self):
-        return f"Version(version='{self.version}', registr={self.package_registry}, repo={self.repository_provider})"
-
-    @property
-    def version(self):
-        return self.package_data.version
-
-    @property
-    def ref_previous(self):
-        return self.repository_data.ref_previous
-
-    @property
-    def source_url(self):
-        return self.repository_data.source_url
-
-    @property
-    def summary_description(self):
-        if self._summary_description is None:
-            raise ValueError("Summary description not set yet")
-        return self._summary_description
-
-    @summary_description.setter
-    def summary_description(self, summary: str):
-        self._summary_description = summary
 
 
 def create_version_difference_no_diff(v1: str | None, v2: str | None) -> VersionsDifference:
@@ -359,19 +236,3 @@ def classify_pypi_specifier(spec: str | None) -> ConstraintType:
     if _PYPI_EXACT_PIN.fullmatch(s):
         return ConstraintType.PINNED
     return ConstraintType.NARROWED
-
-
-def sort_versions[VersionType: (PackageVersion, RepositoryVersion)](
-    versions: list[VersionType], comparator: Callable
-) -> list[VersionType]:
-    """
-    Sorts a list of semantically versioned objects.
-
-    Args:
-        versions: List of PackageVersion or RepositoryVersion objects
-        comparator: Comparison function that takes two version strings
-
-    Returns:
-        Sorted list of the same type as input
-    """
-    return sorted(versions, key=cmp_to_key(lambda v1, v2: comparator(v1.version, v2.version)))

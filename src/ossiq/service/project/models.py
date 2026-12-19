@@ -25,9 +25,8 @@ from ossiq.domain.project import ConstraintSource, InstalledCopy, PeerRequiremen
 from ossiq.domain.provenance import ProvenanceFacts, SourceLevel
 from ossiq.domain.repository import Repository
 from ossiq.domain.update_plan import PeerRepair, RecommendationReason, TransitiveImpact
-from ossiq.domain.version import VersionsDifference
+from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.risk.maintenance import DeprecationEvidence, MaintenanceAssessment
-from ossiq.service.common import package_versions
 from ossiq.service.library_scan import UpgradePath
 from ossiq.service.project.epss import ProjectEpss
 from ossiq.service.project.stability import ProjectStability, RemoteMaintenance, RepositoryStability, TriageResult
@@ -290,7 +289,7 @@ class PrefetchedData:
 
     packages_info: dict[str, Package]
     cve_map: dict[tuple[str, str], set[CVE]]
-    versions_since_map: dict[tuple[str, str], list[package_versions.PackageVersion]]
+    versions_since_map: dict[tuple[str, str], list[PackageVersion]]
     repositories_info: dict[str, Repository]
     commits: dict[str, list[dict]] = field(default_factory=dict)
     """Repo URL -> last 100 commits (event-censored sample), feeding the gap-based stability

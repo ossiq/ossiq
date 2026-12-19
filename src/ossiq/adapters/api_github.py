@@ -2,15 +2,10 @@
 Implementation of SourceCodeApiClient for Github
 """
 
-import datetime
-import itertools
 import logging
-import re
-from collections.abc import Callable, Iterable
 
 import requests
 
-from ossiq.clients.batch import is_rate_limit_response
 from ossiq.clients.client_github import (
     BatchClient,
     GithubBranchControlsBatchStrategy,
@@ -26,18 +21,14 @@ from ossiq.settings import Settings
 
 # from ossiq.clients.github import GithubSession
 from ..domain.common import (
-    VERSION_DATA_SOURCE_GITHUB_RELEASES,
-    VERSION_DATA_SOURCE_GITHUB_TAGS,
     RateLimitBudget,
     RepositoryProvider,
     SourceFetch,
     combine_statuses,
     merge_diagnostics,
 )
-from ..domain.exceptions import GithubRateLimitError
 from ..domain.provenance import SourceLevel
 from ..domain.repository import Repository
-from ..domain.version import Commit, PackageVersion, RepositoryVersion, User, sort_versions
 from .api_interfaces import AbstractSourceCodeProviderApi
 
 logger = logging.getLogger(__name__)
@@ -68,189 +59,6 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
 
     def __repr__(self):
         return "<SourceCodeProviderApiGithub instance>"
-
-    def extract_next_url(self, link_header: str | None):
-        """
-        Parse header <https://api.github.com/repositories/47118129/tags?page=2>;
-            rel="next" and extract URL
-        """
-        if link_header is None:
-            return None
-
-        match = re.search(r"<(.*?)>; rel=\"next\"", link_header)
-        if match:
-            return match.group(1)
-
-        return None
-
-    def make_github_api_request(self, url: str, timeout: int = 15) -> tuple[str | None, dict]:
-        """
-        Make a request to the GitHub API and properly handle pagination
-        """
-        response = self.session.get(url, timeout=timeout)
-
-        # Basically let user know that we're done here with Github.
-        # Plain 403s (org PAT restrictions, blocked repos) are not rate limits
-        # and fall through to raise_for_status below.
-        if response.status_code == 403 and is_rate_limit_response(response):
-            remaining_rate_limit = response.headers.get("x-ratelimit-remaining", "N/A")
-
-            try:
-                reset_rate_limit_time = datetime.datetime.fromtimestamp(
-                    int(response.headers.get("x-ratelimit-reset", "N/A"))
-                ).isoformat()
-            except (ValueError, TypeError):
-                reset_rate_limit_time = "N/A"
-
-            total_rate_limit = response.headers.get("x-ratelimit-limit", "N/A")
-
-            raise GithubRateLimitError(
-                remaining=remaining_rate_limit,
-                total=total_rate_limit,
-                reset_time=reset_rate_limit_time,
-            )
-
-        response.raise_for_status()
-
-        return self.extract_next_url(response.headers.get("Link", None)), response.json()
-
-    def paginate_github_api_request(self, url: str) -> Iterable[dict]:
-        """
-        Paginate responses from Github API
-        """
-        next_url = url
-
-        while next_url:
-            next_url, data = self.make_github_api_request(next_url)
-            yield from data
-
-    def load_releases(self, repository: Repository, versions_set: set[str]) -> Iterable[RepositoryVersion]:
-        """
-        Fetch releases from a GitHub repo that match the provided versions.
-        """
-        url = f"{self.api_url}/repos/{repository.owner}/{repository.name}/releases"
-
-        n = 0
-        # NOTE: we need to pull all the releases we're interested in and then break iteration
-        for release in self.paginate_github_api_request(url):
-            normalized_tag = release["tag_name"]
-            if normalized_tag in versions_set:
-                yield RepositoryVersion(
-                    version_source_type=VERSION_DATA_SOURCE_GITHUB_RELEASES,
-                    version=normalized_tag,
-                    ref_name=release["tag_name"],
-                    release_name=release["name"],
-                    release_notes=release.get("body", None),
-                    source_url=release["html_url"],
-                    patch_url=None,
-                    commits=None,
-                    ref_previous=None,
-                )
-                n += 1
-
-            if n == len(versions_set):
-                break
-
-    def load_commits_between_refs(
-        self, repository: Repository, start_ref: str | None, end_ref: str | None
-    ) -> tuple[str, list[Commit]] | tuple[None, None]:
-        """
-        Load commits between two git references (tags/commits) and its patch URL.
-
-        NOTE: A potential optimization is to pull all commits between the oldest and
-        newest versions in one API call, then associate them with tags client-side.
-        This would reduce API calls but increase complexity.
-        """
-
-        if start_ref or not end_ref:
-            return None, None
-
-        compare_url = f"{self.api_url}/repos/{repository.owner}/{repository.name}/compare/{start_ref}...{end_ref}"
-
-        _, compare_data = self.make_github_api_request(compare_url)
-
-        commits_raw = compare_data.get("commits", [])
-        commits = []
-
-        for commit_data in commits_raw:
-            commit = commit_data["commit"]
-            author, committer = commit_data.get("author"), commit_data.get("committer")
-
-            author_user = None
-            if author and commit.get("author"):
-                author_user = User(
-                    id=author.get("id"),
-                    username=author.get("login"),
-                    profile_url=author.get("html_url"),
-                    display_name=commit["author"].get("name"),
-                    email=commit["author"].get("email"),
-                )
-
-            committer_user = None
-            if committer and commit.get("committer"):
-                committer_user = User(
-                    id=committer.get("id"),
-                    username=committer.get("login"),
-                    profile_url=committer.get("html_url"),
-                    display_name=commit["committer"].get("name"),
-                    email=commit["committer"].get("email"),
-                )
-
-            commits.append(
-                Commit(
-                    sha=commit_data["sha"],
-                    message=commit["message"],
-                    author=author_user,
-                    committer=committer_user,
-                    authored_at=commit.get("author", {}).get("date"),
-                    committed_at=commit.get("committer", {}).get("date"),
-                )
-            )
-
-        return str(compare_data.get("patch_url")), commits
-
-    def get_diff_for_version(self, repository: Repository, repository_version: RepositoryVersion) -> RepositoryVersion:
-        """
-        Pull commits associated with the given RepositoryVersion by
-        comparing it to its previous ref.
-        """
-
-        patch_url, commits = self.load_commits_between_refs(
-            repository,
-            repository_version.ref_previous,
-            repository_version.ref_name,
-        )
-
-        repository_version.patch_url = patch_url
-        repository_version.commits = commits
-
-        return repository_version
-
-    def load_versions_from_tags(self, repository: Repository, versions_set: set[str]) -> Iterable[RepositoryVersion]:
-        """
-        Fetch tags from a GitHub repo and convert them to RepositoryVersion objects.
-        """
-        url = f"{self.api_url}/repos/{repository.owner}/{repository.name}/tags"
-
-        n = 0
-        for tag in self.paginate_github_api_request(url):
-            version = tag["name"]
-            if version in versions_set:
-                source_url = f"{repository.html_url}/releases/tag/{tag['name']}"
-                yield RepositoryVersion(
-                    version_source_type=VERSION_DATA_SOURCE_GITHUB_TAGS,
-                    version=version,
-                    ref_name=tag["name"],
-                    release_name=None,
-                    source_url=source_url,
-                    commits=None,
-                    ref_previous=None,
-                    release_notes=None,
-                    patch_url=None,
-                )
-                n += 1
-            if n == len(versions_set):
-                break
 
     def repositories_info_batch(self, repo_urls: list[str]) -> SourceFetch[dict[str, Repository]]:
         """
@@ -401,67 +209,3 @@ class SourceCodeProviderApiGithub(AbstractSourceCodeProviderApi):
             pre-flight check that fails is one less thing to report, never a failed scan.
         """
         return fetch_rate_limit(self.session, api_url=self.api_url)
-
-    def repository_info(self, repository_url: str | None) -> Repository:
-        """
-        Extract GitHub repository info from a given github URL.
-        """
-        if repository_url is None:
-            raise ValueError("Repository URL cannot be None")
-        owner, repo_name = repo_owner_name(repository_url)
-
-        # Fetch repository details to get the description
-        repo_api_url = f"{self.api_url}/repos/{owner}/{repo_name}"
-        _, repo_data = self.make_github_api_request(repo_api_url)
-
-        return Repository(
-            provider=RepositoryProvider.PROVIDER_GITHUB,
-            name=repo_name,
-            owner=owner,
-            description=repo_data.get("description"),
-            html_url=f"https://github.com/{owner}/{repo_name}",
-        )
-
-    def repository_versions(
-        self,
-        repository: Repository,
-        package_versions: list[PackageVersion],
-        comparator: Callable,
-    ) -> Iterable[RepositoryVersion]:
-        """
-        Pull versions info available from the given repository. Github releases
-        is the default way to get it, then fallback to tags.
-        """
-        versions_set = {pv.version for pv in package_versions}
-
-        # 1. Try loading from releases first, as they contain more metadata.
-        releases = list(self.load_releases(repository, versions_set))
-
-        released_versions = releases
-
-        # 2. If some versions were not found as releases, fall back to checking tags.
-        # This handles cases where a version is tagged but not formally released.
-        if len(releases) != len(versions_set):
-            released_versions_set = {rv.version for rv in releases}
-            missing_versions = versions_set - released_versions_set
-            tags_as_versions = self.load_versions_from_tags(repository, missing_versions)
-            released_versions = list(itertools.chain(releases, tags_as_versions))
-
-        # 3. Sort all found versions semantically.
-        versions = sort_versions(released_versions, comparator=comparator)
-        if not versions:
-            return
-
-        # 4. The first (oldest) version is our baseline; yield it as is.
-        yield versions[0]
-
-        # 5. For all subsequent versions, calculate the commit difference from the previous one.
-        for version_from, version_to in itertools.zip_longest(versions, versions[1:]):
-            if not version_to:
-                break
-
-            version_to.ref_previous = version_from.ref_name
-
-            version_to_with_diff = self.get_diff_for_version(repository, version_to)
-
-            yield version_to_with_diff

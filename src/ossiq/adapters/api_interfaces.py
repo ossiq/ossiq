@@ -7,7 +7,7 @@ from __future__ import annotations
 import abc
 import copy
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from ossiq.clients.batch import BatchRunSummary
 from ossiq.domain.common import (
@@ -30,7 +30,6 @@ from ossiq.settings import Settings
 from ossiq.solver.ports import RegistryReader
 
 from ..domain.repository import Repository
-from ..domain.version import PackageVersion, RepositoryVersion
 
 
 class AbstractSourceCodeProviderApi(abc.ABC):
@@ -44,18 +43,8 @@ class AbstractSourceCodeProviderApi(abc.ABC):
     """
 
     @abc.abstractmethod
-    def repository_info(self, repository_url: str | None) -> Repository:
-        raise NotImplementedError
-
-    @abc.abstractmethod
     def repositories_info_batch(self, repo_urls: list[str]) -> SourceFetch[dict[str, Repository]]:
         """Fetch metadata for multiple repos in parallel. Returns url -> Repository."""
-        raise NotImplementedError
-
-    @abc.abstractmethod
-    def repository_versions(
-        self, repository: Repository, package_versions: list[PackageVersion], comparator: Callable
-    ) -> Iterable[RepositoryVersion]:
         raise NotImplementedError
 
     @abc.abstractmethod
