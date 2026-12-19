@@ -54,7 +54,7 @@ The scan works when it finishes without "Registry Refused Access".
 
 ```{important}
 With one registry for everything, OSS IQ can't tell your own packages from public ones. It treats
-every package as public, and sends its name to OSV, GitHub and changelog IQ. List your own packages
+every package as public, and sends its name to OSV and changelog IQ. List your own packages
 under `registries.private-packages` to keep their names on your registry. See
 [Keep a package name private, or share it](#keep-a-package-name-private-or-share-it).
 ```
@@ -72,7 +72,7 @@ with a `@scope:registry` line:
 
 OSS IQ asks `npm.pkg.github.com` for every `@acme/*` package, with that token, and npmjs for the
 rest. The token never goes to npmjs. The report names the scope's packages as private, because their
-names stayed off OSV, GitHub and changelog IQ:
+names stayed off OSV and changelog IQ:
 
 ```text
   ! Private packages are not checked against public advisories, so a clean result for them means nothing: @acme/lib, @acme/secret. To check them, add `osv` to `registries.share-private-names-with` in `.ossiq.yaml`.
@@ -243,8 +243,8 @@ registries:
 - `private-packages` keeps a name private even when a public copy exists.
 - `public-packages` clears a routed name, so OSS IQ checks its advisories, repository and changelog
   like any public package.
-- `share-private-names-with` takes `osv`, `changelog-iq`, `github` and `downloads`. It is empty by
-  default.
+- `share-private-names-with` takes `osv`, `changelog-iq` and `downloads`. It is empty by default. A
+  `github` entry is accepted and ignored: a scan sends GitHub nothing.
 
 [What leaves your machine](../reference/configuration.md#what-leaves-your-machine) lists what each
 service receives.

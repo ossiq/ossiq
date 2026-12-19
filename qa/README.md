@@ -14,7 +14,6 @@ Pre-release validation process for ossiq. One person, under 45 minutes.
 | [06-transitive-impacts.md](manual/06-transitive-impacts.md) | `--security`/`--full` flags, impact sub-rows, update command | TC-T01–T07 |
 | [07-update-command.md](manual/07-update-command.md) | `update plan`/`execute`, `--pin-all`, `--rewrite-versions`, `--ignore`, UV specifier rewrite, NPM helpers | TC-U01–U21 |
 | [10-llm-integration.md](manual/10-llm-integration.md) | `install skills`, the MCP server, the agent JSON contract, the MCP login challenge | TC-L01–L10 |
-| [11-github-login.md](manual/11-github-login.md) | `auth login`/`status`/`logout`, the scan's login prompt, opt-outs, no secret store | TC-O01–O11 |
 | [12-private-registries.md](manual/12-private-registries.md) | Scans against Artifactory, GitHub Packages and GitLab.com: logins, refusals, private names, the CI snippets in the docs | TC-R01–R06 |
 | [release-checklist.md](manual/release-checklist.md) | Abbreviated checklist for GitHub Issues | — |
 
@@ -55,9 +54,9 @@ The projects live in `testdata/regression/update-strategies/<name>/`: a real man
 with deliberately old dependencies, plus an `expectations.toml` that records, per package and per
 tier, what OSS IQ should recommend and why that package is in the fixture. Each project pins
 `--cutoff-date`, so releases published later are invisible and the expected versions hold for
-good. The script also pins the cooldown, passes an empty `--config`, `--no-stability` (GitHub
+good. The script also pins the cooldown, passes an empty `--config`, `--no-stability` (this week's
 maintenance state can't be frozen) and `--no-probe-runtime` (the manifest's `engines` /
-`requires-python` floor decides), and strips other `OSSIQ_*` variables from the environment. That
+`requires-python` floor decides), and strips every `OSSIQ_*` variable from the environment. That
 leaves two things that can move a result: OSS IQ's code, and the advisory databases.
 
 ### Running it
@@ -70,8 +69,7 @@ just qa-strategies --fresh                           # --no-cache: live registry
 just qa-strategies --ossiq-cmd "uvx --from dist/ossiq-X.Y.Z-py3-none-any.whl ossiq"   # a built wheel
 ```
 
-It needs network, a GitHub login (`uv run ossiq auth login`, or `OSSIQ_GITHUB_TOKEN` in the
-environment or your ossiq config file), and `npm` / `uv` on `PATH` unless you pass `--skip-apply`.
+It needs network, and `npm` / `uv` on `PATH` unless you pass `--skip-apply`.
 A full run takes about a minute with a warm cache.
 For a release, run it with `--fresh` against the built artifact.
 
@@ -102,8 +100,7 @@ check is listed below the matrix.
 | `XPASS` | A `known_issue` cell no longer fails: remove the marker | no |
 | `WARN` | Advisory IDs for an installed version changed since the expectations were written | no |
 
-Exit status 2 means the run couldn't start: invalid `expectations.toml`, `npm`/`uv` missing, or
-a GitHub login still pending.
+Exit status 2 means the run couldn't start: invalid `expectations.toml`, or `npm`/`uv` missing.
 
 Logs go to `qa_logs/update_strategies/<timestamp>/`: `summary.log`, `report.json` (every
 observation and check, for diffing two runs), and `<fixture>/<tier>/` with each command's
@@ -173,8 +170,7 @@ yourself. The matrix shows what OSS IQ does, not what it should do.
 
 `just qa` runs against synthetic `testdata/` and can't catch what only the real CLI, the real
 registries and the real package managers produce. `qa/smoke_matrix.py` is the regression engine for
-that: it automates the cases from `qa/manual/` that don't need a browser, a person or a GitHub
-login. It runs `ossiq` against tiny projects (one or two dependencies, locked at an old version) and
+that: it automates the cases from `qa/manual/` that don't need a browser or a person. It runs `ossiq` against tiny projects (one or two dependencies, locked at an old version) and
 checks what it printed and what it left in the manifest, lockfile and export. It covers `status`,
 `plan`, `apply`, `add`, `export`, and `ossiq upgrade` (console, `--interactive` and the
 `--format agent` loop a coding agent runs) on npm, pnpm and uv, plus pip and pylock projects, which
@@ -194,10 +190,7 @@ just qa-matrix --dry-run                         # list the cases and their comm
 just qa-matrix --parallel 1                      # if "database is locked" shows up in a log
 ```
 
-`OSSIQ_GITHUB_TOKEN` is optional. Without it GitHub data is rate-limited and some maintenance
-signals are missing; the cases don't depend on them. When the environment doesn't set it, the runner
-takes it from your ossiq config file. It is handed to docker by name, so its value is never in a
-command line or a log. Exit status: 0 when no case failed, 1 when one did, 2 when the run
+Exit status: 0 when no case failed, 1 when one did, 2 when the run
 couldn't start (invalid `cases.toml`, unknown case id, image not built).
 
 ### Why the assertions look the way they do
@@ -257,7 +250,7 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `npm-upgrade`, `pnpm-upgrade` | `semver ^5.7.1` (CVE), `escape-string-regexp ^4.0.0`; `test.js` and `fix/test.js` | two upgrade steps: one that passes, one that breaks the test at the latest tier |
 | `uv-upgrade` | `idna~=3.4` (CVE), `packaging~=21.3`; `check.py` and `fix/check.py` | the same two steps for uv |
 | `mixed` | an npm and a uv project in one directory | `--registry-type` |
-| `empty` | nothing | "Unable to identify Package Manager", and the `install` / `auth` commands |
+| `empty` | nothing | "Unable to identify Package Manager", and the `install` commands |
 
 ### Upgrade cases
 
@@ -390,19 +383,18 @@ and starts two containers on it, three when a selected case names the `nexus` sc
 | Name on the network | What it is |
 |---|---|
 | `verdaccio` and `acme` | The npm registry: Verdaccio 7.1.2 with no uplinks, over storage the host wrote, with each release published at its age. `acme` is the same server under a second host, so a scope routed there gets its own token. `@acme/*` needs a login, and `@acme/secret` needs alice (the cases register alice and bob through the registry's own API, so no token is committed) |
-| `pypi` and `mocks` | One container running `qa/services/serve.py`. For `pypi`: PEP 691 index pages with upload times and PyPI's JSON API, over wheels that pypiserver serves. For `mocks`: OSV, EPSS, pypistats and npm download counts, and a 404 for GitHub and changelog IQ, since the scenarios name no repository |
+| `pypi` and `mocks` | One container running `qa/services/serve.py`. For `pypi`: PEP 691 index pages with upload times and PyPI's JSON API, over wheels that pypiserver serves. For `mocks`: OSV, EPSS, pypistats and npm download counts, and changelog IQ's bulk repository answer (`no_repository` for every name, with a 404 for its other routes) |
 | `acme-pypi` | The same container, as a private index laid out the way GitLab's is: every request needs the login `ci` / `acme-pypi-pass`, the Simple page is HTML with no upload times, the wheels sit outside the index path and are read by Range request, and there is no JSON API. It holds the `acme-*` packages, which the public host has never heard of |
 | `nexus` | Nexus Repository Community Edition 3.99.0, loaded through its REST API once it answers (about 20 s): `npm-all` and `pypi-all`, each a group of a `-private` hosted repository (`@acme/*`, `acme-*`) and a `-public-copy` one, behind npm's token realm with anonymous access off. alice reads everything; a content selector refuses bob `@acme/nexus-secret` with a 403. The setup accepts the Community Edition EULA in each run's container, which Nexus requires before any upload |
 
-Each step of a scenario case joins that network. The case gets no GitHub token and
-`OSSIQ_GITHUB_AUTH=off`. Its steps get the mock endpoints in `OSSIQ_*_API_URL` variables, and the
+Each step of a scenario case joins that network. Its steps get the mock endpoints in `OSSIQ_*_API_URL` variables, and the
 case keeps its own HTTP cache in its HOME instead of the shared `ossiq-qa-cache` volume. The registries are not passed in. OSS IQ finds
 them where a user's project names them: `.npmrc` for npm and pnpm, `[[tool.uv.index]]` for uv and
 `PIP_INDEX_URL` for pip. A call to any other host can't connect, so the scan reports that source as
 missing, and the case's checks fail.
 
 `mocks` also records each package name a client sends to a public service: OSV, pypistats, npm
-download counts, GitHub, changelog IQ and the `pypi` host. `GET http://mocks:8080/_received` returns
+download counts, changelog IQ and the `pypi` host. `GET http://mocks:8080/_received` returns
 the names the calling container sent, one `service:name` per line, and forgets them. A step that
 must not leak a name empties the list, scans, then fails when `grep acme` finds the name in it.
 
@@ -469,8 +461,7 @@ changing `src/`.
 
 Not automatable here: everything in a browser (TC-H02, H03, H07-H13), a live agent (TC-L09: the
 `*-upgrade-agent-loop` cases replay the contract and the `skill-*` cases follow the skills with a
-scripted agent, but no model runs; `just skill-intent` asks one), the GitHub device flow and
-keyring (TC-L10, O02-O05, O07, O09, O11), hosted registries (TC-R01 to R06; the `scoped-*`,
+scripted agent, but no model runs; `just skill-intent` asks one), hosted registries (TC-R01 to R06; the `scoped-*`,
 `private-*` and `nexus-*` cases check the same rules against Verdaccio, Nexus and a GitLab-style mock), the published npm package (TC-L12), constraint widening
 that needs a major release that doesn't exist yet (TC-C11), a release appearing between two upgrade
 commands (`npm-peer-pair-resync` reaches the same "versions to install changed since the preview"

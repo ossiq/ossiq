@@ -790,18 +790,13 @@ docker build -t ossiq/ossiq-cli:test --build-arg TAG_VERSION=0.1.13 .
 docker run --rm ossiq/ossiq-cli:test --help
 docker run --rm ossiq/ossiq-cli:test status --help
 
-# Test token validation (should fail gracefully with helpful message)
-docker run --rm ossiq/ossiq-cli:test status /project
-
 # Test an actual scan against a project
 docker run -t --rm \
-  -e OSSIQ_GITHUB_TOKEN=$(gh auth token) \
   -v ./testdata/npm/project1:/project:ro \
   ossiq/ossiq-cli:test status /project
 
 # Test HTML report generation
 docker run --rm \
-  -e OSSIQ_GITHUB_TOKEN=$(gh auth token) \
   -v ./testdata/npm/project1:/project:ro \
   -v $(pwd)/reports:/output \
   ossiq/ossiq-cli:test html -o /output/report.html /project

@@ -45,7 +45,7 @@ would send every name to the public registry.
 
 ## How a package name becomes private
 
-OSS IQ keeps a package's name off OSV, GitHub, changelog IQ and download counts when:
+OSS IQ keeps a package's name off OSV, changelog IQ and download counts when:
 
 - your config routes it to a registry of its own: an npm scope with `@scope:registry`, a Python
   package pinned to an index, or one that an extra index serves;

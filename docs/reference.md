@@ -16,7 +16,7 @@ see [Explanation](explanation/index.md).
 | Page | Look here for |
 |---|---|
 | [Commands](reference/commands.md) | Every command, with its arguments, options and exit codes |
-| [Configuration](reference/configuration.md) | Global flags, `OSSIQ_*` environment variables, the config file, GitHub tokens, and the hosts a scan calls. Private registries have [their own section](private-registries/index.md) |
+| [Configuration](reference/configuration.md) | Global flags, `OSSIQ_*` environment variables, the config file, and the hosts a scan calls. Private registries have [their own section](private-registries/index.md) |
 
 ```{toctree}
 :hidden:
@@ -79,7 +79,6 @@ reference/stability
 |---|---|
 | An option such as `--update-strategy` or `--pin-all` | [Commands](reference/commands.md) |
 | An exit status, such as 75 | [Exit codes](reference/commands.md#exit-codes) |
-| `OSSIQ_GITHUB_TOKEN`, or a question about which token a scan uses | [Token precedence](reference/configuration.md#token-precedence) |
 | A label under *What's Next* | [What's Next labels](reference/reports.md#whats-next-labels) |
 | `[NO RESOLUTION]`, `↳ ⚠` or another row under a package | [Sub-rows](reference/reports.md#sub-rows) |
 | `--silent`, `--show-progress`, or a step list that is missing | [Progress display](reference/reports.md#progress-display) |

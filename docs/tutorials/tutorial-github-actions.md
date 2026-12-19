@@ -83,8 +83,6 @@ jobs:
         run: pip install ossiq
 
       - name: Run OSS IQ scan
-        env:
-          OSSIQ_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ossiq export \
             --output=ossiq-report.json \
@@ -141,9 +139,8 @@ This workflow:
 
 1. **Triggers on pull requests** to the main branch
 2. **Installs OSS IQ** using pip
-3. **Passes the workflow's built-in token** as `OSSIQ_GITHUB_TOKEN`, so there is no secret to
-   create. GitHub allows this token 1,000 API requests an hour per repository, and OSS IQ never
-   starts a GitHub login in CI
+3. **Needs no token or secret.** The scan reads the registry, OSV, EPSS and
+   [changelog IQ](https://changelogiq.dev/), none of which asks for a login
 4. **Exports a JSON report** containing all dependency metrics
 5. **Uploads the report** as a build artifact for later review
 6. **Checks for CVEs** and fails the build if any are found

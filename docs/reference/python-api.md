@@ -133,7 +133,7 @@ The analysis record for one package. Each entry in the three package lists of a 
 | `triage` | `TriageResult \| None` | Recommended action from the EPSS and maintenance matrix |
 | `stability` | `RepositoryStability \| None` | Commit-gap and engagement-flow signals. `None` when no commit was sampled |
 | `deprecation` | `DeprecationEvidence \| None` | End-of-life markers found in registry and repository metadata |
-| `signal_coverage` | `SignalCoverage` | Whether the GitHub activity channels could be read for this package |
+| `signal_coverage` | `SignalCoverage` | Whether changelog IQ could read this package's repository signals |
 | `days_since_push` | `int \| None` | Days since the last push to the upstream repository |
 | `runs_code_at_install` | `bool \| None` | Installing the version executes code (a build backend, an npm lifecycle script) |
 | `install_execution_reason` | `str \| None` | What indicated `runs_code_at_install` |
@@ -150,12 +150,8 @@ also construct `Settings(...)` directly, which reads only the environment.
 
 | Field | Default | Description |
 |---|---|---|
-| `github_token` | `None` | GitHub token for repository enrichment. Set it with `OSSIQ_GITHUB_TOKEN`, or leave it unset and log in with [`ossiq auth login`](#auth) |
-| `github_auth` | `auto` | `auto` offers a GitHub login when no token is found; `off` never does |
-| `github_client_id` | OSS IQ's OAuth app | Client ID of the GitHub OAuth app used for login (public, not a secret) |
 | `cache_destination` | `~/.config/ossiq/cache.sqlite3` | Path to the SQLite HTTP cache |
-| `cache_ttl` | `24` | Hours to keep cached GitHub, EPSS and download-count responses. Every other response, such as a registry's or OSV's, is kept for at most 30 minutes |
-| `stability_cache_ttl` | `168` | Hours to keep GitHub stability data (commits, activity, README) |
+| `cache_ttl` | `24` | Hours to keep cached EPSS, download-count and changelog IQ verdict responses. Every other response, such as a registry's or OSV's, is kept for at most 30 minutes |
 | `verbose` | `False` | Emit detailed progress output |
 | `debug` | `False` | Enable debug logging |
 | `traceback` | `False` | Show full traceback on error instead of logging to file |
@@ -166,15 +162,13 @@ also construct `Settings(...)` directly, which reads only the environment.
 | `pypi_extra_index_urls` | none | PyPI Simple API URLs asked for every package before the default one |
 | `osv_api_url` | `https://api.osv.dev/v1` | OSV API base URL |
 | `epss_api_url` | `https://api.first.org/data/v1/epss` | EPSS API URL |
-| `github_api_url` | `https://api.github.com` | GitHub API base URL. The login still uses github.com |
 | `changelogiq_api_url` | `https://api.changelogiq.dev` | changelog IQ API base URL |
 | `pypistats_api_url` | `https://pypistats.org/api` | pypistats API base URL |
 | `npm_downloads_api_url` | `https://api.npmjs.org/downloads` | npm download counts API base URL |
 | `skip_pypi_enrichment` | `False` | Disable PyPI metadata fetching for transitive constraint enrichment |
 | `cutoff_date` | `None` | Treat versions published after this date as invisible |
 | `cooldown_period` | `7` | Days a new version must age before the solver recommends it |
-| `stability` | `True` | Measure upstream repository stability |
-| `stability_responsiveness` | `None` | The GraphQL engagement-flow channel. `None` means on when a GitHub token is available |
+| `stability` | `True` | Read the maintenance verdict of direct dependencies from changelog IQ |
 | `probe_runtime` | `True` | Detect the installed Python, Node.js and npm or pnpm versions |
 | `engine_versions` | `{}` | Runtime versions to check against in place of the probe, for example `{"node": "20.11.0"}` |
 | `runtime_unknown` | `False` | Treat the runtime as unknown: no probe, no provided version, the project's declared floor only |

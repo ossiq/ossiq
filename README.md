@@ -50,23 +50,6 @@ To check an artifact before you run it, see
 [Verifying a release](https://ossiq.dev/how-to/verifying-a-release.html). The Docker image
 installs from PyPI and sits outside that chain.
 
-## Log in to GitHub
-
-OSS IQ reads repository details from GitHub, and with `--disable-ossiq-api` also commits and activity,
-so a full scan can need hundreds of API requests.
-Log in once to raise GitHub's limit from 60 requests an hour to 5,000:
-
-```bash
-ossiq auth login
-```
-
-Open the URL it prints, enter the code, and approve **OSS IQ**. The token goes to your operating
-system's secret store (macOS Keychain, Windows Credential Manager or Secret Service on Linux),
-never to a file. It has no scopes, expires after 8 hours, and refreshes by itself.
-
-In CI and containers, set `OSSIQ_GITHUB_TOKEN` instead. See
-[Log in to GitHub](https://ossiq.dev/how-to/github-login.html) for CI, agents and troubleshooting.
-
 ## Five questions, one command each
 
 | Question | Command | What you get |
@@ -126,8 +109,6 @@ with four read-only tools:
 | `ossiq_evaluate_updates` | Which existing dependencies should I update, and in what order? |
 | `ossiq_update_context` | What breaks if I move this package to a specific version, and is there a better one? |
 
-If the agent needs a GitHub login, it shows you the code and retries after you approve.
-
 ## Supported ecosystems
 
 | Ecosystem | Supported | Not yet |
@@ -135,11 +116,14 @@ If the agent needs a GitHub login, it shows you the code and retries after you a
 | JavaScript | [npm](https://docs.npmjs.com/cli/v11/commands/npm) (`package.json` + `package-lock.json`), [pnpm](https://pnpm.io/) (`package.json` + `pnpm-lock.yaml`) | [Yarn](https://yarnpkg.com/): read as an npm project, without `yarn.lock` |
 | Python | [uv](https://docs.astral.sh/uv/) (`pyproject.toml` + `uv.lock`), [pip lock](https://pip.pypa.io/en/stable/cli/pip_lock/) (`pylock.toml`), [pip](https://pip.pypa.io/en/stable/reference/requirements-file-format/) (`requirements.txt`) | [Poetry](https://python-poetry.org/): export to `pylock.toml` instead |
 
-Data comes from [OSV](https://osv.dev/), the [npm registry](https://www.npmjs.com/),
-[PyPI](https://pypi.org/) and [GitHub](https://github.com/). The look-alike check in `ossiq check` and
-`ossiq add` compares a new name with the 5,000 most-downloaded packages of each registry, taken from
-[top-pypi-packages](https://github.com/hugovk/top-pypi-packages) for PyPI and
-[npm-high-impact](https://github.com/wooorm/npm-high-impact) for npm.
+Data comes from the [npm registry](https://www.npmjs.com/) and [PyPI](https://pypi.org/) (or the registry
+your project installs from), [OSV](https://osv.dev/) for vulnerabilities,
+[EPSS](https://www.first.org/epss/) for how likely a CVE is to be exploited, and
+[changelog IQ](https://changelogiq.dev/) (`api.changelogiq.dev`). changelog IQ serves each package's
+repository facts, the maintenance verdict of your direct dependencies, upgrade changelogs and the
+look-alike check of `ossiq check` and `ossiq add`, so OSS IQ calls no source host such as GitHub and
+needs no login. It receives package names, and version ranges for changelogs; private names are held back. See
+[Data sources](https://ossiq.dev/reference/configuration.html#data-sources).
 
 OSS IQ scans a project against the mirror or private registry it installs from. It reads the
 registry and its login where your package manager does:
@@ -155,7 +139,6 @@ See [Private registries](https://ossiq.dev/private-registries/index.html), and w
 ## Documentation
 
 - [Getting started](https://ossiq.dev/getting-started.html)
-- [Log in to GitHub](https://ossiq.dev/how-to/github-login.html)
 - [Set a supply-chain policy](https://ossiq.dev/how-to/set-a-supply-chain-policy.html)
 - [Upgrade one package at a time](https://ossiq.dev/how-to/upgrade-step-by-step.html)
 - [Private registries](https://ossiq.dev/private-registries/index.html): Artifactory, Nexus, GitHub Packages,

@@ -141,7 +141,7 @@ contains `<` counts as `NARROWED`.
 | `is_yanked` | The installed version was yanked or unpublished |
 | `is_deprecated` | The installed version, or the whole package, is deprecated or archived |
 | `is_package_unpublished` | The whole package was removed from the registry (npm only) |
-| `is_private` | The project keeps the package's name off public services such as OSV, GitHub and changelog IQ (see [What leaves your machine](configuration.md#what-leaves-your-machine)). Its `cve` list is empty because OSS IQ didn't look, not because it found nothing, unless the project shares private names with `osv`. Schema `1.8` |
+| `is_private` | The project keeps the package's name off public services such as OSV and changelog IQ (see [What leaves your machine](configuration.md#what-leaves-your-machine)). Its `cve` list is empty because OSS IQ didn't look, not because it found nothing, unless the project shares private names with `osv`. Schema `1.8` |
 | `registry_status` | The registry's verdict on the whole package: `active`, `deprecated`, `archived` or `quarantined`. `null` when the registry gave none, which is not the same as `active`. npm reports `deprecated` when the `latest` release is deprecated; PyPI reports its [PEP 792](https://peps.python.org/pep-0792/) status |
 | `deprecation_message` | The maintainer's note (npm) or the index's stated reason (PyPI), verbatim. It often names the replacement |
 
@@ -172,7 +172,7 @@ contains `<` counts as `NARROWED`.
 | `unresolved_peers` | Peers the package declares that nothing installed *where the package looks* satisfies. Each has `package_name`, `spec`, `optional` and `installed_elsewhere` |
 | `policy_violations` | Why the installed version breaks the [supply-chain policy](../how-to/set-a-supply-chain-policy.md) in the config file, one reason per rule. Empty when it passes or no policy is set. Schema `1.7` |
 | `build_provenance` | *(full export, schema `1.7`)* How strong the registry's build evidence for the installed version is: `none`, `provenance` or `trusted-publisher`. `null` when the registry could not be read, which is not the same as `none` |
-| `source_level` | *(full export, schema `1.7`)* How well the package's GitHub repository protects its default branch, as it is now: `version-controlled`, `protected-history` or `reviewed`. `null` for transitive packages, repositories not on GitHub and lookups that failed |
+| `source_level` | *(full export, schema `1.7`)* How well the package's source repository protects its default branch, as changelog IQ last read it: `version-controlled`, `protected-history` or `reviewed`. `null` for transitive packages and repositories changelog IQ could not read |
 | `peer_repairs` (root) | How `ossiq apply` puts such peers back. Each has `package_name` and `suggested_constraint` to add to the manifest, `is_dev_dependency`, the `requirers` that need it, and `family_moves` |
 
 Both are empty for PyPI projects. See [Unresolved peers](#unresolved-peers).
@@ -236,8 +236,8 @@ object that answers "may I install this?". It carries no `next_action`. Read `ve
 | `warnings` | The rule ids that fired, such as `LOOKALIKE` |
 | `installed` | `add` only. The version asked of the package manager, or null when the package was blocked or no version was picked |
 
-`status` is `unknown` when changelog IQ gave no verdict. Its API is off, the package's repository is not
-on GitHub, the name is private, or the request failed. `check` and `add` exit with status 3 on `block`.
+`status` is `unknown` when changelog IQ gave no verdict. The run has `--cutoff-date` or `--no-stability`,
+it could not measure the package's repository, the name is private, or the request failed. `check` and `add` exit with status 3 on `block`.
 
 ### `next_action`
 
@@ -319,7 +319,7 @@ target you asked about against OSS IQ's own recommendation:
 ## MCP tools
 
 `ossiq mcp` serves four read-only tools. Every tool except `ossiq_check` requires `runtime`
-(see [Runtime](#runtime)). `ossiq_check` never scans the project, so it needs no runtime and no GitHub login.
+(see [Runtime](#runtime)). `ossiq_check` never scans the project, so it needs no runtime.
 
 | Tool | Answers | Required | Optional |
 |---|---|---|---|

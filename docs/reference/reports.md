@@ -61,7 +61,7 @@ Next**. `--full` adds the columns marked *(`--full`)* in the table, in the [full
 | Lag | *(`--full`)* Time between the installed and the latest version. Red when it exceeds `--lag-threshold-delta` (default `1y`). |
 | State | *(`--full`)* Maintenance-state verdict for the upstream repository: `maintained`, `winding_down`, `abandoned`, or `deprecated`. `—` when the package could not be assessed. See [Repository Stability](../explanation/repository-stability.md). |
 | Build | *(`--full`)* How the installed version was published, from the registry's own record: `L2` (a signed build attestation, published through trusted publishing), `L1` (a signed attestation, published with a token) or `L0` (none). `—` when the registry could not be read. Red with `✗` when it breaks a build rule of your [supply-chain policy](../how-to/set-a-supply-chain-policy.md). |
-| Source | *(`--full`)* How the package's GitHub repository protects its default branch, as it is now: `L3` (reviewed), `L2` (protected) or `L1` (vcs). `—` for a repository that is not on GitHub or could not be read. Red with `✗` when it breaks the source rule of your supply-chain policy. |
+| Source | *(`--full`)* How the package's source repository protects its default branch, as [changelog IQ](configuration.md#data-sources) last read it: `L3` (reviewed), `L2` (protected) or `L1` (vcs). `—` for a transitive dependency, or when it could not be read. Red with `✗` when it breaks the source rule of your supply-chain policy. |
 | What's Next | The single next action for this package. See [What's Next labels](#whats-next-labels). Blank when nothing is due. |
 
 ### Full listing
@@ -93,7 +93,7 @@ Below 120 columns the table merges three pairs of columns, *Mode Lag*, *CVE EPSS
 | Level | Src: the repository's default branch | Bld: how the release was published |
 |---|---|---|
 | `L0` | Not used | `none`: no provenance attestation |
-| `L1` | `vcs`: on GitHub, but a force-push or deletion is allowed | `attested`: a signed attestation, published with a token |
+| `L1` | `vcs`: a repository that allows a force-push or deletion | `attested`: a signed attestation, published with a token |
 | `L2` | `protected`: blocks force-pushes and deletion | `trusted`: attested and published through trusted publishing |
 | `L3` | `reviewed`: also requires a pull request with one approval | Not used |
 
@@ -388,14 +388,13 @@ When a step came back degraded, OSS IQ prints one line:
 [WARNING] Some data sources did not fully respond, so results may be incomplete. Run again with --verbose for the details.
 ```
 
-With `--verbose`, the warning names each degraded step and what caused it, and the API quota the scan ended on:
+With `--verbose`, the warning names each degraded step and what caused it, and any API quota a source reported:
 
 ```text
 [WARNING] Some data sources did not fully respond, so this report may be based on incomplete data:
-  - Fetching repository info and activity from GitHub: partial — 59 unreachable after retries
-  Counts are requests, not packages — one package can lose several.
-  Run `ossiq status --full` for the Upstream Signal Coverage panel, which names them.
+  - Reading repository facts from changelog IQ: partial — 59 answered with no data
+  Counts are requests or names that went unanswered.
+  Run `ossiq status --full` for the Upstream Signal Coverage panel, which names the packages.
 ```
 
-Both forms appear in every console mode in the table, including `--silent` and `upgrade`. A separate warning appears before the scan, in
-every mode, when GitHub's remaining quota does not cover what the scan needs.
+Both forms appear in every console mode in the table, including `--silent` and `upgrade`.

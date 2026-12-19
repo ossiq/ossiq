@@ -14,7 +14,7 @@ Three rules hold for every package manager:
 - **OSS IQ asks the registry your package manager installs from,** with the login it sends.
 - **OSS IQ never falls back to npmjs or pypi.org.** A registry that refuses every request stops the
   scan, and so does a registry URL OSS IQ can't ask.
-- **OSS IQ keeps private package names on your registry.** OSV, GitHub, changelog IQ and download
+- **OSS IQ keeps private package names on your registry.** OSV, changelog IQ and download
   counts receive them only if you allow it.
 
 Coding agents get the same behavior: `ossiq mcp` and the agent skill read the same config.
@@ -42,7 +42,7 @@ These limits matter most. [What OSS IQ doesn't support](limits.md) lists every o
   only indexes with a Simple API.
 - **Client certificates (mutual TLS)** and proxy or CA settings in `.npmrc` or pip's config. OSS IQ
   uses `HTTPS_PROXY` and `REQUESTS_CA_BUNDLE` from the environment instead.
-- **Public data for private packages.** A private package gets no CVE check, GitHub signals or
+- **Public data for private packages.** A private package gets no CVE check, repository facts or
   changelog unless you share its name with that service.
 - **A single registry can't mark your own packages private.** On one company registry, OSS IQ treats
   every package as public until you list yours under `registries.private-packages`.

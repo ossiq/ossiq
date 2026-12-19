@@ -61,13 +61,7 @@ Ready to contribute? Here's how to set up `ossiq` for local development.
    uv sync
    ```
 
-4. Set up required environment variables:
-
-   ```sh
-   export OSSIQ_GITHUB_TOKEN=$(gh auth token)
-   ```
-
-5. Turn on commit signing. `main` accepts only commits that GitHub shows as **Verified**. Add a
+4. Turn on commit signing. `main` accepts only commits that GitHub shows as **Verified**. Add a
    GPG or SSH signing key to your GitHub account by following
    [GitHub's guide on signing commits](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits).
    Then make git sign every commit, including the ones a rebase rewrites:

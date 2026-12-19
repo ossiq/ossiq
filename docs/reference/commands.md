@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: "Every ossiq command with its arguments, options and exit codes: status, info, check, add, update-context, plan, apply, upgrade, export, html, install skills, auth and mcp."
+description: "Every ossiq command with its arguments, options and exit codes: status, info, check, add, update-context, plan, apply, upgrade, export, html, install skills and mcp."
 ---
 
 # Commands
@@ -21,7 +21,6 @@ Every `ossiq` command, with its arguments, options and exit codes. Part of the
 | [`export`](#export) | Writes the scan as JSON | One `.json` file |
 | [`html`](#html) | Writes the scan as a self-contained HTML report | One `.html` file |
 | [`install skills`](#install-skills) | Sets up coding agents to call OSS IQ | Files under your home directory |
-| [`auth`](#auth) | Logs in to GitHub, shows the login, or removes it | The system secret store |
 | [`mcp`](#mcp) | Runs a local MCP server over stdio | Nothing |
 
 Global options, such as `--cooldown-period` and `--cutoff-date`, go before the command:
@@ -84,7 +83,7 @@ ossiq check [OPTIONS] PACKAGE [PROJECT_PATH]
 
 Returns one verdict for one package before you install it: `allow`, `warn` or `block`. It reads the
 registry, advisories, changelog IQ's maintenance verdict and the project's `.ossiq.yaml`. It does not
-scan the project and never waits for a GitHub login, so a coding agent can run it before every install.
+scan the project, so a coding agent can run it before every install.
 
 `PACKAGE` is a name or `name@range`, such as `left-pad`, `@scope/pkg@^2` or `requests@>=2,<3`.
 With a range, `check` judges the newest release inside it, and the version it prints comes from it.
@@ -240,7 +239,7 @@ stdout, and npm, uv and the test command write to stderr instead.
 | `--to NAME@RANGE` | `plan`, `start` | [Move one installed package into a version range](../how-to/upgrade-step-by-step.md#upgrade-one-package-to-a-version), direct or not, with what has to move with it. Not with `--package` |
 | `--interactive` | `start`, `status` | Carry on as a menu. Needs `--format console` |
 | `--show-progress` | `plan`, `start`, `status`, `continue`, `skip`, `apply`, `rollback` | Draw the step list while the project is scanned. Without it, `upgrade` draws one spinner line, because it scans again after every step. Beats `--silent` |
-| `--web` | `changelog` | Open the changelog on changelogiq.dev instead of printing it. With `--disable-ossiq-api`, open the registry's release history |
+| `--web` | `changelog` | Open the changelog on changelogiq.dev instead of printing it |
 | `--reason TEXT` | `skip` | Why the step is skipped. The session keeps it |
 | `--hold` | `skip` | [Keep the step's package out of later runs](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs). Needs `--reason` |
 
@@ -347,7 +346,7 @@ All changes are made under your home directory; the command never touches the cu
 | `codex` | writes `~/.codex/skills/ossiq-<name>/SKILL.md` for each skill | adds an `ossiq` entry to `mcpServers` in `~/.codex/mcp.json` |
 | `copilot` | writes `~/.copilot/skills/ossiq-<name>/SKILL.md` for each skill | — (Copilot has no MCP server registry) |
 
-The MCP entry registers a **local stdio server** — the tool launches OSS IQ's `mcp` command as a subprocess on your machine, through the same runner the skill uses. No remote service is involved, and nothing is sent anywhere beyond the registry and GitHub API calls a normal scan makes.
+The MCP entry registers a **local stdio server** — the tool launches OSS IQ's `mcp` command as a subprocess on your machine, through the same runner the skill uses. The server itself is not a remote service: it sends nothing beyond the registry, OSV, EPSS and changelog IQ calls a normal scan makes. See [Data sources](configuration.md#data-sources).
 
 The command is **idempotent** — safe to re-run at any time (for example after switching development mode on or off):
 
@@ -371,15 +370,6 @@ A permanent install gets its channel's runner too: `uvx` uses a copy installed w
 `uv tool install`, and both runners work from any directory. To write a bare `ossiq` instead,
 pass `--via ossiq`. The `npx` entry needs `node` on the `PATH` your MCP client starts servers with.
 
-(install-skills-login)=
-### GitHub login
-
-The command writes no GitHub token, either to `mcp.json` or to a config file. The MCP server uses
-your [GitHub login](#auth) from the system secret store. Without a login, the first tool call
-returns a login code for the agent to show you; see
-[Log in through an MCP client](../how-to/github-login.md#log-in-through-an-mcp-client). The command
-prints `auth login`, through the same runner, as the next step.
-
 (install-skills-dev)=
 ### Development mode (`--dev`)
 
@@ -396,7 +386,6 @@ Two substitutions are made:
 
 To switch back to the released package, re-run the command without `--dev`.
 
-(auth)=
 ## `install hooks`
 
 ```bash
@@ -435,38 +424,6 @@ ossiq hook --agent claude|copilot|codex
 The command the installed hook runs. It reads one tool call as JSON on stdin and prints a deny in the
 agent's format, or nothing. It reads no registry and needs no login.
 
-## `auth`
-
-```bash
-ossiq auth login [--no-wait | --resume]
-ossiq auth status
-ossiq auth logout
-```
-
-Logs in to GitHub with a one-time code, through the
-[OAuth device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow).
-Scans can then make 5,000 GitHub API requests an hour instead of 60. For step-by-step instructions,
-see [Log in to GitHub](../how-to/github-login.md).
-
-| Command | What it does |
-|---|---|
-| `auth login` | Prints a URL and a one-time code. With a terminal, waits for approval and stores the login; without one, exits with status 75. Does nothing when a working login exists |
-| `auth login --no-wait` | Prints the code and exits with status 75, even with a terminal |
-| `auth login --resume` | Checks a login started earlier, by `auth login` or by a scan, and stores it once approved |
-| `auth status` | Shows which token scans use, its source, GitHub account, scope, expiry and secret store. Always exits 0 |
-| `auth logout` | Deletes the stored login from this machine. GitHub lists the authorization until you revoke it at [github.com/settings/applications](https://github.com/settings/applications) |
-
-`auth` exit codes:
-
-| Status | Meaning |
-|---|---|
-| `0` | Done: logged in, already logged in, logged out, or nothing to remove |
-| `1` | Failed: no login to resume, login cancelled or expired, GitHub unreachable, or no secret store. The message names the cause and the next step |
-| `75` | Waiting for approval. Approve the code on GitHub, then run `ossiq auth login --resume` or the next scan |
-
-Which token a scan uses, where the login is stored and how long it lasts are in
-[GitHub token](configuration.md#github-token).
-
 (cmd-mcp)=
 ## `mcp`
 
@@ -489,6 +446,5 @@ the [JSON export](export-and-agent-format.md#json-export) yourself.
 | `1` | An error stopped the command. The message has a title and a hint. This includes "Security Data Incomplete" | All |
 | `2` | A usage error: an unknown option, or `--override` naming a package that is not in the project | All |
 | `3` | An `upgrade` step needs attention: its tests failed, its install was refused, or the versions to install changed since the preview. For `upgrade --to`, something stands in the way of the target. For `check` and `add`, a critical warning blocks the package | `upgrade`, `check`, `add` |
-| `75` | A GitHub login is waiting for approval. A scan that shows a login code without a terminal exits this way too | `auth login`, scanning commands |
 
 Pass the global `--traceback` option to print a full traceback in place of the error message.

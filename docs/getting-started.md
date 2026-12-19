@@ -49,33 +49,10 @@ On Windows on Arm and on musl-based Linux such as Alpine, install from PyPI.
 The rest of this page writes `ossiq`. Without an install, type `uvx ossiq` or `npx @ossiq/cli`
 instead.
 
-## Log in to GitHub
-
-OSS IQ reads repository activity from GitHub to judge maintenance health. A full scan needs
-hundreds of API requests, and GitHub allows 60 an hour without a login and 5,000 with one.
-
-1. Start the login:
-
-   ```bash
-   ossiq auth login
-   ```
-
-2. Open <https://github.com/login/device>, enter the code that the command prints, and approve
-   **OSS IQ**.
-
-The command confirms the login and exits. It keeps the token in your operating system's secret
-store: macOS Keychain, Windows Credential Manager, or Secret Service on Linux. The token has no
-scopes, expires after 8 hours, and refreshes by itself.
-
-:::{note}
-On macOS, the first run after each upgrade asks for Keychain access. Click **Always Allow**.
-:::
-
-CI runners and containers have no secret store, so set `OSSIQ_GITHUB_TOKEN` there instead.
-[Log in to GitHub](how-to/github-login.md) covers CI, coding agents, logging out and
-troubleshooting.
-
 ## Your first scan
+
+A scan reads the registry your project installs from, [OSV](https://osv.dev/), EPSS and
+[changelog IQ](https://changelogiq.dev/). It needs no account, login or token.
 
 Point `ossiq` at an existing Python or JavaScript project, and OSS IQ detects the manifest:
 
@@ -154,9 +131,7 @@ The skills and the MCP server run OSS IQ the way you ran `install skills`:
 ones. To choose yourself, pass `--via uvx`, `--via npx` or `--via ossiq`; see
 [How the skill runs OSS IQ](reference/commands.md#how-the-skill-runs-oss-iq).
 
-The command stores no GitHub token. The MCP server uses your [GitHub login](#log-in-to-github);
-without one, the agent shows you a login code and retries after you approve. Re-running
-`install skills` is safe: it merges into existing config rather than overwriting it.
+Re-running `install skills` is safe: it merges into existing config rather than overwriting it.
 
 Once installed, the agent has four read-only tools:
 
@@ -168,8 +143,7 @@ Once installed, the agent has four read-only tools:
 | `ossiq_update_context` | What breaks if I move this package to a specific version, and is there a better one? |
 
 `ossiq_check` returns the decision `ossiq check --format agent` prints: a `verdict` (`allow`, `warn` or
-`block`), a `status` and a one-line `reason`. It reads only the package's own registry data, so it is fast
-and never asks for a GitHub login.
+`block`), a `status` and a one-line `reason`. It reads only the package's own data, so it is fast.
 
 `ossiq_evaluate_dependency` and `ossiq_evaluate_updates` return the same compact decision the CLI produces
 with `--format agent`: a `next_action` per

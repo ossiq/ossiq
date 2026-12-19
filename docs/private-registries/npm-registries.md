@@ -58,7 +58,7 @@ Each registry gets only the login whose address matches it, so the GitHub token 
 `{"@acme": "https://npm.pkg.github.com"}`.
 
 A scope routed to its own registry is private: OSS IQ keeps the names of its packages off OSV,
-GitHub, changelog IQ and download counts. The exception is a registry that only mirrors the public
+changelog IQ and download counts. The exception is a registry that only mirrors the public
 one, described in the next section. [What leaves your machine](../reference/configuration.md#what-leaves-your-machine)
 shows what that costs and how to opt in.
 

@@ -70,7 +70,7 @@ A private package's name stays off public services, so OSS IQ has no public data
 add the service to `registries.share-private-names-with`, a private package gets:
 
 - no OSV advisories, and the report warns that a clean result means nothing;
-- no GitHub repository signals, maintenance verdict or branch protection;
+- no repository facts, source level or maintenance verdict from changelog IQ;
 - no changelog in `ossiq upgrade`;
 - no download counts in `info` and `add`;
 - no link to a public registry page.

@@ -9,7 +9,6 @@ By the end, you'll have performed a full dependency analysis and know how to use
 **Prerequisites:**
 
 - Python 3.12+ or Node.js
-- A GitHub account
 - Basic familiarity with the command line
 
 **Time to complete:** 10-15 minutes
@@ -35,27 +34,7 @@ You should see output similar to `ossiq version: 0.1.x`.
 
 ---
 
-## Step 2: Log In to GitHub
-
-OSS IQ queries the GitHub API to gather repository health data for each dependency. Without a
-login, GitHub allows 60 requests an hour, which is not enough for most projects.
-
-1.  Start the login:
-
-    ```bash
-    ossiq auth login
-    ```
-
-2.  Open <https://github.com/login/device> and enter the code that the command prints.
-
-3.  Approve **OSS IQ** on GitHub. The command prints `✓ Logged in as @your-name` and exits.
-
-OSS IQ keeps the token in your operating system's secret store, such as macOS Keychain. For
-details, see [Log in to GitHub](../how-to/github-login.md).
-
----
-
-## Step 3: Set Up the Sample Project
+## Step 2: Set Up the Sample Project
 
 Now, let's create a small sample Python project to analyze. Create a new directory and inside it, a `requirements.txt` file.
 
@@ -77,7 +56,7 @@ We are using older versions of these popular packages to demonstrate how OSS IQ 
 
 ---
 
-## Step 4: Run Your First Analysis
+## Step 3: Run Your First Analysis
 
 With your sample project ready, you can now run the `status` command. `ossiq` will automatically detect the `requirements.txt` file in the current directory.
 
@@ -116,7 +95,7 @@ You should see console output that looks something like this:
 
 ---
 
-## Step 5: Understand the Console Output
+## Step 4: Understand the Console Output
 
 The console output gives you a high-level summary of your dependencies' health. Here's what the columns mean:
 
@@ -133,7 +112,7 @@ This view quickly shows you that `requests` has a security issue and both packag
 
 ---
 
-## Step 6: Generate and Explore the HTML Report
+## Step 5: Generate and Explore the HTML Report
 
 While the console output is useful for a quick overview, the interactive HTML report provides a much richer experience for exploring your dependencies.
 
@@ -159,7 +138,7 @@ You'll see a detailed, interactive report where you can:
 
 Congratulations! You've successfully performed your first dependency analysis with OSS IQ. You now know how to:
 
-<span class="material-symbols-outlined marker-check">check</span> Install `ossiq` and log in to GitHub.
+<span class="material-symbols-outlined marker-check">check</span> Install `ossiq`.
 
 <span class="material-symbols-outlined marker-check">check</span> Run a dependency scan on a local project.
 

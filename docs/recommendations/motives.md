@@ -10,7 +10,7 @@ from facts already on the scan record.
 |---|---|---|
 | `exploitable_cve` | any CVE with EPSS ≥ 0.005 **or with no EPSS score at all** | OSV + EPSS |
 | `suppressed_cve` | a CVE scored below 0.005 | OSV + EPSS |
-| `end_of_life` | maintenance state is `abandoned`/`deprecated`, **or** a registry deprecation marker, **or** strong deprecation evidence | registry + GitHub + the [maintenance model](../explanation/repository-stability.md) |
+| `end_of_life` | maintenance state is `abandoned`/`deprecated`, **or** a registry deprecation marker, **or** strong deprecation evidence | registry + changelog IQ + the [maintenance model](../explanation/repository-stability.md) |
 | `drift` | always | — |
 
 Which tier admits which:
@@ -47,4 +47,4 @@ correctly reports nothing to do rather than "no motive".
 |---|---|---|
 | **A missing source silently removes a motive.** OSV unreachable → no CVEs → no `exploitable_cve` → `--update-strategy security` reports *"nothing to do"*, character-for-character identical to a clean project. | Motives are derived from fetched evidence, and an absent fetch looks like absent evidence. | Check `data_completeness` before trusting an empty security run — [Partial data](partial-data.md) |
 | **Triage and the motive set can disagree, by design.** With EPSS degraded, a package's CVEs are unscored: the strategy treats it as exploitable and moves it; triage drops the unscored score, finds no exploit signal and reports `retain`. | Fail-safe for writes, evidence-based for advice. | Read `triage` as advice, `motives` as the reason something moved |
-| **`end_of_life` leans on GitHub.** With the repositories step degraded, the maintenance model may not run at all, leaving `end_of_life` resting on registry markers alone. | The model needs commit/activity/README observations. | `--update-strategy deprecation` is only as good as that scan's repository coverage |
+| **`end_of_life` leans on changelog IQ.** With its steps degraded or switched off, no maintenance verdict arrives, leaving `end_of_life` resting on registry markers alone. | The verdict needs commit, activity and README observations. | `--update-strategy deprecation` is only as good as that scan's coverage |

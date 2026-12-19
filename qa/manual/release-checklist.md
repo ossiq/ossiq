@@ -87,31 +87,16 @@
 
 - [ ] TC-L01: `install skills --help` lists `--dev` and `--via` (no `--github-token`); unknown tool shows clean error, non-zero exit
 - [ ] TC-L02: `install skills claude --dev $(pwd)` writes the four `~/.claude/skills/ossiq-*/SKILL.md` (dev path substituted) and upserts `ossiq` into `~/.claude/mcp.json` preserving other server entries; re-run is idempotent
-- [ ] TC-L03: `install skills` asks for no token, writes none to `mcp.json` or `~/.config/ossiq/config`, and prints `<runner> auth login` as the next step
+- [ ] TC-L03: `install skills` asks for no token, writes none to `mcp.json` or `~/.config/ossiq/config`, and removes one an earlier install stored in `mcp.json`
 - [ ] TC-L04: copilot install idempotent — two runs leave the four skills once and no `ossiq-skill:start` block; user content preserved
 - [ ] TC-L05: MCP stdio handshake — `initialize` + `tools/list` return valid JSON-RPC listing `ossiq_check`, `ossiq_evaluate_dependency` and `ossiq_evaluate_updates`; notifications get no reply; stdout is JSON-only
-- [ ] TC-L05b: MCP `tools/call ossiq_check` on a deprecated package (`request`) returns `verdict: block`, and no GitHub login challenge appears even with `OSSIQ_GITHUB_AUTH` unset
+- [ ] TC-L05b: MCP `tools/call ossiq_check` on a deprecated package (`request`) returns `verdict: block`
 - [ ] TC-L06: MCP `tools/call ossiq_evaluate_dependency` returns add-decision JSON; unknown package → `isError`, server stays alive
 - [ ] TC-L07: MCP `tools/call ossiq_evaluate_updates` returns `updates` list; unknown tool name → `isError`, no crash
 - [ ] TC-L08: `info <pkg> <path> --format agent` and `status <path> --format agent` emit pure valid JSON matching the agent format the skills read
 - [ ] TC-L09: (live) after install, Claude Code `/mcp` shows ossiq connected; `just skill-intent` prints PASS for all four skills
-- [ ] TC-L10: logged out, the first MCP `tools/call` returns the login challenge (`isError: false`, `_meta.auth_status: PENDING_USER_ACTION`, no `device_code`); a second call returns the same code; after approval the call scans
 - [ ] TC-L11: `install skills` writes `uvx ossiq` commands and a uvx MCP entry by default; `--via npx` / `--via ossiq` switch both; `--via` with `--dev` exits 1
 - [ ] TC-L12: `npx --yes @ossiq/cli@X.Y.Z install skills claude` writes `npx --yes @ossiq/cli` commands, no `uvx`, and an npx MCP entry (not an `_npx` cache path)
-
-## 11 — GitHub Login ([details](11-github-login.md))
-
-- [ ] TC-O01: `--help` lists `auth`; `auth login --help` lists `--no-wait`, `--resume` and exit status 75
-- [ ] TC-O02: `auth login` in a terminal shows the URL and code, waits, and prints `✓ Logged in as @<you>` after approval; a second run says `Already logged in`
-- [ ] TC-O03: `auth status` shows `Source: GitHub login (system keyring)`, `Scope: none (public data only)`, an expiry ~8 h ahead, and the platform's store; no token in the output
-- [ ] TC-O04: `auth login --no-wait` exits 75; `--resume --no-wait` before approval exits 75 with the same code; `--resume` after approval exits 0; `--resume` with nothing pending prints `Nothing To Resume`, exit 1
-- [ ] TC-O05: logged out, a scan with stderr redirected writes the code to stderr and exits 75 with stdout empty; after approval the next scan runs authenticated
-- [ ] TC-O06: `OSSIQ_GITHUB_AUTH=off` and `CI=true` scans show no login code, run unauthenticated and exit 0
-- [ ] TC-O07: `OSSIQ_GITHUB_TOKEN` and `GITHUB_TOKEN` outrank the login in `auth status`
-- [ ] TC-O08: `auth logout` removes the login and prints the revoke hint; a second logout prints `Nothing to remove`, exit 0
-- [ ] TC-O09: after revoking OSS IQ on github.com, the next scan discards the login and shows a new code
-- [ ] TC-O10: in a container, `auth status` exits 0 with `Storage: none available`; `auth login` fails at once with `Credential Store Unavailable`, exit 1
-- [ ] TC-O11: (optional, macOS) a rebuilt binary raises one Keychain dialog and the `Waiting for the system keyring...` line; Always Allow makes later runs silent
 
 ## 12 — Private Registries ([details](12-private-registries.md))
 

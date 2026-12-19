@@ -24,18 +24,6 @@ This package ships a self-contained binary — **no Python installation is requi
 The correct binary for your platform is selected automatically through npm's
 optional dependencies.
 
-## Log in to GitHub
-
-Log in once to raise GitHub's API limit from 60 requests an hour to 5,000:
-
-```bash
-ossiq auth login
-```
-
-Open the URL it prints and enter the code. The token goes to your operating system's
-secret store (macOS Keychain, Windows Credential Manager or Secret Service on Linux),
-never to a file. In CI and containers, set `OSSIQ_GITHUB_TOKEN` instead.
-
 ## Coding agents
 
 Give Claude Code, OpenAI Codex or GitHub Copilot the same check before they add or update a

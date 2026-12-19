@@ -24,23 +24,16 @@ vulnerability; a normal issue is the right place for it.
 Expect an acknowledgement within a week. OSS IQ is maintained by a very small number of
 people, so please allow reasonable time for a fix before disclosing publicly.
 
-## Credential storage
+## Credentials
 
-OSS IQ uses one credential: a GitHub token that raises the API limit from 60 to 5,000 requests
-an hour.
+OSS IQ has no login of its own and stores no credential. It reads the registry logins your package
+manager already uses, sends each one only to the registry it belongs to, and never writes it to a
+config file, the HTTP cache or a log. See
+[Private registries](https://ossiq.dev/private-registries/index.html).
 
-- **The GitHub login lives only in the operating system's secret store**: macOS Keychain,
-  Windows Credential Manager, or Secret Service on Linux, under the service name
-  `dev.ossiq.github`. OSS IQ never writes it to a config file, an MCP configuration, the HTTP
-  cache or a log, and never prints it.
-- **The login requests no OAuth scopes.** The token can read public data only.
-- **Tokens are short-lived.** An access token expires after 8 hours. Each refresh replaces both
-  the access token and the refresh token, and a used refresh token stops working.
-- **`OSSIQ_GITHUB_TOKEN` is read, never written.** In CI and containers, which have no secret
-  store, the token comes from the environment and stays there.
-- **Logging out is local.** `ossiq auth logout` deletes the stored login. To revoke the
-  authorization itself, remove **OSS IQ** at
-  [github.com/settings/applications](https://github.com/settings/applications).
+A release that offered a GitHub login kept it in the operating system's secret store, under the service
+name `dev.ossiq.github`. Delete that entry, and revoke **OSS IQ** at
+[github.com/settings/applications](https://github.com/settings/applications).
 
 ## Supply chain
 

@@ -84,7 +84,7 @@ warning is one of:
 
 `install with caution` covers the other warnings (`SINGLE_MAINTAINER`, `COOLDOWN_PERIOD`,
 `MAINTENANCE_ABANDONED` and `MAINTENANCE_WINDING_DOWN`, which are probabilities and so only warn,
-`LOOKALIKE` for a name changelog IQ finds easily mistaken for a popular package (not checked with `--disable-ossiq-api`, or for a private package),
+`LOOKALIKE` for a name changelog IQ finds easily mistaken for a popular package (not checked for a private package),
 `PRIVATE_NOT_CHECKED` for a private package OSS IQ didn't check against OSV), a CVE
 on the latest version, and a recommended version older than the latest.
 

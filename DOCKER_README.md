@@ -9,18 +9,13 @@
 and what an update would pull in transitively. It then recommends what to add, what to update,
 and what to replace. Free and open source.
 
-This image runs the `ossiq` CLI. A container has no system keyring, so `ossiq auth login` can't
-store a GitHub login here: pass a GitHub token in `OSSIQ_GITHUB_TOKEN` instead.
+This image runs the `ossiq` CLI.
 
 ## Quick Start
 
 ```bash
-# Pass a GitHub token: 5,000 API requests an hour instead of 60
-export OSSIQ_GITHUB_TOKEN=$(gh auth token)
-
 # Show dependency status
 docker run --rm \
-  -e OSSIQ_GITHUB_TOKEN \
   -v /path/to/your/project:/project:ro \
   ossiq/ossiq-cli status /project
 ```
@@ -30,26 +25,22 @@ docker run --rm \
 ```bash
 # Generate an interactive HTML report
 docker run --rm \
-  -e OSSIQ_GITHUB_TOKEN \
   -v /path/to/your/project:/project:ro \
   -v $(pwd)/reports:/output \
   ossiq/ossiq-cli html -o /output/report.html /project
 
 # Show all packages, including up-to-date ones
 docker run --rm \
-  -e OSSIQ_GITHUB_TOKEN \
   -v /path/to/your/project:/project:ro \
   ossiq/ossiq-cli status --full /project
 
 # Narrow to CVE-affected packages only
 docker run --rm \
-  -e OSSIQ_GITHUB_TOKEN \
   -v /path/to/your/project:/project:ro \
   ossiq/ossiq-cli status --update-strategy security /project
 
 # Export metrics to JSON for CI/CD pipelines
 docker run --rm \
-  -e OSSIQ_GITHUB_TOKEN \
   -v /path/to/your/project:/project:ro \
   -v $(pwd)/reports:/output \
   ossiq/ossiq-cli export -o /output/metrics.json /project
@@ -62,7 +53,6 @@ docker run --rm ossiq/ossiq-cli --help
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `OSSIQ_GITHUB_TOKEN` | For `export`; recommended for every command | GitHub token. Without one, GitHub allows 60 API requests an hour |
 | `OSSIQ_CUTOFF_DATE` | No | Treat versions after this date as invisible (`YYYY-MM-DD`). Enables time-travel QA. |
 | `OSSIQ_COOLDOWN_PERIOD` | No | Versions younger than N days receive a freshness penalty (default: `7`) |
 | `OSSIQ_VERBOSE` | No | Enable verbose output (`true`/`false`) |
@@ -86,7 +76,6 @@ jobs:
       - name: Analyze dependencies
         run: |
           docker run --rm \
-            -e OSSIQ_GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }} \
             -v ${{ github.workspace }}:/project:ro \
             ossiq/ossiq-cli status /project
 ```
@@ -98,13 +87,11 @@ jobs:
 ```bash
 # Preview recommended updates (read-only)
 docker run --rm \
-  -e OSSIQ_GITHUB_TOKEN \
   -v /path/to/your/project:/project:ro \
   ossiq/ossiq-cli plan /project
 
 # Apply updates non-interactively (for CI)
 docker run --rm \
-  -e OSSIQ_GITHUB_TOKEN \
   -v /path/to/your/project:/project \
   ossiq/ossiq-cli apply --yes /project
 ```
@@ -122,7 +109,7 @@ Mount the project directory **without** `:ro` for `apply`, because it writes to 
 
 ## Data Sources
 
-OSS IQ aggregates data from [OSV](https://osv.dev/), [npm Registry](https://www.npmjs.com/), [PyPI](https://pypi.org/), and [GitHub](https://github.com/) to cross-reference vulnerabilities, version history, and maintainer activity.
+OSS IQ aggregates data from [OSV](https://osv.dev/), [npm Registry](https://www.npmjs.com/), [PyPI](https://pypi.org/), and [changelog IQ](https://changelogiq.dev/) to cross-reference vulnerabilities, version history, and maintainer activity.
 
 ## Documentation
 

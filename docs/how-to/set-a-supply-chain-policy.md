@@ -48,7 +48,7 @@ unnoticed.
 | `policy.cooldown.days` | A whole number; `0` is no cooldown | The version is younger than that many days. A flag, `OSSIQ_COOLDOWN_PERIOD` or the config file beats this value, so a developer can still pass `--cooldown-period`. |
 | `policy.build.no-downgrade` | `true`, `false` | A version has less [build evidence](#build-evidence) than an earlier version in the same major line. Order is publish date. A stable version is compared with earlier stable versions only; a prerelease with everything earlier. |
 | `policy.build.minimum` | `none` (default), `provenance`, `trusted-publisher` | A version has less build evidence than the value. |
-| `policy.source.minimum` | `version-controlled`, `protected-history`, `reviewed` | The package's GitHub repository protects its default branch less than the value ([source levels](#source-levels)). Direct dependencies only. |
+| `policy.source.minimum` | `version-controlled`, `protected-history`, `reviewed` | The package's source repository protects its default branch less than the value ([source levels](#source-levels)). Direct dependencies only. |
 | `policy.exceptions` | A list of [exceptions](#allow-a-known-exception) | Never. Each one lifts the rules it names. |
 
 Turn on `policy.build.no-downgrade` first. It asks nothing of packages that never had build
@@ -70,21 +70,17 @@ The *Bld* column of `status --full` shows the tier of the installed version as a
 
 ### Source levels
 
-OSS IQ reads how GitHub protects the default branch of each direct dependency's repository, as it
-is now.
+OSS IQ asks [changelog IQ](../reference/configuration.md#data-sources) how the default branch of each
+direct dependency's repository is protected. The answer describes the branch as it is now.
 
 | Level | The default branch |
 |---|---|
-| `version-controlled` | Is on GitHub, but a force-push or deletion is allowed |
+| `version-controlled` | Allows a force-push or deletion |
 | `protected-history` | Blocks force-pushes and deletion |
 | `reviewed` | Blocks force-pushes and deletion, and requires a pull request with at least one approval |
 
 The *Src* column of `status --full` shows `L1` for `version-controlled`, `L2` for `protected-history` and `L3` for
 `reviewed`. The HTML report shows `vcs`, `protected` and `reviewed`.
-
-Reading it costs two GitHub requests per direct dependency, cached for 168 hours
-(`OSSIQ_STABILITY_CACHE_TTL`). With `--no-stability` and no `policy.source` block, OSS IQ skips
-those requests and the column shows `—`.
 
 ## See what the policy does
 
@@ -196,20 +192,19 @@ decides installs only. It doesn't change what `plan` and `upgrade` recommend.
 
 - **It does not verify signatures.** OSS IQ reads the evidence npm and PyPI report. Both
   registries check the Sigstore signature at upload, and OSS IQ doesn't repeat that check.
-- **It treats missing data as a pass.** When the registry or GitHub can't say, the *Build* or
+- **It treats missing data as a pass.** When the registry or changelog IQ can't say, the *Build* or
   *Source* cell shows `—`, and no rule fires. Not knowing is not a finding. The scan's data
   completeness warning still names the gap.
 - **It reports the repository as it is now.** The source level is how the default branch is
-  protected today, not how it was when a version was built. OSS IQ counts classic branch
+  protected today, not how it was when a version was built. changelog IQ counts classic GitHub branch
   protection as blocking force-pushes, because GitHub shows that setting only to repository
-  admins. It reads rulesets exactly.
+  admins.
 - **The solver still prefers older transitive releases.** A cooldown exception stops `plan` from
   holding a release. It doesn't change which transitive release the solver picks.
 - **It governs OSS IQ, not your package manager.** `npm install` and `uv add` still install
   whatever you tell them to. The policy changes what OSS IQ recommends and writes.
-- **It judges transitive dependencies by build evidence only.** The source rule needs a GitHub
-  lookup per repository, so it covers direct dependencies. OSS IQ skips a transitive version the
-  policy rules out, but `plan` doesn't name it.
+- **It judges transitive dependencies by build evidence only.** The source rule covers direct
+  dependencies. OSS IQ skips a transitive version the policy rules out, but `plan` doesn't name it.
 - **It can't see a dependency an update would add.** A new transitive package that the update
   introduces is not checked before you apply it.
 

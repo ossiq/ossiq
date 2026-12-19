@@ -22,44 +22,43 @@ advisory is the most common way a dependency scanner misleads you.
 The units don't mix either: EPSS is an exploit probability over 30 days; maintenance state is a
 statement about upstream capacity. Multiplying them would hide both.
 
-## Where the verdict is measured
+## Where the verdict comes from
 
-**By default, maintenance verdicts come from changelog IQ.** It measures each package once and serves
-the result to every scan. OSS IQ asks it for each direct dependency whose repository is on GitHub.
-It takes the answer as measured: the state, the posterior, the observations, the stability numbers
-and the deprecation signals. The server runs this model on the same code.
+**[changelog IQ](https://changelogiq.dev/) measures every verdict.** It is a data source of its own,
+like OSV: it reads each package's source repository once and serves the result to every scan. OSS IQ
+calls no source host itself, so there is no token and no login.
 
-What that changes for your scan:
+It asks `api.changelogiq.dev` two things:
 
-- **Maintenance needs no GitHub token.** The commit, README and GraphQL requests don't run on your
-  machine. GitHub still answers the repository request (archived flag, last push, license) and the
-  branch-protection requests.
+- **Repository facts, for every dependency**, direct and transitive, whatever host the repository is
+  on: the archived flag, the last push, the license and how the default branch is protected.
+- **A maintenance verdict, for each direct dependency.** OSS IQ takes it as measured: the state, the
+  posterior, the observations, the stability numbers and the deprecation signals.
+
+What that means for your scan:
+
+- **Transitive dependencies have no verdict.** Their maintenance state is `null`, and triage never
+  marks them for refactoring. The registry and repository deprecation markers still show.
 - **A verdict is up to 7 days old, or older while the server measures it again.** Your HTTP cache keeps
-  an answer for `--cache-ttl` hours, so a repeat scan the same day makes no request.
-- **Transitive dependencies are not measured.** They keep the registry-data verdict described under
-  [Sampling](#sampling).
+  it for `--cache-ttl` hours. Repository facts are asked again on every scan.
 - **A missing answer stays missing.** The server can be down, or still measuring a package when the
-  3-minute wait ends. That package gets the registry-data verdict, and the scan reports the
-  *Fetching maintenance verdicts from changelog IQ* step as degraded, with a hint to use
-  `--disable-ossiq-api`. OSS IQ never falls back to GitHub by itself.
+  3-minute wait ends. That package stays unassessed, and the scan reports the step as degraded. Run it
+  again to pick up what the server has measured since.
 
-Pass `--disable-ossiq-api` (`OSSIQ_DISABLE_OSSIQ_API=1`) to measure on your machine instead. OSS IQ
-then sends nothing to changelog IQ. It reads commits, READMEs and activity from GitHub and spends
-your quota: 60 requests an hour without a token. A scan with `--cutoff-date` always measures on your
-machine, because the server holds only the current week.
+A scan with `--cutoff-date` reads repository facts as they are now, but no verdicts, because the server
+holds only the current week.
 
-**Privacy.** By default OSS IQ sends changelogiq.dev the names of your direct dependencies on GitHub,
-one request each. `ossiq upgrade` already sends package names and versions there to fetch
-changelogs, and `ossiq check` and `ossiq add` send the name they are about to judge. `--disable-ossiq-api`
-keeps all of it on your machine.
+**Privacy.** OSS IQ sends changelogiq.dev the name of every dependency in your graph, and your direct
+dependencies' names again for their verdicts. `ossiq upgrade` also sends package names and versions to
+fetch changelogs, and `ossiq check` and `ossiq add` send the name they are about to judge. changelog IQ
+has no off switch. To keep a name from it, list the package in `registries.private-packages`: private names
+are [held back](../reference/configuration.md#what-leaves-your-machine).
 
-The sections that follow describe the measurement itself: what the server does by default, and what
-your machine does with `--disable-ossiq-api`.
+The sections that follow describe the model the server runs.
 
 ## The maintenance-state model
 
-[`risk/maintenance.py`](https://github.com/ossiq/ossiq/blob/main/src/ossiq/risk/maintenance.py)
-computes one naive-Bayes posterior over four states, healthiest first:
+changelog IQ computes one naive-Bayes posterior over four states, healthiest first:
 
 `maintained` → `winding_down` → `abandoned` → `deprecated`
 
@@ -67,8 +66,8 @@ $$
 P(S \mid o_1 \dots o_k) \;\propto\; P(S) \prod_{i=1}^{k} P(o_i \mid S)
 $$
 
-`PRIORS` and the `LIKELIHOOD` tables are hand-tunable constants, fit from the 63-repo, 4-state
-corpus in `qa/calibrate_stability.py`. Five observations feed the model, each dropped when it
+The priors and likelihood tables are hand-tunable constants, fit from a hand-labelled 63-repository,
+4-state corpus. Five observations feed the model, each dropped when it
 can't be measured:
 
 | Observation | Values | Source |
@@ -179,24 +178,14 @@ repository against its own gap history keeps a finished-but-fine library apart f
 
 ### Sampling
 
-`GET /repos/{owner}/{repo}/commits?per_page=100` — one page, one request, newest-first. Bot
-commits (`dependabot[bot]`, `renovate`, `pre-commit-ci`, `github-actions`, any `*[bot]`) are
-filtered before gaps are computed; a weekly dependabot commit otherwise gives a dead repo a
-perfectly regular distribution. Timestamps use `commit.committer.date`, because author dates
-survive rebase and are occasionally in the future.
-
-Runs for **direct dependencies only** — there is no independent lever to act on a transitive
-package you didn't choose. Cached 7 days (`--stability-cache-ttl`, default 168h).
-
-The model itself is not direct-only. `push_age` and the registry-side deprecation markers come
-from metadata every package in the tree already has, so a transitive still gets a state — just at
-lower coverage, without the commit, engagement or README evidence.
+The server reads the repository's last 100 commits, newest first. Bot commits (`dependabot[bot]`,
+`renovate`, `pre-commit-ci`, `github-actions`, any `*[bot]`) are filtered before gaps are computed; a
+weekly dependabot commit otherwise gives a dead repo a perfectly regular distribution. Timestamps use
+the committer date, because author dates survive a rebase and are occasionally in the future.
 
 ## The engagement-flow channel
 
-Supplies `flow_trend`. Issues and PRs aren't in git, so this is a batched GraphQL job: one
-`POST /graphql` per repo per stream (issues and PRs are separate requests), at low concurrency to
-stay under GitHub's CPU-time secondary rate limit.
+Supplies `flow_trend`. Issues and PRs aren't in git, so the server reads them apart from the commits.
 
 It tracks issue and PR **flow** across a 180-day window in six ~30-day buckets. Both streams share
 one ratio per bucket $b$:
@@ -244,28 +233,25 @@ Like `has_stopped`, this measures a repository against its own recent history: a
 always closed 30% of its issues and still does is stable; one that closed 90% and now closes 10%
 is not.
 
-GraphQL needs a token, so the channel **defaults on when a GitHub token is available (a login or
-`OSSIQ_GITHUB_TOKEN`), off otherwise**; force it with `--stability-responsiveness` / `--no-stability-responsiveness`. Direct
-dependencies only, cached 7 days. The raw buckets are persisted in the JSON export as
-`engagement_buckets` — one `[issues_opened, issues_closed, prs_opened, prs_closed]` row per
-bucket, oldest first — so the trend can be re-fitted offline.
+The raw buckets are persisted in the JSON export as `engagement_buckets`: one
+`[issues_opened, issues_closed, prs_opened, prs_closed]` row per bucket, oldest first, so the trend can
+be re-fitted offline.
 
 ## Deprecation evidence
 
-`deprecation_evidence` reduces eight markers to a strength tier. Most ride the metadata the scan
-already fetches; two do not, and both are direct-dependency only: the README banner costs one
-extra `GET .../readme` per repository (cached at the stability TTL), and the pinned-issue notice
-arrives inside the GraphQL activity payload, so it is unavailable without a token.
+`deprecation_evidence` reduces eight markers to a strength tier. changelog IQ collects all of them when
+it measures a verdict. For a package without one, OSS IQ reads the registry and repository markers on
+your machine; the README banner and the pinned-issue notice come only with a verdict.
 
 | Signal | Source | Strong on its own |
 |---|---|---|
-| `archived` | GitHub `archived: true` | ✅ |
+| `archived` | The repository is archived or read-only | ✅ |
 | `registry_deprecated` | npm deprecated the `latest` release, PyPI marked the project `deprecated` or `archived` ([PEP 792](https://peps.python.org/pep-0792/)), or every PyPI release is yanked | ✅ |
 | `inactive_classifier` | PyPI trove `Development Status :: 7 - Inactive` | ✅ |
-| `topic_tagged` | GitHub topic `deprecated` / `unmaintained` / `abandoned` / `obsolete` / `eol` | |
+| `topic_tagged` | Repository topic `deprecated` / `unmaintained` / `abandoned` / `obsolete` / `eol` | |
 | `description_marked` | deprecation phrase in the repo description or registry summary | |
-| `readme_marked` | deprecation banner in the first screenful of the README (extra request) | |
-| `pinned_notice` | a pinned issue titled like a migration / end-of-life notice (needs a token) | |
+| `readme_marked` | deprecation banner in the first screenful of the README | |
+| `pinned_notice` | a pinned issue titled like a migration / end-of-life notice | |
 | `successor_named` | a replacement package named in metadata, a deprecation message, or the README | |
 
 `strong` = any one hard marker, **or** any two signals. `weak` = exactly one soft signal.
@@ -276,13 +262,11 @@ model sees.
 
 | Situation | `maintenance_state` | Meaning |
 |---|---|---|
-| No GitHub repository record (non-GitHub host, none declared) and no deprecation marker | `null` | Nothing to assess |
-| At least one observation available | a state | Assessed on what was measured |
+| No verdict: a transitive dependency, a repository changelog IQ could not measure, or `--cutoff-date` | `null` | Not assessed |
+| A verdict from changelog IQ | a state | Assessed on what the server measured |
 
 A package that could not be assessed is **never** marked for refactoring. It keeps its
-exploit-driven action, so it can reach `patch` but never `evict` or `refactor`. Prefetch only
-resolves `github.com` URLs, so GitLab, Codeberg and packages with no declared repository stay
-unknown.
+exploit-driven action, so it can reach `patch` but never `evict` or `refactor`.
 
 ## The triage matrix
 
@@ -333,22 +317,16 @@ The JSON export (schema 1.5 and later) carries `maintenance_state`, `maintenance
 
 **Any field is `null` when it couldn't be measured. That means "unknown", never "no risk."**
 
-Switch the whole channel off with `--no-stability` (`OSSIQ_STABILITY=false`). When you measure on
-your machine, switch just the GraphQL flow channel off with `--no-stability-responsiveness`. It is
-already off by default on unauthenticated scans, where GitHub allows 60 requests an hour. Under
-changelog IQ the flow trend is part of the verdict and that flag has no effect.
+`--no-stability` (`OSSIQ_STABILITY=false`) reads no verdicts. Repository facts still load.
 
 ## Calibration
 
-`qa/calibrate_stability.py` (`just calibrate-stability`, needs `OSSIQ_GITHUB_TOKEN`) runs the real
-scan path against the 63-repo hand-labelled 4-state corpus. Three gap checks gate the exit code
-and are passing:
+The model is checked against a hand-labelled 63-repository, 4-state corpus that runs the server's
+measurement path. Three gap checks decide whether it passes:
 
-1. `gap_cv` decoupled from commit volume — Pearson $|r| < 0.5$ across the `maintained` set.
+1. `gap_cv` decoupled from commit volume: Pearson $|r| < 0.5$ across the `maintained` set.
 2. Every `abandoned` repo flagged `has_stopped`; `benjaminp/six` not flagged.
 3. No repo with a commit inside 30 days flagged.
 
-The model itself is reported as a confusion matrix, multiclass Brier score and reliability curve
-over the four states — **informational until the `LIKELIHOOD` tables are tuned** against the
-corpus, then promoted to a hard check (diagonal accuracy $\ge 70\%$, Brier $\le 0.20$). The
-tuning procedure is in `qa/manual/stability-calibrate.md`.
+The model itself is reported as a confusion matrix, multiclass Brier score and reliability curve over
+the four states, **informational until the likelihood tables are tuned** against the corpus.

@@ -3,7 +3,6 @@
 ```{toctree}
 :maxdepth: 1
 
-github-login
 resolve-blocked-updates
 set-a-supply-chain-policy
 upgrade-step-by-step
