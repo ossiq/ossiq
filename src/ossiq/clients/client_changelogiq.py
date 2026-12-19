@@ -240,14 +240,14 @@ def fetch_range_changelog(
     return missing(ChangelogStatus.UNAVAILABLE, f"changelog IQ answered {response.status_code}")
 
 
-def maintenance_url(ecosystem: str, package: str, base_url: str = API_URL) -> str:
-    return f"{base_url}/v1/{ecosystem}/packages/{quote(package, safe='')}/maintenance"
+def package_url(ecosystem: str, package: str, resource: str, base_url: str = API_URL) -> str:
+    return f"{base_url}/v1/{ecosystem}/packages/{quote(package, safe='')}/{resource}"
 
 
-class MaintenanceBatchStrategy(BatchStrategy):
-    """GET each package's weekly maintenance verdict, one package per request.
+class PackageBatchStrategy(BatchStrategy):
+    """GET one JSON resource of each package (`maintenance`, `similar`), one package per request.
 
-    A measured package answers with its JSON object; one still being measured answers `429` and is
+    A package that has an answer returns its JSON object; one still being prepared answers `429` and is
     set aside until its `Retry-After` is due, so the others are not held up.
     """
 
@@ -255,11 +255,13 @@ class MaintenanceBatchStrategy(BatchStrategy):
         self,
         session: requests.Session,
         ecosystem: str,
+        resource: str,
         base_url: str = API_URL,
         budget: float = MAINTENANCE_WAIT_BUDGET_SECONDS,
     ):
         self.session = session
         self.ecosystem = ecosystem
+        self.resource = resource
         self.base_url = base_url
         self.budget = budget
 
@@ -282,48 +284,52 @@ class MaintenanceBatchStrategy(BatchStrategy):
 
     def perform_request(self, chunk: list[str]) -> requests.Response:
         return self.session.get(
-            maintenance_url(self.ecosystem, chunk[0], self.base_url),
+            package_url(self.ecosystem, chunk[0], self.resource, self.base_url),
             headers={"Accept": "application/json", "User-Agent": get_user_agent()},
             timeout=self.config.request_timeout,
         )
 
     def decode_response(self, resp: requests.Response) -> dict:
-        if resp.status_code in PENDING_STATUSES:  # still being measured when the budget ended
-            raise ValueError("maintenance verdict is still being measured")
+        if resp.status_code in PENDING_STATUSES:  # still being prepared when the budget ended
+            raise ValueError(f"{self.resource} is still being prepared")
         payload = resp.json()
         if not isinstance(payload, dict):
-            raise ValueError("maintenance verdict is not a JSON object")
+            raise ValueError(f"{self.resource} is not a JSON object")
         return payload
 
     def process_response(self, source_items: list[str], response: ChunkResult) -> dict[str, dict]:
         return {source_items[0]: response.data[0]}
 
 
-def fetch_maintenance_batch(
+def fetch_package_batch(
     session: requests.Session,
     ecosystem: str,
+    resource: str,
     names: Iterable[str],
     *,
     base_url: str = API_URL,
     budget: float = MAINTENANCE_WAIT_BUDGET_SECONDS,
 ) -> SourceFetch[dict[str, dict]]:
-    """Fetch the weekly maintenance verdict of each package from changelog IQ.
+    """Fetch one changelog IQ resource of each package: its weekly `maintenance` verdict, or the popular
+    packages it looks `similar` to.
 
-    A package still being measured is asked again when its `Retry-After` is due, until the shared budget
-    runs out; one whose estimate ends past the budget is given up on at once.
+    One request per name, never a bulk endpoint, which refuses the whole batch over one invalid name. A
+    package still being prepared is asked again when its `Retry-After` is due, until the shared budget runs
+    out; one whose estimate ends past the budget is given up on at once.
 
     Args:
         session: The HTTP session to use.
         ecosystem: "npm" or "pypi".
+        resource: The last segment of the package's URL, `maintenance` or `similar`.
         names: Registry names; repeats are asked once.
         base_url: The API root; replaced in tests.
         budget: Seconds to wait, shared by all names, before the ones still pending are given up on.
 
     Returns:
-        The raw JSON of each name that was measured, keyed by name. The status is OK when every name
+        The raw JSON of each name that was answered, keyed by name. The status is OK when every name
         was, PARTIAL when some were, UNREACHABLE when none were; the diagnostics count why the rest were not.
     """
-    client = BatchClient(MaintenanceBatchStrategy(session, ecosystem, base_url, budget))
+    client = BatchClient(PackageBatchStrategy(session, ecosystem, resource, base_url, budget))
     found: dict[str, dict] = {}
     for answers in client.run_batch(dict.fromkeys(names)):
         found.update(answers)

@@ -14,7 +14,7 @@ from packaging.version import InvalidVersion
 from ossiq.adapters.api_epss import EpssApiFirstOrg
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi, AbstractSourceCodeProviderApi
 from ossiq.adapters.detectors import is_git_hosted_source, is_github_url
-from ossiq.clients.client_changelogiq import fetch_maintenance_batch
+from ossiq.clients.client_changelogiq import fetch_package_batch
 from ossiq.clients.common import make_session, nerf_dart
 from ossiq.domain.common import (
     DataSourceStatus,
@@ -509,7 +509,7 @@ def prefetch_remote_maintenance(
     wanted = list(dict.fromkeys(names))
     if not wanted:
         return SourceFetch({})
-    fetch = fetch_maintenance_batch(make_session(pool_size), ecosystem, wanted, base_url=base_url)
+    fetch = fetch_package_batch(make_session(pool_size), ecosystem, "maintenance", wanted, base_url=base_url)
     verdicts = {name: verdict for name, payload in fetch.data.items() if (verdict := remote_maintenance(payload))}
     unreadable = len(fetch.data) - len(verdicts)
     if len(verdicts) == len(wanted):

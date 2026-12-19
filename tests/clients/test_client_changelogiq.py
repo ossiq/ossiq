@@ -11,9 +11,9 @@ from pytest_httpserver import HTTPServer
 from ossiq.clients.client_changelogiq import (
     API_URL,
     api_url,
-    fetch_maintenance_batch,
+    fetch_package_batch,
     fetch_range_changelog,
-    maintenance_url,
+    package_url,
     parse_ucs,
     plain_text,
     web_url,
@@ -218,13 +218,31 @@ def maintenance_path(name: str) -> str:
 
 
 def fetch_maintenance(httpserver: HTTPServer, names: list[str], **kwargs):
-    return fetch_maintenance_batch(
-        requests.Session(), "npm", names, base_url=httpserver.url_for("").rstrip("/"), **kwargs
+    return fetch_package_batch(
+        requests.Session(), "npm", "maintenance", names, base_url=httpserver.url_for("").rstrip("/"), **kwargs
     )
 
 
-def test_a_scoped_name_is_percent_encoded_in_the_maintenance_url() -> None:
-    assert maintenance_url("npm", "@types/node") == f"{API_URL}/v1/npm/packages/%40types%2Fnode/maintenance"
+def test_a_scoped_name_is_percent_encoded_in_the_package_url() -> None:
+    scoped = f"{API_URL}/v1/npm/packages/%40types%2Fnode"
+
+    assert package_url("npm", "@types/node", "maintenance") == f"{scoped}/maintenance"
+    assert package_url("npm", "@types/node", "similar") == f"{scoped}/similar"
+
+
+def test_a_similarity_answer_comes_back_as_its_raw_json_and_a_rejected_name_is_counted(httpserver: HTTPServer) -> None:
+    answer = {"verdict": "similar", "matches": [{"package": "react"}]}
+    httpserver.expect_request("/v1/npm/packages/reakt/similar").respond_with_json(answer)
+    httpserver.expect_request("/v1/npm/packages/bad/similar").respond_with_data("invalid", status=422)
+
+    result = fetch_package_batch(
+        requests.Session(), "npm", "similar", ["reakt", "reakt", "bad"], base_url=httpserver.url_for("").rstrip("/")
+    )
+
+    assert result.status is DataSourceStatus.PARTIAL
+    assert result.data == {"reakt": answer}
+    assert dict(result.diagnostics.failures) == {DegradeReason.REJECTED: 1}
+    assert len(httpserver.log) == 2  # a repeated name is asked once
 
 
 def test_a_measured_package_comes_back_as_its_raw_json(httpserver: HTTPServer, waits: list[float]) -> None:
@@ -305,7 +323,7 @@ def test_a_200_that_is_not_a_json_object_is_an_empty_response(httpserver: HTTPSe
 
 
 def test_an_unreachable_host_gives_nothing_and_says_unreachable() -> None:
-    result = fetch_maintenance_batch(requests.Session(), "npm", ["zod", "ky"], base_url="http://127.0.0.1:1")
+    result = fetch_package_batch(requests.Session(), "npm", "maintenance", ["zod", "ky"], base_url="http://127.0.0.1:1")
 
     assert result.status is DataSourceStatus.UNREACHABLE
     assert result.data == {}
