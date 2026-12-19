@@ -10,6 +10,7 @@ from rich.console import Console
 from ossiq.domain.common import ConstraintType, OverrideHold, PassOrdering, PeerHold, RecommendationRung
 from ossiq.domain.provenance import PolicyHold
 from ossiq.domain.update_plan import (
+    ConfigHold,
     ImpactKind,
     PeerRepair,
     RecommendationReason,
@@ -267,6 +268,14 @@ def test_policy_holds_get_their_own_section(monkeypatch):
 
     assert "Held by your supply-chain policy" in output
     assert "axios" in output and "1.8.0" in output and "trust downgrade: no provenance" in output
+
+
+def test_config_holds_get_their_own_section(monkeypatch):
+    plan = dataclasses.replace(make_plan(), held_by_config=[ConfigHold("vite", "breaks the build")])
+
+    output = render(plan, monkeypatch)
+
+    assert "Held by .ossiq.yaml" in output and "vite" in output and "breaks the build" in output
 
 
 def test_no_policy_section_without_holds(monkeypatch):

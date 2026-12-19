@@ -14,6 +14,7 @@ from ossiq.domain.common import rung_scope_label
 from ossiq.domain.update_plan import TransitiveImpact, UpdateEntry, UpdatePlan
 from ossiq.messages import (
     HELP_PLAN_FORCED_WARNING,
+    HELP_PLAN_HELD_BY_CONFIG_HEADER,
     HELP_PLAN_HELD_BY_PACKAGE_MANAGER_HEADER,
     HELP_PLAN_HELD_BY_PEERS_HEADER,
     HELP_PLAN_HELD_BY_POLICY_HEADER,
@@ -56,6 +57,7 @@ def render_holds(console: Console, plan: UpdatePlan) -> None:
     render_held_by_user_overrides(console, plan)
     render_held_by_peers(console, plan)
     render_held_by_policy(console, plan)
+    render_held_by_config(console, plan)
     render_held_cve_fixes(console, plan)
 
 
@@ -72,7 +74,7 @@ def render_held_cve_fixes(console: Console, plan: UpdatePlan) -> None:
 
 def render_forced_warning(console: Console, plan: UpdatePlan) -> None:
     """Warn that a forced version skips the solver's compatibility checks and the cooldown."""
-    if any(entry.is_forced for entry in plan.all_entries):
+    if any(entry.is_forced and not entry.is_aimed for entry in plan.all_entries):
         console.print(f"[yellow]{HELP_PLAN_FORCED_WARNING}[/yellow]")
         console.print()
 
@@ -224,5 +226,20 @@ def render_held_by_policy(console: Console, plan: UpdatePlan) -> None:
     table.add_column("Why", style="dim")
     for hold in plan.held_by_policy:
         table.add_row(hold.package, hold.blocked_version, hold.reason)
+    console.print(table)
+    console.print()
+
+
+def render_held_by_config(console: Console, plan: UpdatePlan) -> None:
+    """List the packages `upgrade.holds` in .ossiq.yaml keeps out of the plan."""
+    if not plan.held_by_config:
+        return
+
+    console.print(f"[yellow]{HELP_PLAN_HELD_BY_CONFIG_HEADER}[/yellow]")
+    table = Table(show_header=True, header_style="bold dim", box=None, padding=(0, 2))
+    table.add_column("Package", style="bold")
+    table.add_column("Why", style="dim")
+    for hold in plan.held_by_config:
+        table.add_row(hold.package, hold.reason)
     console.print(table)
     console.print()

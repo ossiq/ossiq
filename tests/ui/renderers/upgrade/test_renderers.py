@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from ossiq.domain.changelog import ChangelogItem, ChangelogStatus, MigrationGuide, RangeChangelog
 from ossiq.domain.common import Command, ConstraintType, CutoffHeldFix, UpdateStrategy, UserInterfaceType
-from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
+from ossiq.domain.update_plan import ConfigHold, UpdateEntry, UpdatePlan
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade.models import CommandRun, StepPackage, StepStatus, UpgradeSession, UpgradeStep
 from ossiq.service.upgrade.view import Outcome, PackagePreview, StepPreview, UpgradeView
@@ -135,6 +135,7 @@ def test_agent_output_has_the_same_top_level_keys_in_every_state(capsys) -> None
             "changelogs",
             "commands",
             "held_cve_fixes",
+            "holds",
         )
     }
 
@@ -437,6 +438,13 @@ def held_fix_plan() -> UpdatePlan:
         strategy=UpdateStrategy.SECURITY,
         held_cve_fixes=[fix],
     )
+
+
+def test_agent_lists_the_config_holds_with_their_reasons(capsys) -> None:
+    plan = dataclasses.replace(held_fix_plan(), held_by_config=[ConfigHold("vite", "breaks the build")])
+    view = UpgradeView(Outcome.NOTHING_TO_DO, None, None, message="Nothing to upgrade.", plan=plan)
+
+    assert render_agent(view, capsys)["holds"] == [{"package": "vite", "reason": "breaks the build"}]
 
 
 def test_console_offers_the_exemption_for_a_cve_fix_the_cutoff_holds(capsys) -> None:

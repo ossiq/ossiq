@@ -125,6 +125,9 @@ def view_payload(view: UpgradeView) -> dict[str, Any]:
         ]
         if view.plan
         else [],
+        "holds": [{"package": hold.package, "reason": hold.reason} for hold in view.plan.held_by_config]
+        if view.plan
+        else [],
     }
 
 
