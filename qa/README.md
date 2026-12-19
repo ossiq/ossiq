@@ -272,7 +272,8 @@ The `*-upgrade-agent-loop` cases are the scripted stand-in for an LLM: they call
 `--format agent`, check the JSON and the exit status (0, or 3 when the step needs attention), copy
 `fix/` over the test with an `sh -c` step the way an agent would edit the code, and run `upgrade test`
 until it passes. No model runs, so the cases are free and repeatable. A real agent session
-(TC-L09) stays manual.
+(TC-L09) stays manual; the [skill policy cases](#skill-policy-cases) follow each skill's rules
+against the real CLI with a scripted agent instead.
 
 | Case | What it checks |
 |------|----------------|
@@ -299,6 +300,73 @@ docker run --rm -v "$PWD/qa/smoke/projects/NAME":/work -w /work ossiq-qa \
 Don't use uv's `--exclude-newer`: it ends up in `uv.lock`, where OSS IQ reads it as a release
 cutoff. `tests/test_smoke_matrix.py` checks that every project's lockfile still satisfies its
 manifest, and that every case in `cases.toml` is valid, as part of `just qa`.
+
+### Skill policy cases
+
+The skills (`skills/*/SKILL.md`) tell an agent which command to run from which field, enum value, exit
+code or message of the last answer. `qa/skill_policy.py` is that agent with the model taken out: in the
+image it is `ossiq-policy <skill>`. It runs the real `ossiq` in the project, reads every answer the way the
+skill says to, and records a **violation** when the CLI stops answering what the skill promises: a field
+gone, an exit code swapped, a message the skill matches on reworded, a next command the answer does not
+list in `commands`. The `*-upgrade-agent-loop` cases replay a fixed list of commands; the policy picks each
+command from the last answer, so it also fails when the CLI and the skill drift apart without either
+changing its own tests. It is free and repeatable; `just skill-intent` is the one that asks a real model
+and tests that the skill's *words* work.
+
+```bash
+just qa-matrix --cases 'skill-*'
+```
+
+A case is one `ossiq-policy` step (after any setup step) whose JSON report it checks:
+
+| Flag | Meaning |
+|---|---|
+| `ossiq-add` `ossiq-status` `ossiq-security` `ossiq-upgrade` | the skill to follow |
+| `--package SPEC` | ossiq-add: the package, as `name` or `name@range` |
+| `--test-command CMD` | the project's tests, passed to `upgrade start` |
+| `--to SPEC`, `--tier TIER` | ossiq-upgrade: aim at one package; the tier the engineer picked (asked for with `--to`, default `standard`) |
+| `--answer TOPIC=ANSWER` | what the engineer says when asked: `install`, `exempt`, `tier`. A question with no answer ends the run as `asked`, the way an agent waits |
+| `--fix DIR` | a directory copied over the project as the one code fix of a failing step |
+| `--git-init` | make the project a git repository with one base commit, so `git status` is clean and each step can commit |
+
+`outcome` is `done` (the skill reached its end: installed, reported, session finished, declined by the
+engineer), `asked` (it stopped on a question for the engineer: a block, a held CVE fix, a blocked plan) or
+`stopped` (an error it reported: an unreachable registry, incomplete advisory data, an unsatisfiable
+`--to`). Next to it: `commands` (every command it ran), `asked`, `commits`, `moved`, `skipped`, `fixes`
+and `violations`, which every case requires to be `[]`. Each command and its answer also go to the step's
+log, so `<case>/NN.log` shows the whole conversation. A violation names the command and what is wrong:
+
+```
+`ossiq upgrade apply --format agent` answered without `step.last_test.output_tail`, which ossiq-security reads
+`upgrade continue` is not in the `commands` of `ossiq upgrade apply --format agent`: ['test', 'rollback', ...]
+ossiq-upgrade no longer says 'BLOCKED', which the policy acts on
+```
+
+**Change a skill, change the policy.** `READS` and `VALUES` in `skill_policy.py` list every path, enum
+value and message prefix the policy acts on, as the skill words them. A run checks each against the
+committed `skills/<name>/SKILL.md` (copied into the image) and reports what the skill no longer says, so
+removing a rule from a skill fails the matrix until the policy stops relying on it. The policy never reads a
+path it has not declared there.
+
+| Case | What it checks |
+|---|---|
+| `skill-add-block`, `-not-found`, `-deny` | `check` says block (deprecated for good, no such name, `gate.deny`): the agent asks the engineer, never runs `add` or `--force`, and the manifest is untouched |
+| `skill-add-allow` | `gate.allow` lifts every signal of `ms`: the agent installs with `add --yes --format agent` |
+| `skill-add-warn-declined`, `-unanswered`, `-accepted` | A 100-year cooldown makes every release a warning: the agent asks first, and installs only on a yes |
+| `skill-add-unreachable` | An unreachable registry is an error, not a verdict: the agent stops and installs nothing by any other means |
+| `skill-status` | `status` and `upgrade plan`, and no file changes |
+| `skill-security-npm`, `-uv` | The smallest CVE fix, applied, tested and committed as one step; the package with no CVE stays |
+| `skill-security-partial` | Advisory data that does not arrive stops the plan; the agent never passes `--allow-partial` |
+| `skill-upgrade-refactor-npm`, `-pnpm`, `-uv` | A step that breaks the tests: one fix, `upgrade test`, continue, and one `deps:` commit per step |
+| `skill-upgrade-skip` | One fix attempt that does not help: `skip --reason`, the code put back, the step that passed kept |
+| `skill-upgrade-to`, `-to-blocked`, `-to-unsatisfiable` | `--to`: the agent asks for the tier, plans, starts and commits; a downgrade is `BLOCKED` and ends in a question; a range no release satisfies is an error |
+| `skill-held-fix-yes`, `-no` | A CVE fix the release cutoff holds back: the agent asks, and only a yes adds `--override <package>==<fix>` (on the `cvefix` scenario) |
+
+The gating cases need a verdict that cannot move on the real registries: `left-pad` is deprecated for
+good, a name nobody registered is not found, `gate.allow` lifts everything for `ms`, and a 100-year
+cooldown makes `COOLDOWN_PERIOD` a warning whatever changelog IQ says about it. The matrix does not give the
+scenario registries a deprecated or a quarantined package, so look-alike names, maintenance verdicts and
+the cooldown refusing a release are covered by the unit tests only.
 
 ### Scenarios: private registries and mock services
 
@@ -399,8 +467,9 @@ changing `src/`.
 
 ### Still manual
 
-Not automatable here: everything in a browser (TC-H02, H03, H07-H13), a live agent (TC-L09, the
-`*-upgrade-agent-loop` cases replay the contract but no model runs), the GitHub device flow and
+Not automatable here: everything in a browser (TC-H02, H03, H07-H13), a live agent (TC-L09: the
+`*-upgrade-agent-loop` cases replay the contract and the `skill-*` cases follow the skills with a
+scripted agent, but no model runs; `just skill-intent` asks one), the GitHub device flow and
 keyring (TC-L10, O02-O05, O07, O09, O11), hosted registries (TC-R01 to R06; the `scoped-*`,
 `private-*` and `nexus-*` cases check the same rules against Verdaccio, Nexus and a GitLab-style mock), the published npm package (TC-L12), constraint widening
 that needs a major release that doesn't exist yet (TC-C11), a release appearing between two upgrade

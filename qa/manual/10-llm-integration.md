@@ -38,16 +38,18 @@ echo "exit: $?"
 
 ---
 
-## TC-L02: `install skills claude --dev` writes skill and merges MCP config
+## TC-L02: `install skills claude --dev` writes the four skills and merges MCP config
 
 ```bash
 uv run hatch run ossiq install skills claude --dev "$(pwd)"
-cat ~/.claude/skills/ossiq/SKILL.md | head -10
+ls ~/.claude/skills
+cat ~/.claude/skills/ossiq-add/SKILL.md | head -10
 cat ~/.claude/mcp.json
 ```
 
-- [ ] `~/.claude/skills/ossiq/SKILL.md` exists with the `ossiq-dependency-check` frontmatter
-- [ ] Skill body references `uvx --from <repo-path> --no-cache ossiq` (dev path substituted, no `uvx --from ossiq`, no `{{ossiq}}` left)
+- [ ] `~/.claude/skills/` holds `ossiq-add`, `ossiq-status`, `ossiq-security` and `ossiq-upgrade`, each with a `SKILL.md` named after its folder
+- [ ] A skill body references `uvx --from <repo-path> --no-cache ossiq` (dev path substituted, no `uvx --from ossiq`, no `{{...}}` placeholder left)
+- [ ] An `ossiq-dependency-check` skill left in `~/.claude/skills/ossiq/` by an earlier release is gone; a folder named `ossiq` that holds another skill stays
 - [ ] `~/.claude/mcp.json` has `mcpServers.ossiq` with `command: "uv"` and the repo path in `args`
 - [ ] Pre-existing entries in `mcpServers` are preserved (add a dummy entry first to verify)
 - [ ] Re-running the command is idempotent — still exactly one `ossiq` entry
@@ -67,16 +69,17 @@ cat ~/.claude/mcp.json
 
 ---
 
-## TC-L04: Copilot instructions block is idempotent
+## TC-L04: Copilot skills are idempotent and replace the old instructions block
 
 ```bash
 uv run hatch run ossiq install skills copilot
 uv run hatch run ossiq install skills copilot
+ls ~/.copilot/skills
 grep -c "ossiq-skill:start" ~/.copilot/copilot-instructions.md
 ```
 
-- [ ] After two runs, exactly one `<!-- ossiq-skill:start -->` block
-- [ ] Content outside the ossiq markers (pre-existing user instructions) is untouched
+- [ ] After two runs, `~/.copilot/skills/` holds the four skills once
+- [ ] A `<!-- ossiq-skill:start -->` block from an earlier release (add one first) is gone from `copilot-instructions.md`, and the rest of the file is untouched
 
 ---
 
@@ -92,7 +95,7 @@ printf '%s\n' \
 
 - [ ] Exactly two response lines (the notification gets no reply), each valid JSON
 - [ ] Response 1: `serverInfo.name` is `ossiq`, `capabilities.tools` present
-- [ ] Response 2: tools list contains `ossiq_evaluate_dependency` and `ossiq_evaluate_updates`
+- [ ] Response 2: tools list contains `ossiq_check`, `ossiq_evaluate_dependency` and `ossiq_evaluate_updates`
 - [ ] Nothing except JSON-RPC on stdout (no progress/log lines)
 
 ---
@@ -147,8 +150,8 @@ uv run hatch run ossiq status testdata/pypi/version-constraint --format agent | 
 After TC-L02, in a fresh Claude Code session in any project:
 
 - [ ] `/mcp` shows the `ossiq` server connected; its two tools are listed
-- [ ] The `ossiq` skill appears in the skills list
-- [ ] Prompt "check if it's safe to add left-pad to this project" — the agent invokes the skill or MCP tool and reports a decision
+- [ ] The four `ossiq-*` skills appear in the skills list
+- [ ] Run `just skill-intent` (needs `claude`, a login and the network): all four cases print PASS
 
 ---
 
