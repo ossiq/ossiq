@@ -13,6 +13,7 @@ from ossiq.domain.common import (
     FetchDiagnostics,
     RateLimitBudget,
     ScanStep,
+    combine_statuses,
 )
 from ossiq.messages import (
     DEGRADE_REASON_LABELS,
@@ -38,20 +39,24 @@ except ImportError:
     console = None
     error_console = None
 
-# Display labels only - ScanStep owns the keys, and the pipeline emits them. Order is the order
-# the stepper draws, which is also the order scan() runs them in.
-SCAN_STEPS: list[tuple[ScanStep, str]] = [
-    (ScanStep.PROJECT, "Reading project dependencies"),
-    (ScanStep.PACKAGES, "Fetching package metadata"),
-    (ScanStep.REPOSITORIES, "Reading repository facts from changelog IQ"),
-    (ScanStep.MAINTENANCE, "Fetching maintenance verdicts from changelog IQ"),
-    (ScanStep.VULNERABILITIES, "Checking for vulnerabilities via OSV.dev"),
-    (ScanStep.EPSS, "Fetching EPSS scores via api.first.org"),
-    (ScanStep.VERSIONS, "Analyzing version history"),
-    (ScanStep.SOLVER, "Solving dependency constraints"),
+# Display rows only - ScanStep owns the keys, and the pipeline emits them. A row can cover several
+# steps. Order is the order the stepper draws, which is also the order scan() runs them in.
+SCAN_STEPS: list[tuple[tuple[ScanStep, ...], str]] = [
+    ((ScanStep.PROJECT,), "Reading project dependencies"),
+    ((ScanStep.PACKAGES,), "Fetching package metadata"),
+    ((ScanStep.REPOSITORIES, ScanStep.MAINTENANCE), "Fetching repository data from changelog IQ"),
+    ((ScanStep.VULNERABILITIES,), "Checking for vulnerabilities via OSV.dev"),
+    ((ScanStep.EPSS,), "Fetching EPSS scores via api.first.org"),
+    ((ScanStep.VERSIONS, ScanStep.SOLVER), "Planning updates"),
 ]
 
-STEP_INDEX: dict[ScanStep, int] = {key: i for i, (key, _) in enumerate(SCAN_STEPS)}
+STEP_INDEX: dict[ScanStep, int] = {step: i for i, (steps, _) in enumerate(SCAN_STEPS) for step in steps}
+
+# The --verbose warning names each changelog IQ call on its own: their counts and hints differ.
+WARNING_LABELS: dict[ScanStep, str] = {step: SCAN_STEPS[i][1] for step, i in STEP_INDEX.items()} | {
+    ScanStep.REPOSITORIES: "Reading repository facts from changelog IQ",
+    ScanStep.MAINTENANCE: "Fetching maintenance verdicts from changelog IQ",
+}
 
 # B4: a step reaching completion is not the same as it succeeding. Never draw the plain green
 # checkmark for a step whose outcome we know was degraded - each status gets its own icon, color,
@@ -64,12 +69,9 @@ STEP_STATUS_ICON: dict[DataSourceStatus, tuple[str, str, str]] = {
 }
 
 
-def render_scan_steps(
-    idx: int, step_status: dict[ScanStep, DataSourceStatus], steps: list[tuple[ScanStep, str]] | None = None
-) -> "Group":
-    """Build the vertical stepper display for scan step `idx` (in progress), with earlier steps
-    rendered per their recorded outcome in `step_status` (ok if never reported). `steps` is the
-    list of rows to draw, SCAN_STEPS unless a step is left out of this scan.
+def render_scan_steps(idx: int, step_status: dict[ScanStep, DataSourceStatus]) -> "Group":
+    """Build the vertical stepper display for row `idx` of SCAN_STEPS (in progress), with earlier
+    rows rendered per the outcomes their steps recorded in `step_status` (ok if none reported).
 
     A standalone function (rather than a closure inside show_scan_progress) specifically so this
     rendering decision - never draw success for a degraded step - is directly testable without
@@ -77,16 +79,16 @@ def render_scan_steps(
     `Group` only exists on the branch where rich imported successfully.
     """
     rows: list = [Text("")]
-    steps = steps or SCAN_STEPS
-    for i, (key, label) in enumerate(steps):
+    for i, (steps, label) in enumerate(SCAN_STEPS):
         if i < idx:
-            icon, style, suffix = STEP_STATUS_ICON[step_status.get(key, DataSourceStatus.OK)]
+            status = combine_statuses(step_status[step] for step in steps if step in step_status)
+            icon, style, suffix = STEP_STATUS_ICON[status]
             rows.append(Text(f"  {icon}  {label}{suffix}", style=style))
         elif i == idx:
             rows.append(Spinner("dots", text=Text(f"  {label}", style="bold cyan")))
         else:
             rows.append(Text(f"  ○  {label}", style="dim"))
-        if i < len(steps) - 1:
+        if i < len(SCAN_STEPS) - 1:
             rows.append(Text("  │", style="dim"))
     return Group(*rows)
 
@@ -126,10 +128,9 @@ def show_scan_progress(settings: Settings):
 
         assert error_console is not None
         if settings.silent:
-            labels = dict(SCAN_STEPS)
 
             def step_text(step: ScanStep) -> Text:
-                return Text(labels.get(step, step.value), style="bold cyan")
+                return Text(SCAN_STEPS[STEP_INDEX[step]][1], style="bold cyan")
 
             with error_console.status(step_text(ScanStep.PROJECT)) as spinner:
                 yield ScanProgress(
@@ -139,27 +140,21 @@ def show_scan_progress(settings: Settings):
             return
 
         current = [-1]
-        # A step the scan does not run gets no row: verdicts under --no-stability and --cutoff-date.
-        skipped: set[ScanStep] = set()
-        if not settings.stability or settings.cutoff_date is not None:
-            skipped = {ScanStep.MAINTENANCE}
-        steps = [entry for entry in SCAN_STEPS if entry[0] not in skipped]
-        step_index = {key: i for i, (key, _) in enumerate(steps)}
 
-        with Live(render_scan_steps(-1, step_status, steps), console=error_console, refresh_per_second=8) as live:
+        with Live(render_scan_steps(-1, step_status), console=error_console, refresh_per_second=8) as live:
 
             def on_step_start(step: ScanStep) -> None:
-                current[0] = step_index.get(step, current[0])
-                live.update(render_scan_steps(current[0], step_status, steps))
+                current[0] = STEP_INDEX[step]
+                live.update(render_scan_steps(current[0], step_status))
 
             def on_step_done(
                 step: ScanStep, status: DataSourceStatus, diagnostics: FetchDiagnostics | None = None
             ) -> None:
                 record_step_done(step, status, diagnostics)
-                live.update(render_scan_steps(current[0], step_status, steps))
+                live.update(render_scan_steps(current[0], step_status))
 
             yield ScanProgress(on_step_start=on_step_start, on_step_done=on_step_done)
-            live.update(render_scan_steps(len(steps), step_status, steps))
+            live.update(render_scan_steps(len(SCAN_STEPS), step_status))
         print("\n", file=sys.stderr)
     finally:
         warn_about_degraded_steps(
@@ -208,11 +203,10 @@ def warn_about_degraded_steps(completeness: DataCompleteness, verbose: bool) -> 
     if not verbose:
         show_warning(HELP_WARNING_PARTIAL_DATA_BRIEF)
         return
-    labels = dict(SCAN_STEPS)
     lines = []
     for key, status in degraded.items():
         causes = describe_failures(completeness.diagnostics_for(key))
-        lines.append(f"  - {labels.get(key, key)}: {status.value}" + (f" — {causes}" if causes else ""))
+        lines.append(f"  - {WARNING_LABELS[key]}: {status.value}" + (f" — {causes}" if causes else ""))
     # `needed` was a forecast made before the fetches ran; repeating it next to what is actually
     # left reads as a second prediction rather than a result.
     budgets = [replace(budget, needed=None) for budget in completeness.budgets]

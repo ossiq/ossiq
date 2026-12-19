@@ -371,7 +371,7 @@ reports the same facts as [`data_completeness`](export-and-agent-format.md) insi
 
 | You run | Progress |
 |---|---|
-| `ossiq status`, `info`, `export`, `html`, `plan` or `apply` | The step list: one row per scan step, each ending in `✓`, `⚠` or `✗` |
+| `ossiq status`, `info`, `export`, `html`, `plan` or `apply` | The step list, each row ending in `✓`, `⚠` or `✗` |
 | `ossiq --silent <command>`, or `OSSIQ_SILENT=1` | One spinner line that names the step now running |
 | `ossiq upgrade <subcommand>` | One spinner line, because `upgrade` scans again after every step |
 | `ossiq upgrade <subcommand> --show-progress` | The step list. This beats `--silent` |

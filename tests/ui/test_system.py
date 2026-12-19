@@ -51,13 +51,13 @@ class TestRenderScanSteps:
             (
                 ScanStep.REPOSITORIES,
                 DataSourceStatus.RATE_LIMITED,
-                "✓  Reading repository facts from changelog IQ",
+                "✓  Fetching repository data from changelog IQ",
                 ["rate limited"],
             ),
             (
                 ScanStep.REPOSITORIES,
                 DataSourceStatus.PARTIAL,
-                "✓  Reading repository facts from changelog IQ",
+                "✓  Fetching repository data from changelog IQ",
                 ["⚠", "partial"],
             ),
         ],
@@ -133,7 +133,7 @@ class TestShowScanProgressIntegration:
                 progress.on_step_done(ScanStep.VULNERABILITIES, DataSourceStatus.UNREACHABLE)
 
         live.assert_not_called()
-        assert spinner.update.call_args.args[0].plain == dict(SCAN_STEPS)[ScanStep.VULNERABILITIES]
+        assert spinner.update.call_args.args[0].plain == SCAN_STEPS[STEP_INDEX[ScanStep.VULNERABILITIES]][1]
         warn.assert_called_once_with(HELP_WARNING_PARTIAL_DATA_BRIEF)
 
     def test_clean_run_produces_no_warning(self):
@@ -177,37 +177,31 @@ class TestShowScanProgressIntegration:
             progress.on_step_done(ScanStep.VULNERABILITIES, DataSourceStatus.UNREACHABLE)
 
 
-class TestMaintenanceStep:
-    """changelog IQ's verdicts are a scan step of their own, apart from the repository facts."""
+class TestSharedRows:
+    """A row can cover several steps, and shows their combined outcome."""
 
-    def test_the_stepper_has_a_row_for_it(self):
-        text = render_to_text(STEP_INDEX[ScanStep.MAINTENANCE] + 1, {ScanStep.MAINTENANCE: DataSourceStatus.PARTIAL})
-
-        assert "Fetching maintenance verdicts from changelog IQ" in text
-        assert "✓  Fetching maintenance verdicts from changelog IQ" not in text
+    def test_every_step_has_a_row(self):
+        assert set(STEP_INDEX) == set(ScanStep)
 
     @pytest.mark.parametrize(
-        ("settings", "drawn"),
+        ("step_status", "icon"),
         [
-            (Settings(verbose=False), {ScanStep.REPOSITORIES, ScanStep.MAINTENANCE}),
-            (Settings(verbose=False, stability=False), {ScanStep.REPOSITORIES}),
-            (Settings(verbose=False, cutoff_date="2026-01-01"), {ScanStep.REPOSITORIES}),
+            ({ScanStep.REPOSITORIES: DataSourceStatus.OK, ScanStep.MAINTENANCE: DataSourceStatus.UNREACHABLE}, "⚠"),
+            (
+                {
+                    ScanStep.REPOSITORIES: DataSourceStatus.UNREACHABLE,
+                    ScanStep.MAINTENANCE: DataSourceStatus.UNREACHABLE,
+                },
+                "✗",
+            ),
+            ({ScanStep.REPOSITORIES: DataSourceStatus.OK}, "✓"),
         ],
-        ids=["default", "--no-stability", "--cutoff-date"],
+        ids=["one_call_failed", "both_calls_failed", "verdicts_skipped"],
     )
-    def test_only_the_changelogiq_steps_a_scan_runs_are_drawn(self, settings, drawn):
-        with (
-            patch("ossiq.ui.system.RICH_AVAILABLE", True),
-            patch("ossiq.ui.system.error_console", MagicMock()),
-            patch("ossiq.ui.system.Live"),
-            patch("ossiq.ui.system.show_warning"),
-            patch("ossiq.ui.system.render_scan_steps", wraps=render_scan_steps) as render,
-        ):
-            with show_scan_progress(settings) as progress:
-                progress.on_step_start(ScanStep.PACKAGES)
+    def test_the_changelogiq_row_combines_both_calls(self, step_status, icon):
+        text = render_to_text(STEP_INDEX[ScanStep.MAINTENANCE] + 1, step_status)
 
-        steps = {key for key, _ in render.call_args.args[2]}
-        assert steps & {ScanStep.REPOSITORIES, ScanStep.MAINTENANCE} == drawn
+        assert f"{icon}  Fetching repository data from changelog IQ" in text
 
     def test_a_degraded_maintenance_step_says_what_it_left_unassessed(self):
         with patch("ossiq.ui.system.show_warning") as warn:

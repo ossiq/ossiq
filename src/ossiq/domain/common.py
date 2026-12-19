@@ -494,7 +494,7 @@ class ScanStep(StrEnum):
     """The stages a project scan moves through, and the keys its completeness is reported under.
 
     One definition shared by the pipeline that emits the events (`service.project.scan`), the
-    stepper that draws them (`ui.system.SCAN_STEPS` supplies only the labels), and
+    stepper that draws them (`ui.system.SCAN_STEPS` supplies the labels and which steps share a row), and
     `DataCompleteness.by_step`. They used to be magic strings duplicated across all three.
 
     Only PACKAGES, REPOSITORIES, MAINTENANCE, VULNERABILITIES and EPSS report a DataSourceStatus.
