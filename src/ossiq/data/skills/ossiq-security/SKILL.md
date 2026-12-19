@@ -35,5 +35,3 @@ Then follow the session loop. Each package in `step.packages` carries `cves` and
 {{session_loop}}
 
 {{no_raw_installs}}
-
-{{github_login}}

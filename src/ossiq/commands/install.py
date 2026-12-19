@@ -24,7 +24,7 @@ SKILL_COMMAND_PLACEHOLDER = "{{ossiq}}"
 SKILL_NOTE_PLACEHOLDER = "{{path_note}}"
 SKILL_NAMES = ("ossiq-add", "ossiq-status", "ossiq-security", "ossiq-upgrade")
 # Paragraphs shared by several skills, kept in data/skills/shared/ and pasted in as `{{<name>}}`.
-SKILL_FRAGMENTS = ("no_raw_installs", "session_loop", "github_login")
+SKILL_FRAGMENTS = ("no_raw_installs", "session_loop")
 # The committed skills.sh copies run a bare `ossiq`, which an engineer may not have on PATH.
 SKILLS_SH_NOTE = " Not on PATH? Use `uvx ossiq` in its place."
 # The single skill earlier releases wrote to `skills/ossiq/`; it names itself, so we never delete a user's folder.
@@ -250,10 +250,6 @@ INSTALLERS = {"claude": install_claude, "codex": install_codex, "copilot": insta
 @install_app.command("skills")
 def skills(
     tool: Annotated[str, typer.Argument(help="Tool to install for: claude|codex|copilot|all")] = "all",
-    github_token: Annotated[
-        str | None,
-        typer.Option("--github-token", "-T", hidden=True, help="Deprecated: a token is no longer stored."),
-    ] = None,
     dev: Annotated[
         str | None,
         typer.Option("--dev", help="Path to local ossiq source for development (skips PyPI)"),
@@ -269,8 +265,7 @@ def skills(
 ) -> None:
     """Install the four ossiq skills and the local MCP server for AI coding tools.
 
-    The skills are ossiq-add, ossiq-status, ossiq-security and ossiq-upgrade. No GitHub token is asked
-    for or stored; `ossiq auth login` logs in separately.
+    The skills are ossiq-add, ossiq-status, ossiq-security and ossiq-upgrade.
     """
     if tool != "all" and tool not in INSTALLERS:
         typer.echo(f"Unknown tool '{tool}'. Choose from: claude, codex, copilot, all", err=True)
@@ -284,12 +279,6 @@ def skills(
     rendered = render_skills(invocation.skill_command)
     home = Path.home()
     targets = list(INSTALLERS) if tool == "all" else [tool]
-    if github_token:
-        typer.echo(
-            f"--github-token is no longer stored anywhere. Run `{invocation.skill_command} auth login`, "
-            "or set OSSIQ_GITHUB_TOKEN in the environment of the tool that starts the MCP server.",
-            err=True,
-        )
 
     for name in targets:
         scrubbed = INSTALLERS[name](home, rendered, invocation.mcp_entry())
@@ -300,10 +289,6 @@ def skills(
     typer.echo(
         "\nAsk for a skill by name to be sure it is used (/ossiq-add in Claude Code, or 'use the ossiq-add skill').\n"
         "Whether an agent picks one up on its own depends on its model."
-    )
-    typer.echo(
-        "\nTo raise the GitHub API limit from 60 to 5,000 requests/hour, log in once with:\n"
-        f"  {invocation.skill_command} auth login"
     )
 
 

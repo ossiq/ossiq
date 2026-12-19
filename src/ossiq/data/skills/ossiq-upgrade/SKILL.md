@@ -42,5 +42,3 @@ fixes only, use ossiq-security. A new package goes through ossiq-add.
 {{session_loop}}
 
 {{no_raw_installs}}
-
-{{github_login}}

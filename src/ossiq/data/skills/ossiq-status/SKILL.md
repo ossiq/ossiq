@@ -39,5 +39,3 @@ never sent to OSV. Their empty `cves` means unknown, not clean: never report the
 
 To act: security fixes only, use ossiq-security; any other version change, use ossiq-upgrade. A new package
 goes through ossiq-add.
-
-{{github_login}}
