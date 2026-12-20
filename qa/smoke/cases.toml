@@ -505,13 +505,13 @@ steps = [
 [[cases]]
 id = "skills-claude"
 project = "empty"
-why = "the skill and MCP entry are written to HOME without a token, and installing twice changes nothing"
+why = "the skills are written to HOME, the MCP server goes through the agent's CLI without a token, and installing twice changes nothing"
 covers = ["TC-L01", "TC-L02", "TC-L03", "TC-L11"]
 steps = [
   { run = ["ossiq", "install", "skills", "bogus-tool"], rc = "nonzero", output = { has = ["Unknown tool 'bogus-tool'", "claude, codex, copilot, all"] } },
-  { run = ["ossiq", "install", "skills", "claude"], stdout = { has = ["installed ossiq skills for claude", "uvx ossiq"] }, files = { "home/.claude/skills/ossiq-add/SKILL.md" = { has = ["name: ossiq-add", "uvx ossiq check"], lacks = ["{{"] }, "home/.claude/skills/ossiq-upgrade/SKILL.md" = { has = ["name: ossiq-upgrade", "uvx ossiq upgrade start"], lacks = ["{{"] }, "home/.claude/mcp.json" = { has = ['"ossiq"'], lacks = ["OSSIQ_GITHUB_TOKEN"] } } },
-  { run = ["ossiq", "install", "skills", "claude"], files = { "home/.claude/mcp.json" = { once = ['"ossiq": {'] } } },
-  { run = ["ossiq", "install", "skills", "claude", "--dev", "/opt/ossiq-src"], stdout = { has = ["uvx --from /opt/ossiq-src --no-cache ossiq"] }, files = { "home/.claude/mcp.json" = { has = ['"command": "uv"'] } } },
+  { run = ["ossiq", "install", "skills", "claude"], stdout = { has = ["installed ossiq skills for claude", "uvx ossiq", "claude is not on PATH", "claude mcp add --scope user ossiq -- "], lacks = ["OSSIQ_GITHUB_TOKEN"] }, files = { "home/.claude/skills/ossiq-add/SKILL.md" = { has = ["name: ossiq-add", "uvx ossiq check"], lacks = ["{{"] }, "home/.claude/skills/ossiq-upgrade/SKILL.md" = { has = ["name: ossiq-upgrade", "uvx ossiq upgrade start"], lacks = ["{{"] } } },
+  { run = ["ossiq", "install", "skills", "claude"], files = { "home/.claude/skills/ossiq-add/SKILL.md" = { once = ["name: ossiq-add"] } } },
+  { run = ["ossiq", "install", "skills", "claude", "--dev", "/opt/ossiq-src"], stdout = { has = ["uvx --from /opt/ossiq-src --no-cache ossiq", "-- uv run --project /opt/ossiq-src ossiq mcp"] } },
   { run = ["ossiq", "install", "skills", "claude", "--via", "npx"], stdout = { has = ["npx --yes @ossiq/cli"] } },
   { run = ["ossiq", "install", "skills", "claude", "--dev", "/opt/ossiq-src", "--via", "npx"], rc = "nonzero", output = { has = ["cannot be combined"] } },
 ]
