@@ -2,7 +2,9 @@
 
 import json
 import re
+import shlex
 import shutil
+import subprocess
 import sys
 from contextlib import suppress
 from dataclasses import dataclass
@@ -35,8 +37,6 @@ HOOK_MATCHER = "Bash|Edit|Write"
 HOOK_MARKER = " hook --agent "
 HOOK_TIMEOUT_SECONDS = 10
 
-McpEntry = dict[str, str | list[str]]
-
 
 class Runner(StrEnum):
     """How the installed skill and MCP server start ossiq."""
@@ -48,15 +48,15 @@ class Runner(StrEnum):
 
 @dataclass(frozen=True)
 class Invocation:
-    """The command the skill text runs, and the MCP entry that starts the server."""
+    """The command the skill text runs, and the command that starts the MCP server."""
 
     skill_command: str
     mcp_command: str
     mcp_args: tuple[str, ...]
 
-    def mcp_entry(self) -> McpEntry:
-        """Return the entry as it is stored under `mcpServers` in mcp.json."""
-        return {"command": self.mcp_command, "args": list(self.mcp_args)}
+    def mcp_server(self) -> list[str]:
+        """Return the command line that starts the MCP server, program first."""
+        return [self.mcp_command, *self.mcp_args]
 
 
 def is_npm_binary(executable: PurePath) -> bool:
@@ -120,7 +120,8 @@ def resolve_invocation(runner: Runner, dev_path: str | None = None) -> Invocatio
         return Invocation(
             skill_command=f"uvx --from {dev_path} --no-cache ossiq",
             mcp_command="uv",
-            mcp_args=("run", "--directory", dev_path, "ossiq", "mcp"),
+            # Not `--directory`: the server must start in the agent's folder, its default project_path.
+            mcp_args=("run", "--project", dev_path, "ossiq", "mcp"),
         )
     if runner is Runner.UVX:
         return Invocation("uvx ossiq", shutil.which("uvx") or "uvx", ("ossiq", "mcp"))
@@ -183,51 +184,88 @@ def write_skills(skills_dir: Path, skills: dict[str, str]) -> None:
         write_skill_file(skills_dir / name, content)
 
 
-def merge_mcp_config(path: Path, entry: McpEntry) -> bool:
-    """Upsert the ossiq stdio MCP server into a tool's mcp.json, preserving other entries.
+def remove_legacy_mcp_entry(path: Path) -> bool:
+    """Take the ossiq server out of the mcp.json that earlier releases wrote, keeping every other entry.
 
-    The entry is rewritten whole, so a GitHub token that an earlier version stored under its `env`
-    does not survive.
+    Neither Claude Code nor Codex reads that file. A file left holding nothing is deleted.
 
     Returns:
-        Whether such a stored token was removed.
+        Whether the entry held a GitHub token that an earlier version stored under its `env`.
     """
-    config = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    servers = config.setdefault("mcpServers", {})
-    scrubbed = TOKEN_ENV_KEY in (servers.get("ossiq", {}).get("env") or {})
-    servers["ossiq"] = entry
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    return scrubbed
+    if not path.exists():
+        return False
+    config = json.loads(path.read_text(encoding="utf-8"))
+    entry = config.get("mcpServers", {}).pop("ossiq", None)
+    if entry is None:
+        return False
+    if config == {"mcpServers": {}}:
+        path.unlink()
+    else:
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    return TOKEN_ENV_KEY in (entry.get("env") or {})
 
 
-def install_claude(home: Path, skills: dict[str, str], mcp_entry: McpEntry) -> Path | None:
-    """Install the skills and MCP server for Claude Code.
+def register_mcp_server(add: list[str], remove: list[str] | None = None) -> str:
+    """Register the ossiq MCP server through the agent's own CLI, which owns the config file it goes in.
+
+    Args:
+        add: The agent's command that adds the server, its program name first.
+        remove: The command to run first, for an agent whose `add` refuses a name it already holds.
 
     Returns:
-        The mcp.json that had a stored GitHub token removed, if any.
+        The line that tells the user what happened.
+
+    Raises:
+        typer.Exit: The agent refused the server.
+    """
+    agent = add[0]
+    binary = shutil.which(agent)
+    if binary is None:
+        return f"{agent} is not on PATH, so the MCP server is not registered; once it is, run: {shlex.join(add)}"
+    if remove:
+        subprocess.run([binary, *remove[1:]], capture_output=True, check=False)  # fails when there is none
+    result = subprocess.run([binary, *add[1:]], capture_output=True, text=True, check=False)
+    if result.returncode:
+        reason = (result.stderr or result.stdout).strip()
+        typer.echo(f"{agent} did not register the ossiq MCP server: {reason}", err=True)
+        raise typer.Exit(1)
+    return f"registered the ossiq MCP server with {agent}"
+
+
+def install_claude(home: Path, skills: dict[str, str], server: list[str]) -> list[str]:
+    """Install the skills, and the MCP server in Claude Code's user scope (`mcpServers` in ~/.claude.json).
+
+    Returns:
+        The lines to show the user.
     """
     write_skills(home / ".claude" / "skills", skills)
-    path = home / ".claude" / "mcp.json"
-    return path if merge_mcp_config(path, mcp_entry) else None
+    scope = ["--scope", "user", "ossiq"]
+    notes = [register_mcp_server(["claude", "mcp", "add", *scope, "--", *server], ["claude", "mcp", "remove", *scope])]
+    legacy = home / ".claude" / "mcp.json"
+    if remove_legacy_mcp_entry(legacy):
+        notes.append(f"removed the GitHub token an earlier install stored in {legacy}")
+    return notes
 
 
-def install_codex(home: Path, skills: dict[str, str], mcp_entry: McpEntry) -> Path | None:
-    """Install the skills and MCP server for OpenAI Codex.
+def install_codex(home: Path, skills: dict[str, str], server: list[str]) -> list[str]:
+    """Install the skills, and the MCP server in Codex's `[mcp_servers.ossiq]` (~/.codex/config.toml).
 
     Returns:
-        The mcp.json that had a stored GitHub token removed, if any.
+        The lines to show the user.
     """
     write_skills(home / ".codex" / "skills", skills)
-    path = home / ".codex" / "mcp.json"
-    return path if merge_mcp_config(path, mcp_entry) else None
+    notes = [register_mcp_server(["codex", "mcp", "add", "ossiq", "--", *server])]  # `add` replaces an entry
+    legacy = home / ".codex" / "mcp.json"
+    if remove_legacy_mcp_entry(legacy):
+        notes.append(f"removed the GitHub token an earlier install stored in {legacy}")
+    return notes
 
 
-def install_copilot(home: Path, skills: dict[str, str], mcp_entry: McpEntry) -> Path | None:
+def install_copilot(home: Path, skills: dict[str, str], server: list[str]) -> list[str]:
     """Install the skills into GitHub Copilot's skills directory.
 
-    Copilot has no stdio MCP registry of its own, so only skills are written, and there is never a token
-    to remove. The block earlier releases put into `copilot-instructions.md` is taken out: it carries the old
+    Copilot has no stdio MCP registry of its own, so only skills are written, and there is nothing
+    to report. The block earlier releases put into `copilot-instructions.md` is taken out: it carries the old
     single skill, which would contradict the new ones.
     """
     write_skills(home / ".copilot" / "skills", skills)
@@ -241,7 +279,7 @@ def install_copilot(home: Path, skills: dict[str, str], mcp_entry: McpEntry) -> 
                 path.write_text(cleaned + "\n", encoding="utf-8")
             else:  # nothing else in the file means we created it: don't leave an empty one behind
                 path.unlink()
-    return None
+    return []
 
 
 INSTALLERS = {"claude": install_claude, "codex": install_codex, "copilot": install_copilot}
@@ -281,10 +319,10 @@ def skills(
     targets = list(INSTALLERS) if tool == "all" else [tool]
 
     for name in targets:
-        scrubbed = INSTALLERS[name](home, rendered, invocation.mcp_entry())
+        notes = INSTALLERS[name](home, rendered, invocation.mcp_server())
         typer.echo(f"installed ossiq skills for {name}: {', '.join(SKILL_NAMES)}")
-        if scrubbed is not None:
-            typer.echo(f"removed the GitHub token an earlier install stored in {scrubbed}")
+        for note in notes:
+            typer.echo(note)
     typer.echo(f"the skills run ossiq as: {invocation.skill_command}")
     typer.echo(
         "\nAsk for a skill by name to be sure it is used (/ossiq-add in Claude Code, or 'use the ossiq-add skill').\n"
