@@ -111,7 +111,8 @@ def keyring_on_path(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
     def write(body: str) -> Path:
-        script = bin_dir / "keyring"
+        # On Windows shutil.which finds only PATHEXT names; the sh body never runs there.
+        script = bin_dir / ("keyring.bat" if sys.platform == "win32" else "keyring")
         script.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\n{body}\n')
         script.chmod(script.stat().st_mode | stat.S_IEXEC)
         return log
