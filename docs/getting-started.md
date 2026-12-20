@@ -107,9 +107,12 @@ ossiq install skills copilot
 
 | Tool | Skill location | MCP server |
 |---|---|---|
-| Claude Code | `~/.claude/skills/ossiq-*/SKILL.md` | registered in `~/.claude/mcp.json` |
-| OpenAI Codex | `~/.codex/skills/ossiq-*/SKILL.md` | registered in `~/.codex/mcp.json` |
+| Claude Code | `~/.claude/skills/ossiq-*/SKILL.md` | added with `claude mcp add --scope user`, to `~/.claude.json` |
+| OpenAI Codex | `~/.codex/skills/ossiq-*/SKILL.md` | added with `codex mcp add`, to `~/.codex/config.toml` |
 | GitHub Copilot | `~/.copilot/skills/ossiq-*/SKILL.md` | - |
+
+`claude mcp get ossiq` and `codex mcp list` show the server. If `claude` or `codex` is not on your
+`PATH`, OSS IQ still writes the skills and prints the `mcp add` command to run once it is.
 
 To get only the skills, for any agent that [skills.sh](https://skills.sh) supports, run
 `npx skills add ossiq/ossiq`. Those copies run a bare `ossiq`, so it must be on your `PATH`.

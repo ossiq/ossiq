@@ -342,15 +342,18 @@ All changes are made under your home directory; the command never touches the cu
 
 | Tool | Skill | MCP server |
 |---|---|---|
-| `claude` | writes `~/.claude/skills/ossiq-<name>/SKILL.md` for each skill | adds an `ossiq` entry to `mcpServers` in `~/.claude/mcp.json` |
-| `codex` | writes `~/.codex/skills/ossiq-<name>/SKILL.md` for each skill | adds an `ossiq` entry to `mcpServers` in `~/.codex/mcp.json` |
+| `claude` | writes `~/.claude/skills/ossiq-<name>/SKILL.md` for each skill | runs `claude mcp add --scope user ossiq`, which adds the entry to `mcpServers` in `~/.claude.json` |
+| `codex` | writes `~/.codex/skills/ossiq-<name>/SKILL.md` for each skill | runs `codex mcp add ossiq`, which adds an `[mcp_servers.ossiq]` table to `~/.codex/config.toml` |
 | `copilot` | writes `~/.copilot/skills/ossiq-<name>/SKILL.md` for each skill | — (Copilot has no MCP server registry) |
 
 The MCP entry registers a **local stdio server** — the tool launches OSS IQ's `mcp` command as a subprocess on your machine, through the same runner the skill uses. The server itself is not a remote service: it sends nothing beyond the registry, OSV, EPSS and changelog IQ calls a normal scan makes. See [Data sources](configuration.md#data-sources).
 
+OSS IQ registers the server through each agent's own CLI, so the agent writes its config file itself. If `claude` or `codex` is not on `PATH`, OSS IQ still writes the skills and prints the `mcp add` line to run once it is. If the agent rejects the entry, the command prints the agent's error and exits with code 1.
+
 The command is **idempotent** — safe to re-run at any time (for example after switching development mode on or off):
 
-- `mcp.json` is merged: only the `ossiq` entry under `mcpServers` is replaced; every other server entry is preserved.
+- OSS IQ replaces only the `ossiq` server and keeps every other server and setting in the agent's config. For Claude Code, OSS IQ runs `claude mcp remove --scope user ossiq` first, because `claude mcp add` refuses a name that already exists.
+- OSS IQ removes the `ossiq` entry that earlier releases wrote to `~/.claude/mcp.json` and `~/.codex/mcp.json`, which neither agent reads, along with any GitHub token stored in it. Other entries in those files stay, and OSS IQ deletes a file it leaves empty.
 - The single `ossiq` skill that earlier releases wrote (`skills/ossiq/SKILL.md`, named `ossiq-dependency-check`) is removed, and so is the block between `<!-- ossiq-skill:start -->` and `<!-- ossiq-skill:end -->` that they wrote into `~/.copilot/copilot-instructions.md`. A folder named `ossiq` that you made yourself, and the rest of that file, are left alone.
 
 (install-skills-runner)=
@@ -381,7 +384,7 @@ ossiq install skills claude --dev ~/Projects/ossiq
 
 Two substitutions are made:
 
-- **MCP server** — registered as `uv run --directory <path> ossiq mcp`, so the server always runs your current working tree.
+- **MCP server** — registered as `uv run --project <path> ossiq mcp`, so the server always runs your current working tree. `--project` keeps the working directory the agent starts the server in, so a tool call without `project_path` scans that directory, not the checkout.
 - **SKILL.md** — every command in the skill text runs `uvx --from <path> --no-cache ossiq`. The `--no-cache` flag makes `uvx` rebuild from source on each call, so the agent picks up your edits without a reinstall.
 
 To switch back to the released package, re-run the command without `--dev`.
