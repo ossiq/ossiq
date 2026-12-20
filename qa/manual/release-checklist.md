@@ -86,15 +86,15 @@
 ## 10 — LLM Integration: `install skills` & MCP Server ([details](10-llm-integration.md))
 
 - [ ] TC-L01: `install skills --help` lists `--dev` and `--via` (no `--github-token`); unknown tool shows clean error, non-zero exit
-- [ ] TC-L02: `install skills claude --dev $(pwd)` writes the four `~/.claude/skills/ossiq-*/SKILL.md` (dev path substituted) and upserts `ossiq` into `~/.claude/mcp.json` preserving other server entries; re-run is idempotent
-- [ ] TC-L03: `install skills` asks for no token, writes none to `mcp.json` or `~/.config/ossiq/config`, and removes one an earlier install stored in `mcp.json`
+- [ ] TC-L02: `install skills claude --dev $(pwd)` writes the four `~/.claude/skills/ossiq-*/SKILL.md` (dev path substituted) and registers `ossiq` with `claude mcp add --scope user` (shown by `claude mcp get ossiq`) keeping other servers; the `codex` run shows it in `codex mcp list`; an old `ossiq` entry in `~/.claude/mcp.json` is removed; re-run is idempotent
+- [ ] TC-L03: `install skills` asks for no token, registers none with the agent or writes one to `~/.config/ossiq/config`, and removes one an earlier install stored in `~/.claude/mcp.json`
 - [ ] TC-L04: copilot install idempotent — two runs leave the four skills once and no `ossiq-skill:start` block; user content preserved
-- [ ] TC-L05: MCP stdio handshake — `initialize` + `tools/list` return valid JSON-RPC listing `ossiq_check`, `ossiq_evaluate_dependency` and `ossiq_evaluate_updates`; notifications get no reply; stdout is JSON-only
+- [ ] TC-L05: MCP stdio handshake — `initialize` + `tools/list` return valid JSON-RPC listing the four tools `ossiq_check`, `ossiq_evaluate_dependency`, `ossiq_evaluate_updates` and `ossiq_update_context`; notifications get no reply; stdout is JSON-only
 - [ ] TC-L05b: MCP `tools/call ossiq_check` on a deprecated package (`request`) returns `verdict: block`
 - [ ] TC-L06: MCP `tools/call ossiq_evaluate_dependency` returns add-decision JSON; unknown package → `isError`, server stays alive
 - [ ] TC-L07: MCP `tools/call ossiq_evaluate_updates` returns `updates` list; unknown tool name → `isError`, no crash
 - [ ] TC-L08: `info <pkg> <path> --format agent` and `status <path> --format agent` emit pure valid JSON matching the agent format the skills read
-- [ ] TC-L09: (live) after install, Claude Code `/mcp` shows ossiq connected; `just skill-intent` prints PASS for all four skills
+- [ ] TC-L09: (live) after install, Claude Code `/mcp` shows ossiq connected with its four tools; `just skill-intent` prints PASS for all four skills
 - [ ] TC-L11: `install skills` writes `uvx ossiq` commands and a uvx MCP entry by default; `--via npx` / `--via ossiq` switch both; `--via` with `--dev` exits 1
 - [ ] TC-L12: `npx --yes @ossiq/cli@X.Y.Z install skills claude` writes `npx --yes @ossiq/cli` commands, no `uvx`, and an npx MCP entry (not an `_npx` cache path)
 
