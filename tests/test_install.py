@@ -3,6 +3,8 @@
 import json
 import re
 import shlex
+import shutil
+import subprocess
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
@@ -15,7 +17,10 @@ from ossiq.commands.install import SKILL_FRAGMENTS, SKILL_NAMES, Invocation, Run
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = {name: f"# {name}\nbody\n" for name in SKILL_NAMES}
-MCP_ENTRY = {"command": "/usr/local/bin/ossiq", "args": ["mcp"]}
+SERVER = ["/usr/local/bin/ossiq", "mcp"]
+CLAUDE_ADD = ["/agents/claude", "mcp", "add", "--scope", "user", "ossiq", "--"]
+CLAUDE_REMOVE = ["/agents/claude", "mcp", "remove", "--scope", "user", "ossiq"]
+CODEX_ADD = ["/agents/codex", "mcp", "add", "ossiq", "--"]
 OLD_TOKEN_ENTRY = {"command": "ossiq", "args": ["mcp"], "env": {"OSSIQ_GITHUB_TOKEN": "ghp_old_secret"}}
 
 NPX_CACHE = PurePosixPath("/Users/dev/.npm/_npx/96e567c458e7803e/node_modules/@ossiq/cli-darwin-arm64/bin/ossiq/ossiq")
@@ -37,6 +42,23 @@ def use_home(tmp_path, monkeypatch):
 
 def which_finds(monkeypatch, **found: str):
     monkeypatch.setattr(install.shutil, "which", lambda name: found.get(name))
+
+
+@pytest.fixture(autouse=True)
+def agent_cli(monkeypatch):
+    """Find `claude` and `codex` under /agents and record what they are asked, so no test edits the real configs."""
+    real_which = shutil.which
+    monkeypatch.setattr(
+        install.shutil, "which", lambda name: f"/agents/{name}" if name in ("claude", "codex") else real_which(name)
+    )
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(install.subprocess, "run", run)
+    return calls
 
 
 @pytest.mark.parametrize("executable", [NPX_CACHE, NPM_GLOBAL, NPM_LOCAL, PNPM, NPM_WINDOWS])
@@ -72,7 +94,7 @@ def test_uvx_invocation_keeps_the_path_entry_rather_than_its_symlink_target(tmp_
     invocation = install.resolve_invocation(Runner.UVX)
 
     assert invocation.skill_command == "uvx ossiq"
-    assert invocation.mcp_entry() == {"command": str(link), "args": ["ossiq", "mcp"]}
+    assert invocation.mcp_server() == [str(link), "ossiq", "mcp"]
 
 
 def test_npx_invocation(monkeypatch):
@@ -82,16 +104,16 @@ def test_npx_invocation(monkeypatch):
     invocation = install.resolve_invocation(Runner.NPX)
 
     assert invocation.skill_command == "npx --yes @ossiq/cli"
-    assert invocation.mcp_entry() == {"command": "/usr/local/bin/npx", "args": ["--yes", "@ossiq/cli", "mcp"]}
+    assert invocation.mcp_server() == ["/usr/local/bin/npx", "--yes", "@ossiq/cli", "mcp"]
 
 
 def test_npx_invocation_on_windows_goes_through_cmd(monkeypatch):
     which_finds(monkeypatch, npx=r"C:\Program Files\nodejs\npx.cmd")
     monkeypatch.setattr(install.sys, "platform", "win32")
 
-    entry = install.resolve_invocation(Runner.NPX).mcp_entry()
+    server = install.resolve_invocation(Runner.NPX).mcp_server()
 
-    assert entry == {"command": "cmd", "args": ["/c", "npx", "--yes", "@ossiq/cli", "mcp"]}
+    assert server == ["cmd", "/c", "npx", "--yes", "@ossiq/cli", "mcp"]
 
 
 def test_runners_missing_from_path_are_written_by_name(monkeypatch):
@@ -114,69 +136,81 @@ def test_a_dev_checkout_overrides_the_runner():
     invocation = install.resolve_invocation(Runner.NPX, "/src/ossiq")
 
     assert invocation.skill_command == "uvx --from /src/ossiq --no-cache ossiq"
-    assert invocation.mcp_entry() == {"command": "uv", "args": ["run", "--directory", "/src/ossiq", "ossiq", "mcp"]}
+    # `--project`, not `--directory`: the server keeps the agent's folder as its default project_path.
+    assert invocation.mcp_server() == ["uv", "run", "--project", "/src/ossiq", "ossiq", "mcp"]
 
 
-def test_merge_mcp_config_creates_new_file(tmp_path):
-    path = tmp_path / "mcp.json"
-    assert install.merge_mcp_config(path, MCP_ENTRY) is False
-    config = json.loads(path.read_text(encoding="utf-8"))
-    assert config["mcpServers"]["ossiq"] == MCP_ENTRY
+def test_install_claude_writes_skills_and_registers_the_server_in_user_scope(tmp_path, agent_cli):
+    assert install.install_claude(tmp_path, SKILLS, SERVER) == ["registered the ossiq MCP server with claude"]
 
-
-def test_merge_mcp_config_preserves_existing_entries(tmp_path):
-    path = tmp_path / "mcp.json"
-    path.write_text(json.dumps({"mcpServers": {"other": {"command": "other"}}}), encoding="utf-8")
-    install.merge_mcp_config(path, MCP_ENTRY)
-    config = json.loads(path.read_text(encoding="utf-8"))
-    assert config["mcpServers"]["other"] == {"command": "other"}
-    assert config["mcpServers"]["ossiq"] == MCP_ENTRY
-
-
-@pytest.mark.parametrize("dev_path", [None, "/dev/checkout"])
-@pytest.mark.parametrize("runner", list(Runner))
-def test_the_mcp_entry_never_carries_a_token(runner, dev_path):
-    assert "env" not in install.resolve_invocation(runner, dev_path).mcp_entry()
-
-
-def test_merge_mcp_config_scrubs_a_token_an_earlier_install_stored(tmp_path):
-    path = tmp_path / "mcp.json"
-    path.write_text(json.dumps({"mcpServers": {"ossiq": OLD_TOKEN_ENTRY}}), encoding="utf-8")
-
-    assert install.merge_mcp_config(path, MCP_ENTRY) is True
-
-    text = path.read_text(encoding="utf-8")
-    assert "ghp_old_secret" not in text
-    assert "env" not in json.loads(text)["mcpServers"]["ossiq"]
-
-
-def test_install_claude_writes_skills_and_mcp(tmp_path):
-    assert install.install_claude(tmp_path, SKILLS, MCP_ENTRY) is None
     for name, content in SKILLS.items():
         assert (tmp_path / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8") == content
-    config = json.loads((tmp_path / ".claude" / "mcp.json").read_text(encoding="utf-8"))
-    assert config["mcpServers"]["ossiq"] == MCP_ENTRY
+    # `claude mcp add` refuses a name it holds, so a re-run takes the old entry out first.
+    assert agent_cli == [CLAUDE_REMOVE, [*CLAUDE_ADD, *SERVER]]
+    assert not (tmp_path / ".claude" / "mcp.json").exists()
 
 
-def test_install_codex_writes_skills_and_mcp(tmp_path):
-    assert install.install_codex(tmp_path, SKILLS, MCP_ENTRY) is None
+def test_install_codex_writes_skills_and_registers_the_server(tmp_path, agent_cli):
+    assert install.install_codex(tmp_path, SKILLS, SERVER) == ["registered the ossiq MCP server with codex"]
+
     for name, content in SKILLS.items():
         assert (tmp_path / ".codex" / "skills" / name / "SKILL.md").read_text(encoding="utf-8") == content
-    config = json.loads((tmp_path / ".codex" / "mcp.json").read_text(encoding="utf-8"))
-    assert config["mcpServers"]["ossiq"] == MCP_ENTRY
+    assert agent_cli == [[*CODEX_ADD, *SERVER]]
+    assert not (tmp_path / ".codex" / "mcp.json").exists()
 
 
-def test_installers_report_which_file_they_scrubbed(tmp_path):
-    for tool, relative in (("claude", ".claude/mcp.json"), ("codex", ".codex/mcp.json")):
-        path = tmp_path / relative
+def test_an_agent_missing_from_path_gets_the_command_to_run_instead(tmp_path, monkeypatch, agent_cli):
+    which_finds(monkeypatch)
+
+    notes = install.install_claude(tmp_path, SKILLS, SERVER) + install.install_codex(tmp_path, SKILLS, SERVER)
+
+    assert agent_cli == []
+    assert notes == [
+        "claude is not on PATH, so the MCP server is not registered; once it is, run: "
+        "claude mcp add --scope user ossiq -- /usr/local/bin/ossiq mcp",
+        "codex is not on PATH, so the MCP server is not registered; once it is, run: "
+        "codex mcp add ossiq -- /usr/local/bin/ossiq mcp",
+    ]
+    assert (tmp_path / ".claude" / "skills" / "ossiq-add" / "SKILL.md").exists()
+
+
+@pytest.mark.parametrize("tool", ["claude", "codex"])
+def test_the_entry_earlier_releases_wrote_to_mcp_json_is_removed_and_other_servers_stay(tmp_path, tool):
+    path = tmp_path / f".{tool}" / "mcp.json"
+    path.parent.mkdir(parents=True)
+    servers = {"other": {"command": "other"}, "ossiq": {"command": "ossiq", "args": ["mcp"]}}
+    path.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+
+    install.INSTALLERS[tool](tmp_path, SKILLS, SERVER)
+
+    assert json.loads(path.read_text(encoding="utf-8")) == {"mcpServers": {"other": {"command": "other"}}}
+
+
+def test_an_mcp_json_left_empty_is_deleted_and_its_old_token_reported(tmp_path):
+    for tool in ("claude", "codex"):
+        path = tmp_path / f".{tool}" / "mcp.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"mcpServers": {"ossiq": OLD_TOKEN_ENTRY}}), encoding="utf-8")
 
-        assert install.INSTALLERS[tool](tmp_path, SKILLS, MCP_ENTRY) == path
+        notes = install.INSTALLERS[tool](tmp_path, SKILLS, SERVER)
+
+        assert notes[-1] == f"removed the GitHub token an earlier install stored in {path}"
+        assert not path.exists()
+
+
+def test_the_agent_refusing_the_server_fails_the_install(tmp_path, monkeypatch):
+    use_home(tmp_path, monkeypatch)
+    refused = subprocess.CompletedProcess([], 1, "", "Invalid scope\n")
+    monkeypatch.setattr(install.subprocess, "run", lambda argv, **kwargs: refused)
+
+    result = CliRunner().invoke(app, ["install", "skills", "claude"])
+
+    assert result.exit_code == 1
+    assert "claude did not register the ossiq MCP server: Invalid scope" in result.stderr
 
 
 def test_install_copilot_writes_skills(tmp_path):
-    assert install.install_copilot(tmp_path, SKILLS, MCP_ENTRY) is None
+    assert install.install_copilot(tmp_path, SKILLS, SERVER) == []
     for name, content in SKILLS.items():
         assert (tmp_path / ".copilot" / "skills" / name / "SKILL.md").read_text(encoding="utf-8") == content
     assert not (tmp_path / ".copilot" / "copilot-instructions.md").exists()
@@ -188,8 +222,8 @@ def test_install_copilot_removes_the_instructions_block_an_earlier_install_wrote
     old_block = f"{install.COPILOT_START}\n# the old single skill\n{install.COPILOT_END}"
     path.write_text(f"# My custom instructions\n\n{old_block}\n", encoding="utf-8")
 
-    install.install_copilot(tmp_path, SKILLS, MCP_ENTRY)
-    install.install_copilot(tmp_path, SKILLS, MCP_ENTRY)
+    install.install_copilot(tmp_path, SKILLS, SERVER)
+    install.install_copilot(tmp_path, SKILLS, SERVER)
 
     assert path.read_text(encoding="utf-8") == "# My custom instructions\n"
 
@@ -199,14 +233,14 @@ def test_install_copilot_deletes_an_instructions_file_that_held_only_the_block(t
     path.parent.mkdir(parents=True)
     path.write_text(f"{install.COPILOT_START}\nold\n{install.COPILOT_END}\n", encoding="utf-8")
 
-    install.install_copilot(tmp_path, SKILLS, MCP_ENTRY)
+    install.install_copilot(tmp_path, SKILLS, SERVER)
 
     assert not path.exists()
 
 
 def test_a_second_install_rewrites_the_skills(tmp_path):
-    install.install_claude(tmp_path, SKILLS, MCP_ENTRY)
-    install.install_claude(tmp_path, {name: "updated\n" for name in SKILL_NAMES}, MCP_ENTRY)
+    install.install_claude(tmp_path, SKILLS, SERVER)
+    install.install_claude(tmp_path, {name: "updated\n" for name in SKILL_NAMES}, SERVER)
 
     assert (tmp_path / ".claude" / "skills" / "ossiq-add" / "SKILL.md").read_text(encoding="utf-8") == "updated\n"
 
@@ -216,7 +250,7 @@ def test_the_single_skill_of_earlier_releases_is_removed(tmp_path):
     legacy.mkdir(parents=True)
     (legacy / "SKILL.md").write_text("---\nname: ossiq-dependency-check\n---\n", encoding="utf-8")
 
-    install.install_claude(tmp_path, SKILLS, MCP_ENTRY)
+    install.install_claude(tmp_path, SKILLS, SERVER)
 
     assert not legacy.exists()
 
@@ -226,7 +260,7 @@ def test_a_folder_named_ossiq_that_is_not_ours_stays(tmp_path):
     mine.mkdir(parents=True)
     (mine / "SKILL.md").write_text("---\nname: my-own\n---\n", encoding="utf-8")
 
-    install.install_claude(tmp_path, SKILLS, MCP_ENTRY)
+    install.install_claude(tmp_path, SKILLS, SERVER)
 
     assert (mine / "SKILL.md").read_text(encoding="utf-8") == "---\nname: my-own\n---\n"
 
@@ -237,7 +271,7 @@ def test_files_beside_the_single_skill_of_earlier_releases_keep_its_folder(tmp_p
     (legacy / "SKILL.md").write_text("---\nname: ossiq-dependency-check\n---\n", encoding="utf-8")
     (legacy / "notes.md").write_text("mine\n", encoding="utf-8")
 
-    install.install_claude(tmp_path, SKILLS, MCP_ENTRY)
+    install.install_claude(tmp_path, SKILLS, SERVER)
 
     assert not (legacy / "SKILL.md").exists()
     assert (legacy / "notes.md").read_text(encoding="utf-8") == "mine\n"
@@ -270,7 +304,7 @@ def test_skills_command_default_installs_all_tools(tmp_path, monkeypatch):
             assert (tmp_path / tool / "skills" / name / "SKILL.md").exists()
 
 
-def test_skills_command_does_not_ask_for_a_token(tmp_path, monkeypatch):
+def test_skills_command_does_not_ask_for_a_token(tmp_path, monkeypatch, agent_cli):
     use_home(tmp_path, monkeypatch)
     runner = CliRunner()
 
@@ -278,8 +312,8 @@ def test_skills_command_does_not_ask_for_a_token(tmp_path, monkeypatch):
 
     assert result.exit_code == 0
     assert "GitHub token (leave blank" not in result.output
-    config = json.loads((tmp_path / ".claude" / "mcp.json").read_text(encoding="utf-8"))
-    assert "env" not in config["mcpServers"]["ossiq"]
+    assert "registered the ossiq MCP server with claude" in result.stdout
+    assert not {"-e", "--env"} & set(agent_cli[-1])
 
 
 def test_skills_command_scrubs_an_old_token_and_says_so(tmp_path, monkeypatch):
@@ -291,7 +325,7 @@ def test_skills_command_scrubs_an_old_token_and_says_so(tmp_path, monkeypatch):
 
     result = runner.invoke(app, ["install", "skills", "claude"])
 
-    assert "ghp_old_secret" not in path.read_text(encoding="utf-8")
+    assert not path.exists()
     assert f"removed the GitHub token an earlier install stored in {path}" in result.stdout
 
 
@@ -448,9 +482,9 @@ def test_render_skill_pastes_the_fragments_before_it_fills_the_command():
     assert "{{" not in text
 
 
-def test_skills_command_via_npx_writes_npx_commands_and_entry(tmp_path, monkeypatch):
+def test_skills_command_via_npx_writes_npx_commands_and_entry(tmp_path, monkeypatch, agent_cli):
     use_home(tmp_path, monkeypatch)
-    which_finds(monkeypatch, npx="/usr/local/bin/npx")
+    which_finds(monkeypatch, npx="/usr/local/bin/npx", claude="/agents/claude")
     monkeypatch.setattr(install.sys, "platform", "linux")
     runner = CliRunner()
 
@@ -459,8 +493,7 @@ def test_skills_command_via_npx_writes_npx_commands_and_entry(tmp_path, monkeypa
     assert result.exit_code == 0
     skill = (tmp_path / ".claude" / "skills" / "ossiq-status" / "SKILL.md").read_text(encoding="utf-8")
     assert "npx --yes @ossiq/cli status <project_path> --format agent" in skill
-    config = json.loads((tmp_path / ".claude" / "mcp.json").read_text(encoding="utf-8"))
-    assert config["mcpServers"]["ossiq"] == {"command": "/usr/local/bin/npx", "args": ["--yes", "@ossiq/cli", "mcp"]}
+    assert agent_cli[-1] == [*CLAUDE_ADD, "/usr/local/bin/npx", "--yes", "@ossiq/cli", "mcp"]
     assert "the skills run ossiq as: npx --yes @ossiq/cli" in result.stdout
 
 
