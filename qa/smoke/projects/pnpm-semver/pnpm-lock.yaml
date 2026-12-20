@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       semver:
-        specifier: ^5.7.1
-        version: 5.7.1
+        specifier: ^5.7.3
+        version: 5.7.3
     devDependencies:
       ms:
         specifier: ^2.0.0
@@ -21,12 +21,12 @@ packages:
   ms@2.0.0:
     resolution: {integrity: sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==}
 
-  semver@5.7.1:
-    resolution: {integrity: sha512-sauaDf/PZdVgrLTNYHRtpXa1iRiKcaebiKQ1BJdpQlWH2lCvexQdX55snPFyK7QzpudqbCI0qXFfOasHdyNDGQ==}
+  semver@5.7.3:
+    resolution: {integrity: sha512-kM18BPOqTi0+TB68703/GJRpAML5Me+IDQsR1J26YB3EFKKNEyHIVZuWDX7+WKQB3tHwDwgk24BfhdpWUbytvQ==}
     hasBin: true
 
 snapshots:
 
   ms@2.0.0: {}
 
-  semver@5.7.1: {}
+  semver@5.7.3: {}
