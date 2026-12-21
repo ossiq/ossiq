@@ -6,6 +6,7 @@ IQ by, plan parsing and the known-issue bookkeeping. The runs themselves need th
 """
 
 import importlib.util
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -36,11 +37,8 @@ regression = load_script()
 TIER = {tier.name: tier for tier in regression.TIERS}
 
 PLAN_OUTPUT = """
-───────────── OSS IQ — Plan: regression-update-strategies-npm ─────────────
-  Package Manager: npm  |  Direct: 1  |  Transitive: 0
-
-  Package       Current    Recommended    Age     Type
-  semver CVE    5.7.1      5.7.2          529d    direct
+────────────────────────── OSS IQ — Upgrade: planned ───────────────────────────
+       1  semver 5.7.1 → 5.7.2 CVE
 
 Requires constraint widening — a newer version exists outside the declared range:
   Package     Current    Declared    Reachable    Scope         Type
@@ -48,6 +46,19 @@ Requires constraint widening — a newer version exists outside the declared ran
 
 3 more updates available under --update-strategy standard.
 """
+PLAN_AGENT = json.dumps(
+    {
+        "steps": [
+            {
+                "step": 1,
+                "packages": [
+                    {"name": "semver", "is_repair": False, "from": "5.7.1", "to": "5.7.2"},
+                    {"name": "peer", "is_repair": True, "from": "", "to": "~1.2.0"},
+                ],
+            }
+        ]
+    }
+)
 
 
 def observed(**overrides: Any) -> Any:
@@ -133,13 +144,18 @@ def test_pypi_declared_specs_read_dependency_groups_and_join_a_name_declared_twi
     assert not regression.PypiEcosystem().admits(specs["packaging"], "24.0")
 
 
-def test_parse_plan_splits_update_and_widening_tables() -> None:
-    sections = regression.parse_plan(PLAN_OUTPUT, regression.NpmEcosystem())
+def test_parse_plan_reads_the_moves_of_the_steps_and_the_widening_table() -> None:
+    sections = regression.parse_plan(PLAN_AGENT, PLAN_OUTPUT, regression.NpmEcosystem())
 
-    assert set(sections.updates) == {"semver"}
-    assert "5.7.2" in sections.updates["semver"]
+    assert sections.updates == {"semver": ("semver", "5.7.1", "5.7.2")}
     assert set(sections.widening) == {"minimist"}
     assert "0.2.4" in sections.widening["minimist"]
+
+
+def test_parse_plan_of_a_plan_with_no_steps_has_no_moves() -> None:
+    sections = regression.parse_plan('{"steps": null}', "", regression.NpmEcosystem())
+
+    assert sections.updates == {} and sections.widening == {}
 
 
 @pytest.mark.parametrize(
