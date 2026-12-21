@@ -172,8 +172,8 @@ ossiq status --full       # every package, every field
 ossiq status --update-strategy security   # CVE-affected packages only
 ossiq info sphinx         # one package: drift, CVEs, tree path, peer requirements
 ossiq add requests        # quality-gated install of the recommended version
-ossiq plan                # what the solver would change - read-only
-ossiq apply               # execute the plan, with rollback on failure
+ossiq upgrade plan        # the steps the solver would take - read-only
+ossiq upgrade all         # run every step, tested, with rollback on failure
 ```
 
 Each takes an optional project path (default: `.`) and `--registry-type npm|pypi` to
@@ -205,7 +205,7 @@ The same holds for a package PyPI marks `deprecated`, `archived` or `quarantined
 deprecated release you request with `--version`. When you add a package that is otherwise live,
 `ossiq add` never recommends one of its deprecated releases.
 
-On npm and pnpm projects the install runs with `--ignore-scripts`, the same as `ossiq apply`, so
+On npm and pnpm projects the install runs with `--ignore-scripts`, the same as `ossiq upgrade`, so
 the new package cannot run code during the install. A package that needs a postinstall step (a
 native build or a downloaded binary, as with esbuild, sharp or prisma) needs `npm rebuild <name>`
 or `pnpm rebuild <name>` afterwards.
@@ -223,15 +223,19 @@ ossiq add requests --force
 
 ### Plan and apply updates
 
-`ossiq plan` shows what the solver recommends without touching any files; `ossiq apply`
-executes those changes and rolls them back if the install fails. Every flag is accepted by both,
-so a `plan` is a faithful preview of the matching `apply`.
+`ossiq upgrade plan` lists the steps the solver recommends without touching any files.
+`ossiq upgrade all` queues the same steps, asks once, then installs them one at a time. After each
+step it runs your test command, and it rolls back a step whose tests fail or that the package
+manager refuses to install.
 
 ```bash
-ossiq plan                    # read-only preview
-ossiq apply                   # prompts for confirmation
-ossiq apply --update-strategy security --yes  # patch CVE-affected packages only, unattended
+ossiq upgrade plan                                  # read-only preview
+ossiq upgrade all --test-command "npm test"         # asks once, then tests each step
+ossiq upgrade all --update-strategy security --yes  # CVE fixes only, unattended
 ```
+
+Without a test command, every step that installs is kept. To decide each step yourself, see
+[Upgrade one package at a time](how-to/upgrade-step-by-step.md).
 
 <script src="https://asciinema.org/a/1268391.js" id="asciicast-1268391" async="true"></script>
 
@@ -241,11 +245,12 @@ CVEs only) through the default `standard` up to `cutting-edge`.
 
 Before recommending a version, the solver simulates its full transitive cascade, falls back to the
 next-best candidate when the top one would conflict, and holds back releases younger than
-`--cooldown-period` (default: 7 days) unless they fix a CVE in an installed version. The solver
-resolves in one round against your current lockfile, so re-running `plan` after `apply` can
-surface further updates; repeat until it reports none. Full rules are in
+`--cooldown-period` (default: 7 days) unless they fix a CVE in an installed version.
+`upgrade all` plans again before each step, but it queues its steps once, at the start. An update
+that the finished steps make possible shows up on the next run, so run `ossiq upgrade plan` again
+until it reports nothing to upgrade. Full rules are in
 [Reference → Update rules](reference/update-rules.md#solver-rules), and every flag is in
-[Reference → `plan` and `apply`](reference/commands.md#plan-and-apply).
+[Reference → `upgrade`](reference/commands.md#upgrade).
 
 ## Reports and exports
 

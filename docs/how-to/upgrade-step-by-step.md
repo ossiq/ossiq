@@ -9,8 +9,8 @@ Run `ossiq upgrade start`, and OSS IQ queues the updates `plan` lists as steps. 
 changes, installs it and runs your tests. You then keep it, roll it back or skip it before the next
 step begins. A failing step stops one package, not the whole batch.
 
-`ossiq upgrade` works with npm, pnpm and uv projects. It does not commit anything, so commit between
-steps if you want a commit per package.
+`ossiq upgrade` works with npm, pnpm, uv and pip projects that have a `requirements.txt`. It does not
+commit anything, so commit between steps if you want a commit per package.
 
 The session lives in a `.ossiq/` directory in the project. It holds `update-progress.json` and a copy
 of the manifest and lockfile from before each step, and it ignores itself, so `git add -A` skips it.
@@ -238,6 +238,76 @@ After you keep or skip the last step the session stays open, so `abort` can stil
 everything since `start`. Run `finish` to keep the result, or `abort` to undo it. Only those two end
 the session.
 
+## Run every step without stopping
+
+When your tests are good enough to judge each step, run `ossiq upgrade all` and let OSS IQ do the
+stepping. It queues the same steps as `start`, asks you once, and then decides each step itself:
+
+```bash
+ossiq upgrade all --test-command "npm test"
+```
+
+OSS IQ lists the steps, names every move marked `⚠`, and asks "Install N steps, each tested and put
+back if it fails?" Answer `n`, and nothing changes. Answer `y`, and for each step it installs
+the step and runs your test command:
+
+| What happens | The step ends |
+|---|---|
+| The tests pass | `COMPLETED`, and the run moves on |
+| The tests fail | Rolled back and `SKIPPED`, with the note "tests failed (exit 1); rolled back" |
+| The package manager refuses the install | Rolled back and `SKIPPED`, with the note "install refused: ..." |
+| Planning again adds a move you did not agree to | `SKIPPED` with a note, and nothing is installed |
+| An earlier step already moved the package | `SKIPPED` with the note "no longer recommended". Installing `vue` often moves the packages under it |
+
+Each step is printed on stderr as it starts and as it ends. The run ends with the steps and their
+notes, and asks "Keep what was installed?" Answer `y` to end the session and keep the result. Answer
+`n`, and OSS IQ puts the manifest and lockfile back as they were at the start, as `abort` does.
+
+The exit status is 0 when every step was kept, and 3 when a step was skipped because its tests failed,
+its install was refused, or planning again added a move to review. A step that an earlier step already
+made unnecessary is no failure: it counts as "no longer needed" and leaves the exit status at 0. Read
+the notes of the skipped steps, then step through them with `ossiq upgrade start --package NAME`, or
+leave them out.
+
+Without a terminal, nobody can answer, so `upgrade all` stops before it scans and asks for `--yes`.
+That includes `--format agent`. With `--yes`, it asks nothing and ends the session when the run is
+over:
+
+```bash
+ossiq upgrade all --yes --test-command "npm test"
+```
+
+Without a test command, every step that installs is kept, and the summary says "No test command was
+set, so nothing was checked." Set `upgrade.test-command` in `.ossiq.yaml` to avoid typing it.
+
+### When planning again changes a step
+
+OSS IQ plans again before every step after the first. A release can appear while the run goes, and
+an earlier step can change what a later one needs. The rule is:
+
+- **It takes the new versions.** A later patch release, or a newer version of a package without `⚠`,
+  is installed without asking.
+- **It skips the step when the new plan adds a move you did not agree to.** The first question names
+  every `⚠` move with the version it will install. The step is skipped, with a note, when planning
+  again adds another `⚠` move, or moves one of them to a different version. The note names the move.
+- **It skips a step that nothing recommends any more**, with the note "no longer recommended". That
+  happens when an earlier step already moved its packages, and it does not count as a failure.
+
+A `⚠` move widens the declared range of a package (`^4.0.0` becomes `^5.0.0`) or goes to a version
+with a known break. Both need your agreement, which is why a changed one is never installed unseen.
+The summary at the end of the run lists each skipped step with its note. Run `ossiq upgrade all` again to see what is left.
+
+### Stop or interrupt a run
+
+Press Ctrl-C, or lose the terminal, and the session stays in `.ossiq/`. `ossiq upgrade status` shows
+it, with the step that was running still `PENDING`. Run `ossiq upgrade abort` to put everything back
+as it was at the start, or `ossiq upgrade finish` to keep what is installed.
+
+A run also stops when the package manager fails where a step cannot be put back. It prints "The run
+stopped at step N", exits with status 3, and leaves the session. The project files are as they were
+before that step, but the installed packages might not match them. Fix the cause (a registry that is
+down, no network), then run `ossiq upgrade abort`.
+
 ## Hold a package out of later runs
 
 `skip` leaves a step out of this session only. Add `--hold` to keep its package out of every later
@@ -286,7 +356,7 @@ uv and your test command goes to stderr, so stdout stays valid JSON.
 |---|---|
 | `0` | The command did what you asked |
 | `1` | An error stopped it. See [Troubleshoot a session](#troubleshoot-a-session) |
-| `3` | The step needs attention: the tests failed, the install was refused, or the versions to install changed |
+| `3` | The step needs attention: the tests failed, the install was refused, or the versions to install changed. For `upgrade all`, a step was skipped or the run stopped |
 
 The loop for an agent:
 
@@ -345,7 +415,13 @@ those tests first, or start without `--test-command`.
 
 ### "`ossiq upgrade` does not support ... projects yet."
 
-Only npm, pnpm and uv projects can step through updates. `ossiq apply` still applies the whole plan.
+Only npm, pnpm, uv and pip projects with a `requirements.txt` can step through updates. A project
+with a `pylock.toml` is scanned, but `plan`, `start` and `all` refuse it.
+
+### "`upgrade all` asks before it starts, and nobody can answer here."
+
+`ossiq upgrade all` asks one question before it starts, and there is no terminal to answer it, or you
+passed `--format agent`. Add `--yes` to run without asking.
 
 ### "The versions to install changed since the preview."
 

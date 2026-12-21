@@ -15,9 +15,9 @@ Every `ossiq` command, with its arguments, options and exit codes. Part of the
 | [`check`](#check) | Judges one package before you install it: allow, warn or block | Nothing |
 | [`add`](#add) | Checks a package's health, then installs it after you confirm, or with `--yes` | Manifest and lockfile |
 | [`update-context`](#update-context) | Compares a package's installed version with a target you name | Nothing |
-| [`plan`](#plan-and-apply) | Previews the updates `apply` would make | Nothing |
-| [`apply`](#plan-and-apply) | Shows the plan, then writes it after you confirm | Manifest and lockfile |
-| [`upgrade`](#upgrade) | Steps through the updates one at a time: preview, install, test, then keep, roll back or skip | Manifest and lockfile, and a `.ossiq/` directory while a session lasts |
+| [`plan`](#plan-and-apply) | Deprecated alias of [`upgrade plan`](#upgrade): previews the steps an upgrade would take | Nothing |
+| [`apply`](#plan-and-apply) | Deprecated alias of [`upgrade all`](#upgrade-all): runs every step, testing each | Manifest and lockfile, and a `.ossiq/` directory while it runs |
+| [`upgrade`](#upgrade) | Steps through the updates one at a time (preview, install, test, then keep, roll back or skip), or runs every step with `upgrade all` | Manifest and lockfile, and a `.ossiq/` directory while a session lasts |
 | [`export`](#export) | Writes the scan as JSON | One `.json` file |
 | [`html`](#html) | Writes the scan as a self-contained HTML report | One `.html` file |
 | [`install skills`](#install-skills) | Sets up coding agents to call OSS IQ | Files under your home directory |
@@ -152,8 +152,15 @@ ossiq plan [OPTIONS] [PROJECT_PATH]
 ossiq apply [OPTIONS] [PROJECT_PATH]
 ```
 
-`plan` and `apply` accept the same options, so a `plan` previews the matching `apply` exactly.
-[Update rules](update-rules.md) describes how each target version is picked.
+`plan` is [`upgrade plan`](#upgrade) and `apply` is [`upgrade all`](#upgrade-all), under their old
+names. Each prints one line on stderr that names the new command, so stdout stays clean for
+`--format agent`, and then runs it with the options you gave. They take every option below and the
+options of the command they stand for. [Update rules](update-rules.md) describes how each target
+version is picked.
+
+`apply` no longer installs the whole plan at once. It installs one step at a time, runs your test
+command after each, and rolls back a step that fails. Use `ossiq upgrade all --yes` where you used
+`ossiq apply --yes`.
 
 | Option | Description |
 |---|---|
@@ -167,10 +174,10 @@ ossiq apply [OPTIONS] [PROJECT_PATH]
 | `--override PKG==VERSION` | Force an exact version, bypassing the solver and the cooldown (repeatable). See [Forced versions](update-rules.md#forced-versions) |
 | `--pin-all` | Write an exact `==version` for every updated direct dependency |
 | `--rewrite-versions` | Include dependencies already pinned with `==x.y.z`, and rewrite their pin |
-| `--allow-partial` | `plan` only. Accept a result built on incomplete data. See [Incomplete security data](update-rules.md#incomplete-security-data) |
-| `--yes`, `-y` | `apply` only. Skip the confirmation prompts |
+| `--allow-partial` | Accept a result built on incomplete data. See [Incomplete security data](update-rules.md#incomplete-security-data) |
+| `--yes`, `-y` | `apply` and `upgrade all` only. Do not ask before starting, and end the session when the run is over |
 
-Both commands exit with status 2 when `--override` names a package that is not in the project.
+Every command here exits with status 2 when `--override` names a package that is not in the project.
 
 An exact pin (`==x.y.z`) is frozen by default, so an update never moves an intentional pin.
 `--pin-all` and `--rewrite-versions` change how each kind of specifier is written:
@@ -185,38 +192,42 @@ An exact pin (`==x.y.z`) is frozen by default, so an update never moves an inten
 To keep every direct dependency pinned, pin once, then upgrade and re-pin in one pass:
 
 ```bash
-ossiq apply --pin-all
-ossiq apply --pin-all --rewrite-versions --ignore django
+ossiq upgrade all --pin-all
+ossiq upgrade all --pin-all --rewrite-versions --ignore django
 ```
 
 ### Install passes
 
 On npm and pnpm projects, the order of updates can matter. npm refuses a tree where an installed
 package's peer range excludes a version that another update places beside it, even when the
-finished tree is valid. When that applies, `plan` groups the updates under **Pass 1 of N**, and
-names the package that goes first and the range that makes it wait. `apply` runs the passes in that
-order: every pass but the last only writes the lockfile, and the last one installs. A failure in
-any pass restores the project files (see [npm and pnpm projects](npm-and-pnpm.md)). A plan with no
-such conflict is one pass and shows no pass headings.
+finished tree is valid. OSS IQ numbers each update with an install pass: a package that has to go
+first gets a lower one. The steps are ordered by pass before anything else, so the package that
+goes first has its step first, and each step installs in one go. A failure in a step restores the
+project files (see [npm and pnpm projects](npm-and-pnpm.md)).
 
 (cmd-upgrade)=
 ## `upgrade`
 
 ```bash
 ossiq upgrade start [OPTIONS] [PROJECT_PATH]
+ossiq upgrade all [OPTIONS] [PROJECT_PATH]
 ossiq upgrade SUBCOMMAND [OPTIONS] [PROJECT_PATH]
 ```
 
-Queues the updates `plan` lists as steps and walks through them one at a time. The session is kept
-in `.ossiq/` in the project, so each subcommand picks up where the last one stopped.
-[Upgrade one package at a time](../how-to/upgrade-step-by-step.md) walks through a session.
+Queues the updates as steps and either walks through them one at a time (`start`) or runs them all
+in turn (`all`). The session is kept in `.ossiq/` in the project, so each subcommand picks up where
+the last one stopped. [Upgrade one package at a time](../how-to/upgrade-step-by-step.md) walks
+through a session.
 
-`upgrade` works with npm, pnpm and uv projects. On any other package manager, `start` fails with
-an error before it changes anything.
+`upgrade` works with npm, pnpm, uv and pip projects that have a `requirements.txt`. On any other
+package manager, such as a project with a `pylock.toml`, `plan`, `start` and `all` fail with an error
+before they change anything.
 
 | Subcommand | What it does |
 |---|---|
+| `plan` | Shows every step `start` would queue, and what the plan holds back. Saves nothing |
 | `start` | Plans the project, runs the test command once as a baseline, queues the steps and shows the first one |
+| `all` | [Runs every step in turn](#upgrade-all): installs, tests, and keeps the step or rolls it back and skips it |
 | `status` | Shows the current step: its preview while it is pending, its test result once applied |
 | `changelog` | Prints the full changelog of the current step's direct packages. `--web` opens it in a browser |
 | `apply` | Installs the current step, then runs the test command |
@@ -232,18 +243,63 @@ stdout, and npm, uv and the test command write to stderr instead.
 
 | Option | Subcommands | Description |
 |---|---|---|
-| The options of [`plan`](#plan-and-apply), except `--yes` | `start` | Choose the project, the tier and the packages the plan covers. Every later step plans again with the same options |
-| `--test-command CMD` | `start` | Shell command that checks the project. It runs before the first step and after every install. A failing baseline stops `start`. Default: `upgrade.test-command` in [`.ossiq.yaml`](configuration.md#project-policy-file) |
-| `--limit N` | `start` | Queue only the first `N` steps. Default: `upgrade.limit` in `.ossiq.yaml` |
-| `--package NAME` | `start` | Queue only the step of one direct dependency |
-| `--to NAME@RANGE` | `plan`, `start` | [Move one installed package into a version range](../how-to/upgrade-step-by-step.md#upgrade-one-package-to-a-version), direct or not, with what has to move with it. Not with `--package` |
+| The options of [`plan`](#plan-and-apply), except `--yes` | `start`, `all` | Choose the project, the tier and the packages the plan covers. Every later step plans again with the same options |
+| `--test-command CMD` | `start`, `all` | Shell command that checks the project. It runs before the first step and after every install. A failing baseline stops the command. Default: `upgrade.test-command` in [`.ossiq.yaml`](configuration.md#project-policy-file) |
+| `--limit N` | `start`, `all` | Queue only the first `N` steps. Default: `upgrade.limit` in `.ossiq.yaml` |
+| `--package NAME` | `start`, `all` | Queue only the step of one direct dependency |
+| `--to NAME@RANGE` | `plan`, `start`, `all` | [Move one installed package into a version range](../how-to/upgrade-step-by-step.md#upgrade-one-package-to-a-version), direct or not, with what has to move with it. Not with `--package` |
+| `--yes`, `-y` | `all` | Do not ask before starting, and end the session when the run is over, keeping what was upgraded |
 | `--interactive` | `start`, `status` | Carry on as a menu. Needs `--format console` |
-| `--show-progress` | `plan`, `start`, `status`, `continue`, `skip`, `apply`, `rollback` | Draw the step list while the project is scanned. Without it, `upgrade` draws one spinner line, because it scans again after every step. Beats `--silent` |
+| `--show-progress` | `plan`, `start`, `all`, `status`, `continue`, `skip`, `apply`, `rollback` | Draw the step list while the project is scanned. Without it, `upgrade` draws one spinner line, because it scans again after every step. Beats `--silent` |
 | `--web` | `changelog` | Open the changelog on changelogiq.dev instead of printing it |
 | `--reason TEXT` | `skip` | Why the step is skipped. The session keeps it |
 | `--hold` | `skip` | [Keep the step's package out of later runs](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs). Needs `--reason` |
 
 A flag beats the `.ossiq.yaml` default.
+
+(cmd-upgrade-all)=
+### `upgrade all`
+
+```bash
+ossiq upgrade all [--yes] [--test-command CMD] [OPTIONS] [PROJECT_PATH]
+```
+
+Runs every step of the queue without stopping. For each step it installs the step and runs the test
+command, and it plans again before the next one. A step whose tests pass is kept. A step whose
+tests fail, or whose install the package manager refuses, is rolled back and skipped with a note,
+and the run moves on. The steps, their order and the session are those of `start`, so `status`,
+`finish` and `abort` work on a session `all` leaves.
+
+What it asks:
+
+1. **Before it starts**, once, after it lists the steps: "Install N steps, each tested and put back
+   if it fails?" The question names every move marked `⚠` (it widens a declared range or carries a
+   known break) with the version it will install, and says when no test command is set. `n` ends the
+   command with exit status 0 and changes nothing.
+2. **After the run**, unless you passed `--yes`: "Keep what was installed?" `y` ends the session and
+   keeps the result. `n` puts the manifest and lockfile back as they were at the start, like `abort`.
+
+Without `--yes`, the command needs someone to answer. With no terminal, or with `--format agent`, it
+stops before it scans: "`upgrade all` asks before it starts, and nobody can answer here." Add
+`--yes` to run it in CI.
+
+When planning again changes a step, the run takes the new versions, with one exception. A step is
+skipped when the new plan adds a `⚠` move that the first question did not show, or moves one it did
+show to another version. See [When planning again changes a step](../how-to/upgrade-step-by-step.md#when-planning-again-changes-a-step).
+
+The test command is optional. Without one, every step that installs is kept, and the summary says
+"No test command was set, so nothing was checked."
+
+| Exit status | Meaning |
+|---|---|
+| `0` | Every step was kept or no longer needed (an earlier step already moved its packages), or you answered `n` to either question |
+| `3` | A step was skipped because its tests failed, its install was refused, or planning again added a move to review, or the run stopped: the package manager failed where a step could not be put back. The session stays open, and the message names the step. Run `ossiq upgrade abort` once the cause is fixed |
+| `1` | An error, such as a session already in progress or a failing baseline test command |
+
+With `--format agent`, the command prints one JSON document on stdout: `outcome` is `FINISHED` and
+`steps` lists every step with its `status` and `note`. Each step is also printed on stderr as it
+starts and as it ends. An interrupted run (Ctrl-C or a crash) leaves its session, so `ossiq upgrade
+status` shows it, with the step that was running still `PENDING`.
 
 ### Steps and their states
 
@@ -259,7 +315,7 @@ target and every package that has to move with it. A step is in one state:
 | `AWAITING_REVIEW` | Installed, and the tests passed or no test command is set |
 | `AWAITING_REFACTOR` | Installed, and the tests failed |
 | `COMPLETED` | Kept with `continue` |
-| `SKIPPED` | Left out with `skip`, or no longer recommended once an earlier step ran |
+| `SKIPPED` | Left out with `skip`, no longer recommended once an earlier step ran, or skipped by `upgrade all` with a note that says why |
 
 `apply` plans again before it installs. When the versions differ from the preview, it shows the new
 ones and exits with status 3 without installing.
@@ -272,7 +328,10 @@ ones and exits with status 3 without installing.
 | `.ossiq/snapshots/` | Copies of the manifest and lockfile from `start` and from before each applied step |
 | `.ossiq/.gitignore` | Contains `*`, so version control ignores the directory |
 
-pnpm projects also snapshot `pnpm-workspace.yaml`. The directory is removed when the session ends.
+pnpm projects also snapshot `pnpm-workspace.yaml`. pip has no lockfile, so a pip session also keeps
+the output of `pip list` with each snapshot, in a `.installed-set` file. A rollback uninstalls the
+packages the step added and installs the versions that were there before. The directory is removed
+when the session ends.
 `rollback` and `abort` restore these files and reinstall from them. They never touch your code.
 
 (cmd-export)=
@@ -448,6 +507,6 @@ the [JSON export](export-and-agent-format.md#json-export) yourself.
 | `0` | The command finished | All |
 | `1` | An error stopped the command. The message has a title and a hint. This includes "Security Data Incomplete" | All |
 | `2` | A usage error: an unknown option, or `--override` naming a package that is not in the project | All |
-| `3` | An `upgrade` step needs attention: its tests failed, its install was refused, or the versions to install changed since the preview. For `upgrade --to`, something stands in the way of the target. For `check` and `add`, a critical warning blocks the package | `upgrade`, `check`, `add` |
+| `3` | An `upgrade` step needs attention: its tests failed, its install was refused, or the versions to install changed since the preview. An `upgrade all` run skipped a step for a cause, or stopped. For `upgrade --to`, something stands in the way of the target. For `check` and `add`, a critical warning blocks the package | `upgrade`, `check`, `add` |
 
 Pass the global `--traceback` option to print a full traceback in place of the error message.

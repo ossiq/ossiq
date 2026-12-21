@@ -1,6 +1,6 @@
 ---
 title: npm and pnpm projects
-description: "How OSS IQ tells an npm project from a pnpm one, which files and registry it reads, and what apply and add write and run for each package manager."
+description: "How OSS IQ tells an npm project from a pnpm one, which files and registry it reads, and what upgrade and add write and run for each package manager."
 ---
 
 # npm and pnpm projects
@@ -20,17 +20,8 @@ OSS IQ checks for pnpm first:
 3. Otherwise, a `package.json` makes it an npm project. The lockfile is optional.
 
 A declaration wins over files, so a leftover `pnpm-lock.yaml` in a project that declares npm
-does not make OSS IQ run pnpm. The `plan` header names the manager OSS IQ detected:
-
-```text
-───────────────────── OSS IQ — Plan: pnpm-workspace-config ─────────────────────
-  Package Manager: pnpm  |  Direct: 0  |  Transitive: 0
-...
-Held by overrides you wrote — OSS IQ never rewrites those; update or remove them
-to let these through:
-  Override    Forces     Declared in            Keeps back
-  lodash      4.17.21    pnpm-workspace.yaml    lodash@4.18.1
-```
+does not make OSS IQ run pnpm. The [JSON export](export-and-agent-format.md#json-export) names the
+manager OSS IQ detected, as `npm` or `pnpm` in `runtime_context.package_manager`.
 
 ## Files OSS IQ reads
 
@@ -52,30 +43,35 @@ OSS IQ reads package metadata from the registry npm or pnpm installs from, with 
 `.npmrc` gives it. The rules for `registry`, `@scope:registry`, logins and refusals are in
 [npm and pnpm registries](../private-registries/npm-registries.md).
 
-## What `apply` and `add` write and run
+## What `upgrade` and `add` write and run
 
 | | npm | pnpm |
 |---|---|---|
 | Direct dependency | Range rewritten in `package.json` | Range rewritten in `package.json`, or in the catalog in `pnpm-workspace.yaml` for a `catalog:` dependency |
 | Transitive pick | `overrides` entry in `package.json` | `overrides` entry in `pnpm-workspace.yaml` |
 | Record of what OSS IQ wrote | `ossiq:metadata` in `package.json` | `ossiq:metadata` in `package.json` |
-| `apply` runs | `npm install --ignore-scripts` | `pnpm install --ignore-scripts --no-frozen-lockfile` |
-| Every [install pass](commands.md#install-passes) but the last adds | `--package-lock-only` | `--lockfile-only` |
+| `upgrade` runs, once per step | `npm install --ignore-scripts` | `pnpm install --ignore-scripts --no-frozen-lockfile` |
+| `upgrade --to` first tries each step with | `npm install --ignore-scripts --package-lock-only` | `pnpm install --ignore-scripts --no-frozen-lockfile --lockfile-only` |
 | `add` runs | `npm install --ignore-scripts <package>@<version>` | `pnpm add --ignore-scripts <package>@<version>` |
-| Restored when a run fails | `package.json`, `package-lock.json` | `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` |
+| Restored when an install fails | `package.json`, `package-lock.json` | `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` |
 | New dependencies held to the cooldown | No. The plan flags young ones with `⚠` | Yes, through `minimumReleaseAge`. See [Cooldown](../explanation/cooldown.md#pnpm-holds-new-dependencies-to-the-cooldown) |
-| A forced version past the release cutoff | Installed when your npm knows `min-release-age-exclude`. `apply` adds `--min-release-age-exclude=<name>` to that `npm install` and writes nothing. Otherwise npm refuses it until it is older than the cutoff | Installed. `apply` adds `name@version` to `minimumReleaseAgeExclude`. See [CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff) |
+| A forced version past the release cutoff | Installed when your npm knows `min-release-age-exclude`. `upgrade` adds `--min-release-age-exclude=<name>` to that `npm install` and writes nothing. Otherwise npm refuses it until it is older than the cutoff | Installed. `upgrade` adds `name@version` to `minimumReleaseAgeExclude`. See [CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff) |
 
 Both managers run without install scripts. A package that needs a postinstall step (a native build
 or a downloaded binary, as with esbuild, sharp or prisma) needs `npm rebuild <name>` or
 `pnpm rebuild <name>` afterwards.
 
-Under pnpm, `apply` also checks that every target landed. When pnpm installed a different version
-than the plan picked, the run ends with "Update Incomplete".
+Steps go in [install pass](commands.md#install-passes) order, so a package whose peer range would
+block another update installs in an earlier step. `upgrade --to` puts the files back after its
+lockfile-only trial. When the package manager refuses a step there, `--to` stops and names it.
+
+Under pnpm, `upgrade` also checks that every target of a step landed. When pnpm leaves a package
+below the version the plan picked, OSS IQ puts the step back as a refused install. The message says
+"pnpm did not install" and names the package and the version that landed.
 
 ## Limits
 
-- **`apply` and `add` need pnpm 10 or later on your `PATH`.** Without it, the run stops and leaves
+- **`upgrade` and `add` need pnpm 10 or later on your `PATH`.** Without it, the run stops and leaves
   the project files as they were.
 - **Some registry settings aren't followed.** See
   [What OSS IQ doesn't support with private registries](../private-registries/limits.md).

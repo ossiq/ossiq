@@ -9,7 +9,8 @@
 OSS IQ maps the blast radius of a dependency upgrade before you make it: everything the new
 version moves across your dependency graph. It checks each package's version drift, CVEs and
 maintenance health, then gives you or your coding agent a deterministic, solver-backed update
-plan. `ossiq apply` writes the plan and rolls back if the install fails.
+plan. `ossiq upgrade all` installs it one step at a time, runs your tests after each step, and
+rolls back a step that fails.
 
 Audit tools such as `npm audit` list the CVEs already in your tree, and Dependabot opens a pull
 request for every update. OSS IQ answers what neither does: can you move this dependency, and
@@ -57,7 +58,7 @@ installs from PyPI and sits outside that chain.
 | What state is my project in? | `ossiq status` | Version drift, CVEs and maintenance health for every direct and transitive dependency |
 | Is this package worth depending on? | `ossiq info requests` | One package inside your project: drift, CVEs, tree path, peer requirements |
 | Is it safe to add right now? | `ossiq add requests` | A quality gate in front of `npm install`, `pnpm add` and `uv add`. It installs the recommended version after you confirm (or with `--yes`), and critical warnings block the add. `ossiq check requests` gives the verdict alone |
-| What can I upgrade without breaking the tree? | `ossiq plan`, then `ossiq apply` | `plan` previews what the solver would update and writes nothing. `apply` writes it after you confirm, and rolls back if the install fails |
+| What can I upgrade without breaking the tree? | `ossiq upgrade plan`, then `ossiq upgrade all` | `upgrade plan` lists the steps the solver would take and writes nothing. `upgrade all` asks once, then installs one step at a time, runs your tests after each, and rolls back a step that fails |
 | Can my coding agent do all of this? | `ossiq install skills` | The same checks for Claude Code, OpenAI Codex and GitHub Copilot: see [Use with coding agents](#use-with-coding-agents) |
 
 To share a scan or gate CI on it, write a report:
