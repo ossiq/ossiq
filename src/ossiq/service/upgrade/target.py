@@ -48,8 +48,9 @@ from ossiq.service.project.prefetch import prefetch_packages_info
 from ossiq.service.project.provenance import registry_policy
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.update.plan import plan_from_scan
-from ossiq.service.upgrade.engine import Planned, queue_steps, step_plan
+from ossiq.service.upgrade.env import Planned
 from ossiq.service.upgrade.models import StepPackage
+from ossiq.service.upgrade.queue import queue_steps, step_plan
 from ossiq.service.upgrade.view import Outcome, UpgradeView
 from ossiq.solver.version_matchers import engine_mismatch_reason, version_satisfies_constraint
 from ossiq.sources.project_sources import ProjectSources

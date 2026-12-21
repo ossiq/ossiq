@@ -1,13 +1,23 @@
-"""Turn an update plan into the ordered queue of upgrade steps."""
+"""Turn an update plan into the ordered queue of upgrade steps, and keep a queued step in line with a fresh plan."""
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
+from ossiq.domain.exceptions import UpgradeSessionError
 from ossiq.domain.update_plan import PeerRepair, TransitiveImpact, UpdateEntry, UpdatePlan
 from ossiq.domain.version import VERSION_DIFF_MAJOR
 from ossiq.sequence.steps import group_steps
-from ossiq.service.upgrade.models import StepPackage
+from ossiq.service.upgrade.env import Planned
+from ossiq.service.upgrade.models import StepPackage, StepStatus, UpgradeStep
+from ossiq.sources.project_sources import ProjectSources
+
+NOTE_NO_LONGER_RECOMMENDED = "no longer recommended"
+NOTE_NO_LONGER_NEEDED = "no longer needed"
+# A step skipped with one of these has nothing left to do, usually because an earlier step already moved its
+# packages. It is no failure, so `run_all` does not count it as one.
+NOTHING_LEFT_NOTES = (NOTE_NO_LONGER_RECOMMENDED, NOTE_NO_LONGER_NEEDED)
 
 
 def repair_key(repair: PeerRepair) -> str:
@@ -188,3 +198,79 @@ def build_queue(
     placed += [((after(group), 1, rank), group) for rank, group in ranked if is_repair(group)]
     placed.sort(key=lambda p: p[0])
     return [step_of(group, packages) for _, group in placed[:limit]]
+
+
+def version_bump(sources: ProjectSources) -> Callable[[str, str], int]:
+    """The size of a move as a version-difference index, by the project's own registry rules."""
+    return lambda current, target: sources.packages_registry.difference_versions(current, target).diff_index
+
+
+def sync_step(step: UpgradeStep, plan: UpdatePlan, bump: Callable[[str, str], int]) -> UpgradeStep:
+    """Bring a step in line with a fresh plan; a step left with nothing to move is skipped.
+
+    An earlier step may already have moved a package, and a newer release may have appeared. That
+    release may need a move a later step holds; it joins this step, and the later one skips once
+    nothing is left in it. A peer repair stays while the plan still repairs that package, and takes
+    the range the plan now writes for it.
+    """
+    if step.removes_overrides:
+        still = tuple(key for key in step.removes_overrides if key in plan.unneeded_overrides)
+        if not still:
+            return dataclasses.replace(step, status=StepStatus.SKIPPED, note=NOTE_NO_LONGER_NEEDED)
+        return dataclasses.replace(step, removes_overrides=still)
+    fresh = step_packages(plan, plan.all_entries, bump)
+    kept = [fresh[package.move_key] for package in step.packages if package.move_key in fresh]
+    if not kept:
+        return dataclasses.replace(step, status=StepStatus.SKIPPED, note=NOTE_NO_LONGER_RECOMMENDED)
+    have = {package.move_key for package in kept}
+    joined = [
+        fresh[key]
+        for group in group_steps(list(fresh), step_links(plan))
+        if have.intersection(group)
+        for key in group
+        if key not in have
+    ]
+    return dataclasses.replace(step, packages=(*kept, *joined))
+
+
+def queue_steps(
+    planned: Planned,
+    *,
+    package: str | None = None,
+    moves: Mapping[str, str] | None = None,
+    limit: int | None = None,
+) -> list[tuple[tuple[StepPackage, ...], tuple[str, ...]]]:
+    """Each step a session of this plan runs, as the moves it makes and the overrides it removes.
+
+    Raises:
+        UpgradeSessionError: The package manager does not support upgrade sessions.
+    """
+    sources, scan, plan = planned
+    manager = sources.packages_manager
+    if not manager.supports_upgrade_session:
+        raise UpgradeSessionError(
+            f"`ossiq upgrade` does not support {manager.package_manager_type.name} projects yet.",
+            hint="It works with npm, pnpm, uv and pip with a requirements.txt.",
+        )
+    epss = {r.package_name: r.epss or 0.0 for r in scan.production_packages + scan.optional_packages}
+    parents = {r.package_name: r.dependency_path[0] for r in scan.transitive_packages if r.dependency_path}
+    # Dropping overrides moves nothing, so it goes first: whatever fails after it is not its doing.
+    # A run for one package asks for that package only.
+    cleanup = [((), plan.unneeded_overrides)] if plan.unneeded_overrides and package is None and moves is None else []
+    steps = build_queue(
+        plan,
+        epss,
+        version_bump(sources),
+        parents,
+        package=package,
+        moves=moves,
+        limit=None if limit is None else max(0, limit - len(cleanup)),
+    )
+    return [*cleanup, *((packages, ()) for packages in steps)]
+
+
+def step_plan(plan: UpdatePlan, packages: tuple[StepPackage, ...], removes_overrides: tuple[str, ...]) -> UpdatePlan:
+    """The part of `plan` one step installs."""
+    if removes_overrides:
+        return plan.overrides_cleanup(removes_overrides)
+    return plan.only({p.move_key for p in packages}, {p.name for p in packages if p.is_repair})

@@ -11,14 +11,17 @@ from ossiq.domain.common import ConstraintType
 from ossiq.domain.exceptions import PackageManagerExecutionError
 from ossiq.domain.update_plan import PeerRepair, UpdateEntry, UpdatePlan
 from ossiq.service.update.models import PlanOptions
-from ossiq.service.upgrade import engine
-from ossiq.service.upgrade.engine import UpgradeEnv
+from ossiq.service.upgrade import describe, engine, opening
+from ossiq.service.upgrade.env import UpgradeEnv
+from ossiq.service.upgrade.models import StepStatus
 from ossiq.service.upgrade.view import StepPreview, UpgradeView
 from ossiq.settings import Settings
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY
 
 # Green on the starting tree, red once vite moves: what a real suite does when an upgrade breaks it.
 BREAKS_ON_UPGRADE = 'grep -q \'"vite": "1.0.0"\' package.json'
+# The same, for the second step: green after vite moves, red once zod does.
+BREAKS_ON_ZOD = 'grep -q \'"zod": "1.0.0"\' package.json'
 FIXABLE = f"{BREAKS_ON_UPGRADE} || test -f fixed"
 
 
@@ -33,7 +36,11 @@ class FakeManager:
         self.settings = Settings()
         self.synced = 0
         self.refuse = False
+        self.sync_fails = False
         self.dropped: list[str] = []
+        self.environment: str | None = None
+        """What `installed_set` reports: set it to play a package manager that keeps no lockfile."""
+        self.restored: list[str | None] = []
 
     def snapshot_files(self) -> tuple[str, ...]:
         return ("package.json",)
@@ -50,8 +57,14 @@ class FakeManager:
         if self.refuse:
             raise PackageManagerExecutionError("npm install failed (exit 1)")
 
-    def sync_environment(self) -> None:
+    def installed_set(self) -> str | None:
+        return self.environment
+
+    def sync_environment(self, installed_set: str | None = None) -> None:
         self.synced += 1
+        self.restored.append(installed_set)
+        if self.sync_fails:
+            raise PackageManagerExecutionError("npm install failed (exit 1)")
 
 
 class Project:
@@ -61,6 +74,8 @@ class Project:
         self.root, self.targets, self.manager = root, targets, FakeManager(root)
         self.together: list[tuple[str, str]] = []
         self.repairs: list[PeerRepair] = []
+        self.widening: set[str] = set()
+        self.breaking: set[str] = set()
         self.unneeded: tuple[str, ...] = ()
         self.strategy = DEFAULT_STRATEGY
         (root / "package.json").write_text(json.dumps(installed))
@@ -77,6 +92,8 @@ class Project:
                 is_direct=True,
                 reason=None,
                 constraint_type=ConstraintType.DECLARED,
+                widens_constraint=name in self.widening,
+                carries_known_break=name in self.breaking,
             )
             for name, version in sorted(self.installed().items())
             if name in self.targets and version != self.targets[name]
@@ -104,11 +121,11 @@ class Project:
 
 
 def make_project(tmp_path: Path, monkeypatch: Any) -> Project:
-    """The fake project, with the engine's package-manager lookup and preview pointed at fakes."""
+    """The fake project, with the package-manager lookup and preview pointed at fakes."""
     project = Project(tmp_path, {"vite": "1.0.0", "zod": "1.0.0"}, {"vite": "2.0.0", "zod": "2.0.0"})
     monkeypatch.setattr(engine, "find_manager", lambda settings, root, name: project.manager)
     monkeypatch.setattr(
-        engine,
+        describe,
         "build_preview",
         lambda sources, scan, step, fetch: StepPreview(packages=(), engine_context=cast(Any, None)),
     )
@@ -124,4 +141,9 @@ def options(project: Project) -> PlanOptions:
 
 
 def start(project: Project, **kwargs: Any) -> UpgradeView:
-    return engine.start(env_for(project), options(project), **kwargs)
+    return opening.start(env_for(project), options(project), **kwargs)
+
+
+def current(view: UpgradeView) -> tuple[int, StepStatus]:
+    assert view.step is not None
+    return view.step.number, view.step.status

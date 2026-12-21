@@ -3,90 +3,19 @@
 from __future__ import annotations
 
 import dataclasses
-from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
-from ossiq.domain.exceptions import UpgradeSessionError
+from ossiq.domain.exceptions import PackageManagerExecutionError, UpgradeSessionError
 from ossiq.domain.update_plan import ConfigHold, PeerRepair
-from ossiq.messages import HELP_PLAN_NO_RECOMMENDATIONS, HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER
-from ossiq.service.upgrade import engine, store
-from ossiq.service.upgrade.engine import UpgradeEnv
+from ossiq.service.upgrade import describe, engine, opening, store
+from ossiq.service.upgrade.env import UpgradeEnv
 from ossiq.service.upgrade.models import StepStatus
-from ossiq.service.upgrade.view import Outcome, UpgradeView
+from ossiq.service.upgrade.view import Outcome
 from ossiq.settings import Settings
 from ossiq.sources.project_config import load_upgrade_config
-from ossiq.strategy.pyramid import UpdateStrategy
-from tests.service.upgrade.helpers import (
-    BREAKS_ON_UPGRADE,
-    FIXABLE,
-    Project,
-    env_for,
-    make_project,
-    options,
-    start,
-)
-
-
-@pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
-    return make_project(tmp_path, monkeypatch)
-
-
-def current(view: UpgradeView) -> tuple[int, StepStatus]:
-    assert view.step is not None
-    return view.step.number, view.step.status
-
-
-def test_start_queues_one_step_per_package_and_shows_the_first(project: Project) -> None:
-    view = start(project)
-
-    assert view.outcome is Outcome.IN_PROGRESS
-    assert view.session is not None
-    assert [[p.name for p in s.packages] for s in view.session.steps] == [["vite"], ["zod"]]
-    assert current(view) == (1, StepStatus.PENDING)
-    assert view.commands == engine.PENDING_COMMANDS
-    assert store.exists(project.root)
-
-
-def test_start_limit_and_package_narrow_the_queue(project: Project) -> None:
-    assert len(cast(Any, start(project, limit=1).session).steps) == 1
-    store.end(project.root)
-    assert [p.name for p in cast(Any, start(project, package="zod").session).steps[0].packages] == ["zod"]
-
-
-def test_unneeded_overrides_get_a_step_of_their_own_before_any_package(project: Project) -> None:
-    project.unneeded = ("ms@2.1.2", "foo@1.0.0")
-
-    view = start(project)
-
-    assert view.session is not None
-    steps = view.session.steps
-    assert [(s.removes_overrides, [p.name for p in s.packages]) for s in steps] == [
-        (("ms@2.1.2", "foo@1.0.0"), []),
-        ((), ["vite"]),
-        ((), ["zod"]),
-    ]
-    assert current(view) == (1, StepStatus.PENDING)
-
-
-def test_the_override_step_counts_toward_the_limit_and_a_package_run_leaves_it_out(project: Project) -> None:
-    project.unneeded = ("ms@2.1.2",)
-
-    assert [s.removes_overrides for s in cast(Any, start(project, limit=2).session).steps] == [("ms@2.1.2",), ()]
-    store.end(project.root)
-    assert [s.removes_overrides for s in cast(Any, start(project, package="zod").session).steps] == [()]
-
-
-def test_a_project_with_only_unneeded_overrides_still_has_a_session(project: Project) -> None:
-    project.targets.clear()
-    project.unneeded = ("ms@2.1.2",)
-
-    view = start(project)
-
-    assert view.outcome is Outcome.IN_PROGRESS
-    assert cast(Any, view.session).steps[0].removes_overrides == ("ms@2.1.2",)
+from tests.service.upgrade.helpers import BREAKS_ON_UPGRADE, FIXABLE, Project, current, env_for, options, start
 
 
 def test_applying_the_override_step_drops_only_the_overrides(project: Project) -> None:
@@ -120,34 +49,6 @@ def test_an_override_step_whose_overrides_are_gone_is_skipped(project: Project) 
 
     assert current(view) == (2, StepStatus.PENDING)
     assert "Step 1 is no longer recommended" in (view.message or "")
-
-
-def test_start_refuses_to_run_over_a_session(project: Project) -> None:
-    start(project)
-
-    with pytest.raises(UpgradeSessionError, match="already in progress"):
-        start(project)
-
-
-def test_start_refuses_a_package_manager_without_session_support(project: Project) -> None:
-    project.manager.supports_upgrade_session = False
-
-    with pytest.raises(UpgradeSessionError, match="does not support npm"):
-        start(project)
-    assert not store.exists(project.root)
-
-
-def test_start_with_nothing_to_upgrade_writes_no_session(project: Project) -> None:
-    project.targets = project.installed()
-
-    assert start(project).outcome is Outcome.NOTHING_TO_DO
-    assert not store.exists(project.root)
-
-
-def test_start_refuses_when_the_tests_already_fail(project: Project) -> None:
-    with pytest.raises(UpgradeSessionError, match="already fails"):
-        start(project, test_command="echo broken && false")
-    assert not store.exists(project.root)
 
 
 def test_apply_installs_the_step_and_keeps_it_when_tests_pass(project: Project) -> None:
@@ -393,7 +294,7 @@ def test_a_step_keeps_crosses_major_through_a_re_plan_and_only_plan_and_status_l
     # `status` re-plans through sync_step, which rebuilds each package: the flag must come out of that too.
     assert shown.lists_steps and shown.step is not None
     assert all(p.crosses_major for p in shown.step.packages)
-    assert engine.plan(env_for(project), options(project)).lists_steps
+    assert opening.plan(env_for(project), options(project)).lists_steps
 
 
 def test_changelog_fetches_the_range_of_each_direct_package_of_the_step(project: Project) -> None:
@@ -412,7 +313,7 @@ def test_changelog_fetches_the_range_of_each_direct_package_of_the_step(project:
 
     assert asked == [("npm", "vite", "1.0.0", "2.0.0")]
     assert [package.name for package, _ in view.changelogs] == ["vite"]
-    assert view.commands == engine.PENDING_COMMANDS
+    assert view.commands == describe.PENDING_COMMANDS
 
 
 def test_changelog_without_a_fetcher_shows_nothing_rather_than_failing(project: Project) -> None:
@@ -428,26 +329,6 @@ def test_web_links_name_the_page_for_each_direct_package_without_fetching(projec
 
     assert package.name == "vite"
     assert url == "https://changelogiq.dev/?ecosystem=npm&package=vite&from=1.0.0&to=2.0.0"
-
-
-def test_start_takes_the_limit_and_test_command_from_the_project_file(project: Project) -> None:
-    (project.root / ".git").mkdir()
-    (project.root / ".ossiq.yaml").write_text('version: 1\nupgrade:\n  limit: 1\n  test-command: "true"\n')
-
-    view = start(project)
-
-    assert view.session is not None
-    assert len(view.session.steps) == 1 and view.session.test_command == "true"
-
-
-def test_a_flag_beats_the_project_file(project: Project) -> None:
-    (project.root / ".git").mkdir()
-    (project.root / ".ossiq.yaml").write_text('version: 1\nupgrade:\n  limit: 1\n  test-command: "false"\n')
-
-    view = start(project, limit=2, test_command="true")
-
-    assert view.session is not None
-    assert len(view.session.steps) == 2 and view.session.test_command == "true"
 
 
 def test_a_peer_repair_is_a_step_that_installs_only_when_its_turn_comes(project: Project) -> None:
@@ -495,76 +376,6 @@ def test_abort_after_every_step_is_done_puts_back_what_start_saw(project: Projec
     assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
     assert project.manager.synced == 1
     assert not store.exists(project.root)
-
-
-def test_plan_lists_every_step_with_the_plan_and_writes_nothing(project: Project) -> None:
-    view = engine.plan(env_for(project), options(project))
-
-    assert view.outcome is Outcome.PLANNED
-    assert [[p.name for p in s.packages] for s in cast(Any, view.session).steps] == [["vite"], ["zod"]]
-    assert view.step is None and view.commands == () and view.plan is not None
-    assert not (project.root / ".ossiq").exists()
-    assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
-
-
-def test_plan_ignores_the_project_file_limit_that_start_honours(project: Project) -> None:
-    (project.root / ".git").mkdir()
-    (project.root / ".ossiq.yaml").write_text("version: 1\nupgrade:\n  limit: 1\n")
-
-    assert len(cast(Any, engine.plan(env_for(project), options(project)).session).steps) == 2
-    assert len(cast(Any, start(project).session).steps) == 1
-
-
-def test_plan_and_start_reuse_a_plan_they_are_given(project: Project) -> None:
-    planned = project.plan(options(project))
-
-    def never(_: Any) -> Any:
-        raise AssertionError("planned twice")
-
-    env = UpgradeEnv(settings=cast(Any, None), plan=never)
-    assert engine.plan(env, options(project), planned=planned).outcome is Outcome.PLANNED
-    assert engine.start(env, options(project), planned=planned).outcome is Outcome.IN_PROGRESS
-
-
-def test_plan_with_nothing_to_move_says_so_and_still_carries_the_plan(project: Project) -> None:
-    project.targets = project.installed()
-
-    view = engine.plan(env_for(project), options(project))
-
-    assert (view.outcome, view.message) == (Outcome.NOTHING_TO_DO, HELP_PLAN_NO_RECOMMENDATIONS)
-    assert view.plan is not None
-    assert not (project.root / ".ossiq").exists()
-
-
-def test_the_message_for_nothing_to_move_names_a_tier_other_than_the_default(project: Project) -> None:
-    project.targets = project.installed()
-    project.strategy = UpdateStrategy.SECURITY
-
-    view = engine.plan(env_for(project), options(project))
-
-    assert view.message == HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER.format(tier="security")
-
-
-def test_plan_refuses_a_package_manager_without_session_support(project: Project) -> None:
-    project.manager.supports_upgrade_session = False
-
-    with pytest.raises(UpgradeSessionError, match="does not support npm"):
-        engine.plan(env_for(project), options(project))
-
-
-def test_start_carries_the_plan_for_its_holds_and_a_later_status_does_not(project: Project) -> None:
-    assert start(project).plan is not None
-    assert engine.status(env_for(project), str(project.root)).plan is None
-
-
-def test_start_over_a_session_refuses_before_it_scans(project: Project) -> None:
-    start(project)
-
-    def never(_: Any) -> Any:
-        raise AssertionError("scanned")
-
-    with pytest.raises(UpgradeSessionError, match="already in progress"):
-        engine.start(UpgradeEnv(settings=cast(Any, None), plan=never), options(project))
 
 
 def test_a_changed_flag_on_a_move_is_not_a_new_version_to_review(project: Project) -> None:
@@ -620,3 +431,22 @@ def test_web_links_leave_out_a_private_package(project: Project) -> None:
     start(project)
 
     assert engine.web_links(Settings(), str(project.root)) == ()
+
+
+@pytest.mark.parametrize("fails", ["sync", "scan"])
+def test_a_rollback_that_failed_half_way_can_run_again(project: Project, fails: str) -> None:
+    """Restoring from a snapshot that is gone would delete the manifest: a file it lacks did not exist."""
+    start(project, test_command=BREAKS_ON_UPGRADE)
+    engine.apply(env_for(project), str(project.root))
+
+    def no_scan(_: Any) -> Any:
+        raise PackageManagerExecutionError("no network")
+
+    broken = env_for(project) if fails == "sync" else UpgradeEnv(settings=cast(Any, None), plan=no_scan)
+    project.manager.sync_fails = fails == "sync"
+    with pytest.raises(PackageManagerExecutionError):
+        engine.rollback(broken, str(project.root))
+    project.manager.sync_fails = False
+
+    assert current(engine.rollback(env_for(project), str(project.root))) == (1, StepStatus.PENDING)
+    assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}

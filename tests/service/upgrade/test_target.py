@@ -361,7 +361,7 @@ def test_a_resolver_refusal_blocks_the_path_and_leaves_the_files_as_they_were(tm
     manifest, lockfile = tmp_path / "package.json", tmp_path / "package-lock.json"
     manifest.write_bytes(b"before")
 
-    def install(plan: UpdatePlan, on_pass: Any = None, lock_only: bool = False) -> None:
+    def install(plan: UpdatePlan, lock_only: bool = False) -> None:
         assert lock_only
         manifest.write_bytes(b"after")
         lockfile.write_bytes(b"new")
