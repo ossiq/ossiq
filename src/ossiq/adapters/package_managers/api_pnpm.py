@@ -6,7 +6,6 @@ a pnpm project.
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 import os
@@ -233,7 +232,7 @@ def check_targets_landed(root: Path, plan: UpdatePlan) -> None:
     stayed put beside a moved one goes unreported; check per edge if that hides real misses.
 
     Args:
-        root: The project directory, after the last install pass.
+        root: The project directory, after the install.
         plan: The plan that was applied.
 
     Raises:
@@ -424,33 +423,27 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
             now=datetime.now(UTC),
         )
 
-    def execute_update(
-        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
-    ) -> None:
+    def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
         """Write the plan into package.json and pnpm-workspace.yaml, then `pnpm install`.
 
         Direct ranges go to package.json, or to the catalog entry for a `catalog:` dependency;
         transitive picks go to `overrides` in pnpm-workspace.yaml, with the record of what OSS IQ
-        wrote kept in package.json. A plan with ordering constraints (see `assign_install_passes`)
-        installs in passes, each cumulative; every pass but the last only writes the lockfile, so
-        the last one installs. A failure in any pass restores package.json, pnpm-lock.yaml and
+        wrote kept in package.json. A failure restores package.json, pnpm-lock.yaml and
         pnpm-workspace.yaml.
 
         Args:
             plan: The plan to apply.
-            on_pass: Called as `(number, total)` before each pass of a multi-pass plan.
-            lock_only: Keep every pass lockfile-only.
+            lock_only: Write the project files only; node_modules is left alone.
 
         Raises:
             PackageManagerExecutionError: package.json or pnpm-workspace.yaml cannot be read as
-                what they should be, pnpm is missing, or pnpm failed in some pass.
+                what they should be, pnpm is missing, or pnpm failed.
             PackageManagerUpdateIncomplete: pnpm succeeded but left some target uninstalled; the
                 project files keep what was written.
         """
         root = Path(plan.project_path)
-        original_content = (root / MANIFEST_FILE).read_text(encoding="utf-8")
         try:
-            pkg = json.loads(original_content)
+            pkg = json.loads((root / MANIFEST_FILE).read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             raise PackageManagerExecutionError(f"package.json is not valid JSON: {exc}") from exc
 
@@ -458,32 +451,19 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
         original_workspace = workspace_path.read_text(encoding="utf-8") if workspace_path.exists() else None
         load_workspace(original_workspace)  # a file that cannot be edited fails here, before any write
 
-        total, number = plan.pass_count, 1
-        try:
-            with restore_on_failure(root):
-                for number in range(1, total + 1):
-                    if total > 1 and on_pass is not None:
-                        on_pass(number, total)
-                    step, draft = plan.through_pass(number), copy.deepcopy(pkg)
-                    apply_direct_specs(draft, step)
-                    add_peer_repairs(draft, step)
-                    # Cumulative, so an earlier pass's targets stay exempt: pnpm re-checks the lockfile every pass.
-                    picks = {(entry.package_name, entry.recommended_version) for entry in step.all_entries}
-                    forced = {(e.package_name, e.recommended_version) for e in step.all_entries if e.is_forced}
-                    cooldown = self.cooldown_for_install(plan.cooldown_period, picks, forced)
-                    workspace_text = edit_workspace(
-                        original_workspace, draft, step, cooldown.exclusions if cooldown else ()
-                    )
-                    if workspace_text is not None:
-                        workspace_path.write_text(workspace_text, encoding="utf-8")
-                    (root / MANIFEST_FILE).write_text(json.dumps(draft, indent=2) + "\n", encoding="utf-8")
-                    flags = ["--no-frozen-lockfile", *(["--lockfile-only"] if lock_only or number < total else [])]
-                    env = cooldown.environ if cooldown else None
-                    run_pnpm(plan.project_path, "install", *flags, env=env, quiet=lock_only)
-        except PackageManagerExecutionError as exc:
-            if total > 1:
-                raise PackageManagerExecutionError(f"{exc} in pass {number} of {total}", hint=exc.hint) from exc
-            raise
+        with restore_on_failure(root):
+            apply_direct_specs(pkg, plan)
+            add_peer_repairs(pkg, plan)
+            picks = {(entry.package_name, entry.recommended_version) for entry in plan.all_entries}
+            forced = {(e.package_name, e.recommended_version) for e in plan.all_entries if e.is_forced}
+            cooldown = self.cooldown_for_install(plan.cooldown_period, picks, forced)
+            workspace_text = edit_workspace(original_workspace, pkg, plan, cooldown.exclusions if cooldown else ())
+            if workspace_text is not None:
+                workspace_path.write_text(workspace_text, encoding="utf-8")
+            (root / MANIFEST_FILE).write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
+            flags = ["--no-frozen-lockfile", *(["--lockfile-only"] if lock_only else [])]
+            env = cooldown.environ if cooldown else None
+            run_pnpm(plan.project_path, "install", *flags, env=env, quiet=lock_only)
         # Outside the restore: the install succeeded, so what did land stays.
         check_targets_landed(root, plan)
 
@@ -491,7 +471,7 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
         """The manifest, the lockfile and pnpm-workspace.yaml, where overrides and catalogs live."""
         return PROJECT_FILES
 
-    def sync_environment(self) -> None:
+    def sync_environment(self, installed_set: str | None = None) -> None:
         """Run `pnpm install --frozen-lockfile` so node_modules matches the lockfile as it is on disk."""
         run_pnpm(self.project_path, "install", "--frozen-lockfile")
 

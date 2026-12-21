@@ -29,7 +29,6 @@ def make_npm_update_entry(
     is_direct: bool = True,
     is_forced: bool = False,
     dependency_name: str | None = None,
-    install_pass: int = 1,
     is_security: bool = False,
     cooldown_bypassed: bool = False,
 ) -> UpdateEntry:
@@ -42,7 +41,6 @@ def make_npm_update_entry(
         reason=None,
         version_defined=version_defined,
         is_forced=is_forced,
-        install_pass=install_pass,
         is_security=is_security,
         cooldown_bypassed=cooldown_bypassed,
     )

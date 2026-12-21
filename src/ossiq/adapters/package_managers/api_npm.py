@@ -4,7 +4,6 @@ Support of NPM package manager
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 import json
 import os
@@ -263,23 +262,15 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
             return []
         return release_age_exclude_args(npm_config_layers(Path(self.project_path), os.environ), forced)
 
-    def execute_update(
-        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
-    ) -> None:
-        """Apply manifest changes pass by pass, then npm install. Restores package.json and the lockfile on failure.
-
-        npm refuses a tree whose installed packages' peer ranges clash with what an update places
-        beside them, so a plan with ordering constraints (see `assign_install_passes`) installs in
-        passes, each cumulative. ERESOLVE happens while npm builds the ideal tree, so every pass but
-        the last only writes the lockfile and leaves node_modules alone; the last one installs.
+    def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
+        """Apply manifest changes, then npm install. Restores package.json and the lockfile on failure.
 
         Args:
             plan: The plan to apply.
-            on_pass: Called as `(number, total)` before each pass of a multi-pass plan.
-            lock_only: Keep every pass lockfile-only.
+            lock_only: Write package.json and the lockfile only; node_modules is left alone.
 
         Raises:
-            PackageManagerExecutionError: package.json is not valid JSON, or npm failed in some pass.
+            PackageManagerExecutionError: package.json is not valid JSON, or npm failed.
         """
         manifest_path = Path(plan.project_path) / MANIFEST_FILE
         lock_path = Path(plan.project_path) / NPM.lockfile.name  # ty: ignore
@@ -291,36 +282,24 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         except json.JSONDecodeError as exc:
             raise PackageManagerExecutionError(f"package.json is not valid JSON: {exc}") from exc
 
+        apply_direct_specs(pkg, plan)
+        add_peer_repairs(pkg, plan)
+        write_transitive_overrides(pkg, plan)
         exclude = self.release_age_exclude_flags(plan)
-        total, number = plan.pass_count, 1
+        manifest_path.write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
         try:
-            for number in range(1, total + 1):
-                if total > 1 and on_pass is not None:
-                    on_pass(number, total)
-                step, draft = plan.through_pass(number), copy.deepcopy(pkg)
-                apply_direct_specs(draft, step)
-                add_peer_repairs(draft, step)
-                write_transitive_overrides(draft, step)
-                manifest_path.write_text(json.dumps(draft, indent=2) + "\n", encoding="utf-8")
-                self.run_npm_install(
-                    plan.project_path,
-                    [],
-                    original_content,
-                    lock_only=lock_only or number < total,
-                    extra_flags=exclude,
-                    quiet=lock_only,
-                )
-        except PackageManagerExecutionError as exc:
-            # run_npm_install put package.json back; a lock-only pass may have rewritten the lockfile.
+            self.run_npm_install(
+                plan.project_path, [], original_content, lock_only=lock_only, extra_flags=exclude, quiet=lock_only
+            )
+        except PackageManagerExecutionError:
+            # run_npm_install put package.json back; npm may have rewritten the lockfile before it failed.
             if original_lock is None:
                 lock_path.unlink(missing_ok=True)
             else:
                 lock_path.write_bytes(original_lock)
-            if total > 1:
-                raise PackageManagerExecutionError(f"{exc} in pass {number} of {total}") from exc
             raise
 
-    def sync_environment(self) -> None:
+    def sync_environment(self, installed_set: str | None = None) -> None:
         """Run `npm install` so node_modules matches the lockfile as it is on disk."""
         manifest = (Path(self.project_path) / MANIFEST_FILE).read_text(encoding="utf-8")
         self.run_npm_install(self.project_path, [], manifest)

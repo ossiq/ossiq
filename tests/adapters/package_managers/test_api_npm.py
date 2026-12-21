@@ -709,57 +709,37 @@ class TestExecuteUpdate:
         assert lock.read_bytes() == b'{"lockfileVersion": 3}\n'
 
     @staticmethod
-    def two_pass_plan(project_dir: str):
+    def two_move_plan(project_dir: str):
         write_package_json(
             project_dir,
             {"name": "app", "version": "1.0.0", "dependencies": {"vue-router": "^5.1.0", "pinia": "^3.0.4"}},
         )
         return make_npm_update_plan(
             direct=[
-                make_npm_update_entry("vue-router", "5.1.0", "5.4.0", version_defined="^5.1.0", install_pass=1),
-                make_npm_update_entry("pinia", "3.0.4", "4.1.0", version_defined="^3.0.4", install_pass=2),
+                make_npm_update_entry("vue-router", "5.1.0", "5.4.0", version_defined="^5.1.0"),
+                make_npm_update_entry("pinia", "3.0.4", "4.1.0", version_defined="^3.0.4"),
             ],
             project_path=project_dir,
         )
 
-    def test_a_multi_pass_plan_only_locks_until_the_last_pass(self, npm, temp_project_dir):
-        plan = self.two_pass_plan(temp_project_dir)
-        manifests, announced = [], []
-
-        def fake_run(command, **kwargs):
-            manifests.append(read_package_json(temp_project_dir)["dependencies"])
-
-        with patch("ossiq.adapters.package_managers.api_npm.subprocess.run", side_effect=fake_run) as mock_run:
-            npm.execute_update(plan, on_pass=lambda number, total: announced.append((number, total)))
-
-        assert [call.args[0] for call in mock_run.call_args_list] == [
-            ["npm", "install", "--ignore-scripts", "--package-lock-only"],
-            ["npm", "install", "--ignore-scripts"],
-        ]
-        assert manifests == [
-            {"vue-router": "^5.4.0", "pinia": "^3.0.4"},
-            {"vue-router": "^5.4.0", "pinia": "^4.1.0"},
-        ]
-        assert announced == [(1, 2), (2, 2)]
-
-    def test_lock_only_keeps_every_pass_off_node_modules(self, npm, temp_project_dir):
-        plan = self.two_pass_plan(temp_project_dir)
+    def test_lock_only_leaves_node_modules_alone(self, npm, temp_project_dir):
+        plan = self.two_move_plan(temp_project_dir)
 
         with patch("ossiq.adapters.package_managers.api_npm.subprocess.run") as mock_run:
             npm.execute_update(plan, lock_only=True)
 
         assert [call.args[0] for call in mock_run.call_args_list] == [
             ["npm", "install", "--ignore-scripts", "--package-lock-only"]
-        ] * 2
+        ]
 
-    def test_a_forced_version_past_the_cutoff_is_exempted_on_every_pass(self, npm, temp_project_dir):
+    def test_a_forced_version_past_the_cutoff_is_exempted(self, npm, temp_project_dir):
         write_package_json(
             temp_project_dir,
             {"name": "app", "version": "1.0.0", "dependencies": {"vue-router": "^5.1.0", "pinia": "^3.0.4"}},
         )
         Path(temp_project_dir, ".npmrc").write_text("min-release-age=7\n")
         forced = dataclasses.replace(
-            make_npm_update_entry("pinia", "3.0.4", "4.1.0", version_defined="^3.0.4", install_pass=2, is_forced=True),
+            make_npm_update_entry("pinia", "3.0.4", "4.1.0", version_defined="^3.0.4", is_forced=True),
             published_past_cutoff=datetime(2026, 11, 26, tzinfo=UTC),
         )
         plan = make_npm_update_plan(
@@ -772,53 +752,32 @@ class TestExecuteUpdate:
             npm.execute_update(plan)
 
         installs = [call.args[0] for call in mock_run.call_args_list if call.args[0][:3] != ["npm", "config", "get"]]
-        # Each pass resolves again, so a pass that stopped exempting would refuse the fix.
-        assert installs == [
-            ["npm", "install", "--ignore-scripts", "--package-lock-only", "--min-release-age-exclude=pinia"],
-            ["npm", "install", "--ignore-scripts", "--min-release-age-exclude=pinia"],
-        ]
+        assert installs == [["npm", "install", "--ignore-scripts", "--min-release-age-exclude=pinia"]]
 
-    def test_a_one_pass_plan_never_announces_a_pass(self, npm, temp_project_dir):
-        write_package_json(
-            temp_project_dir, {"name": "app", "version": "1.0.0", "dependencies": {"express": "^4.18.0"}}
-        )
-        plan = make_npm_update_plan(
-            direct=[make_npm_update_entry("express", "4.18.0", "4.19.0", version_defined="^4.18.0")],
-            project_path=temp_project_dir,
-        )
-        announced = []
-
-        with patch("ossiq.adapters.package_managers.api_npm.subprocess.run"):
-            npm.execute_update(plan, on_pass=lambda number, total: announced.append((number, total)))
-
-        assert announced == []
-
-    def test_a_failure_in_a_later_pass_restores_manifest_and_lockfile(self, npm, temp_project_dir):
-        plan = self.two_pass_plan(temp_project_dir)
+    def test_a_failed_run_that_rewrote_the_lockfile_restores_it_and_the_manifest(self, npm, temp_project_dir):
+        plan = self.two_move_plan(temp_project_dir)
         lock = Path(temp_project_dir) / "package-lock.json"
         lock.write_bytes(b'{"lockfileVersion": 3}\r\n')
 
         def fake_run(command, **kwargs):
-            if "--package-lock-only" not in command:
-                raise subprocess.CalledProcessError(1, command)
-            lock.write_text("rewritten by pass 1")
+            lock.write_text("rewritten by npm")
+            raise subprocess.CalledProcessError(1, command)
 
         with patch("ossiq.adapters.package_managers.api_npm.subprocess.run", side_effect=fake_run):
-            with pytest.raises(PackageManagerExecutionError, match="pass 2 of 2"):
+            with pytest.raises(PackageManagerExecutionError, match="npm install failed"):
                 npm.execute_update(plan)
 
         assert lock.read_bytes() == b'{"lockfileVersion": 3}\r\n'
         assert read_package_json(temp_project_dir)["dependencies"] == {"vue-router": "^5.1.0", "pinia": "^3.0.4"}
 
     def test_a_lockfile_a_failed_run_created_is_removed(self, npm, temp_project_dir):
-        plan = self.two_pass_plan(temp_project_dir)
+        plan = self.two_move_plan(temp_project_dir)
         lock = Path(temp_project_dir) / "package-lock.json"
         lock.unlink(missing_ok=True)
 
         def fake_run(command, **kwargs):
-            if "--package-lock-only" not in command:
-                raise subprocess.CalledProcessError(1, command)
-            lock.write_text("created by pass 1")
+            lock.write_text("created by npm")
+            raise subprocess.CalledProcessError(1, command)
 
         with patch("ossiq.adapters.package_managers.api_npm.subprocess.run", side_effect=fake_run):
             with pytest.raises(PackageManagerExecutionError):

@@ -45,4 +45,4 @@ def test_only_leaves_the_overrides_cleanup_out_and_a_cleanup_plan_moves_nothing(
     assert plan.only({"anything"}).unneeded_overrides == ()
     cleanup = plan.overrides_cleanup(["ms@2.1.2"])
     assert cleanup.unneeded_overrides == ("ms@2.1.2",)
-    assert (cleanup.all_entries, cleanup.peer_repairs, cleanup.pass_count) == ([], [], 1)
+    assert (cleanup.all_entries, cleanup.peer_repairs) == ([], [])

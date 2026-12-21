@@ -1037,9 +1037,7 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
             entry.version_defined, entry.recommended_version, entry.constraint_type
         )
 
-    def execute_update(
-        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
-    ) -> None:
+    def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
         """Apply specifier rewrites, run uv lock + uv sync in-process. Restores pyproject.toml on failure.
         With `lock_only`, only `uv lock` runs and the virtualenv is left alone.
 
@@ -1147,7 +1145,7 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
             message = f"uv command failed (exit {exc.returncode})"
             raise PackageManagerExecutionError(f"{message}:\n{detail}" if detail else message) from exc
 
-    def sync_environment(self) -> None:
+    def sync_environment(self, installed_set: str | None = None) -> None:
         """Run `uv sync` so the virtualenv matches uv.lock as it is on disk."""
         try:
             subprocess.run(["uv", "sync"], cwd=self.project_path, check=True)

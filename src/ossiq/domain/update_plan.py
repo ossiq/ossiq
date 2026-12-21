@@ -161,8 +161,8 @@ class UpdateEntry:
     # that far.
     from_rung: RecommendationRung | None = None
     # recommended_version sits outside version_defined (from_rung is IN_MAJOR/LATEST). Not the same as
-    # is_held_for_widening: a written entry can still widen, and command_apply asks for a second
-    # confirmation either way.
+    # is_held_for_widening: a written entry can still widen, and `upgrade all` asks about it
+    # either way.
     widens_constraint: bool = False
     # The target's major line is a known API or module-system break. For a direct record,
     # build_candidates admitted the newest release because every installable one was gated. That pick
@@ -175,7 +175,7 @@ class UpdateEntry:
     cooldown_bypassed: bool = False
     # select_target went past the tier's base reach because of an escalating motive (exploitable CVE,
     # end-of-life). Exempts the entry from the widening hold; widens_constraint stays True, so
-    # command_apply still asks.
+    # `upgrade all` still asks.
     widening_authorized: bool = False
     # Set on a held entry when the package manager's own release cutoff holds it, not OSS IQ's cooldown:
     # the setting that refuses the release (e.g. "uv exclude-newer") and the newest publish instant it
@@ -190,7 +190,7 @@ class UpdateEntry:
     # npm only: the range an override for this entry is keyed to, when the installed version alone is
     # not enough (see override_bump_entry). None keys it to current_version.
     override_key: str | None = None
-    # npm only: the 1-based `npm install` pass that applies this entry, set by assign_install_passes.
+    # npm only: the 1-based pass this entry belongs to, set by assign_install_passes; steps are queued in its order.
     install_pass: int = 1
 
     @property
@@ -304,36 +304,16 @@ class UpdatePlan:
             or self.held_by_config
         )
 
-    @property
-    def pass_count(self) -> int:
-        return max((entry.install_pass for entry in self.all_entries), default=1)
-
-    def through_pass(self, number: int) -> UpdatePlan:
-        """The plan as it stands once pass *number* has run: those entries only, and cumulative.
-
-        Peer repairs describe the final tree, so they wait for the last pass.
-        """
-        return dataclasses.replace(
-            self,
-            direct_entries=[e for e in self.direct_entries if e.install_pass <= number],
-            transitive_entries=[e for e in self.transitive_entries if e.install_pass <= number],
-            peer_repairs=self.peer_repairs if number >= self.pass_count else [],
-        )
-
     def only(self, move_keys: Collection[str], repairs: Collection[str] = ()) -> UpdatePlan:
-        """Keep only the entries whose `move_key` is in *move_keys*, all in one install pass.
+        """Keep only the entries whose `move_key` is in *move_keys*.
 
         Peer repairs stay only when their package is in *repairs*: a repair names no move, so the
         step that carries it says which ones it means.
         """
-
-        def pick(entries: list[UpdateEntry]) -> list[UpdateEntry]:
-            return [dataclasses.replace(e, install_pass=1) for e in entries if e.move_key in move_keys]
-
         return dataclasses.replace(
             self,
-            direct_entries=pick(self.direct_entries),
-            transitive_entries=pick(self.transitive_entries),
+            direct_entries=[e for e in self.direct_entries if e.move_key in move_keys],
+            transitive_entries=[e for e in self.transitive_entries if e.move_key in move_keys],
             peer_repairs=[r for r in self.peer_repairs if r.package in repairs],
             pass_orderings=[],
             unneeded_overrides=(),
