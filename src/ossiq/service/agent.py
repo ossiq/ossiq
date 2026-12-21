@@ -496,7 +496,7 @@ def build_update_entry(record: ScanRecord, engine_context: EngineContext | None 
     # a require(esm)-capable runtime, or a CVE/end-of-life motive with no clean release left on the
     # module line. It can sit inside the declared range, so requires_constraint_widening above
     # would not flag it - same second look the CLI asks a human for
-    # (commands.plan.confirm_acknowledged). The break itself is already in `reasons` and in
+    # (`upgrade all` asks about it, as `needs_ack`). The break itself is already in `reasons` and in
     # `breaking_change`; this is the machine-readable gate.
     if facts.breaking_change:
         entry["carries_known_break"] = True

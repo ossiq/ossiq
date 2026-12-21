@@ -104,15 +104,15 @@ A strategy is not one dial, it is two, kept separate on purpose:
   with no CVE, under `security`). Names the lowest tier that would have moved it, so a project can
   report "N more updates available under `--update-strategy standard`".
 - **`requires_widening`** — the target sits outside the declared constraint (`IN_MAJOR` / `LATEST`
-  rung). `apply` confirms these in a separate prompt before writing them; `--yes` skips both
-  prompts.
+  rung). `upgrade all` names these, at the version it will install, in the one question it asks
+  before it starts; `--yes` skips the question.
 - **`escalation`** — set when reach was pushed past the tier's base `MAX_REACH` (a CVE or
   end-of-life motive escalated it), or when every reachable candidate still carries a qualifying
   CVE and the newest was picked anyway. Never silently "stay put".
 - **`widening_authorized`** — an escalating motive carried the pick past the tier's base
-  `MAX_REACH` and some reachable version clears the CVE. `plan` lists the pick as an update instead
-  of holding it under *Requires constraint widening*; `apply` still confirms the widening, unless
-  `--yes` is given. Rule 8's drift-only widening never sets it.
+  `MAX_REACH` and some reachable version clears the CVE. `upgrade plan` lists the pick as a step
+  instead of holding it under *Requires constraint widening*; `upgrade all` still asks about the
+  widening, unless `--yes` is given. Rule 8's drift-only widening never sets it.
 
 ---
 
@@ -153,10 +153,10 @@ data, and `select_target` is a pure function over it. A release's age rides alon
 `Candidate.age_days`: the tag is a registry fact, the threshold (`cooldown_period`) is a parameter,
 and the decision stays here.
 
-**Why does the cooldown live in the selector rather than in `plan`/`apply`?** It used to live only
+**Why does the cooldown live in the selector rather than in the update plan?** It used to live only
 there, as `service.update.holds.is_held_for_cooldown`. But `apply_update_strategy` runs last and rewrites
 `recommended_version`, so `status` would recommend a two-day-old release with "Update Immediately"
-while `apply` refused it — with a settled release sitting between the two, recommended by nobody.
+while the plan held it back — with a settled release sitting between the two, recommended by nobody.
 Filtering fresh candidates out of the ladder here makes one decision serve every surface, which is
 the whole point of rule 5 in the root `CLAUDE.md`. The downstream hold survives as a backstop for
 transitive recommendations, which come from the solver's *soft* freshness penalty.
@@ -168,7 +168,7 @@ end-of-life outranks it. The package manager's cutoff is enforcement: it can dif
 or exempt one outright, it may be a fixed instant rather than a span, and the installer refuses a
 release past it whatever OSS IQ recommends. It also binds only on a *move*, since uv leaves an
 already-locked release past the cutoff alone. Folding the two into `max(days)` loses the
-per-package rules, and lets an escalating motive "bypass" a rule `apply` cannot bypass. So
+per-package rules, and lets an escalating motive "bypass" a rule no install can bypass. So
 `select_target` takes the cutoff as its own parameter and applies it ahead of the cooldown and
 outside `escalate`. A hold it causes carries `enforced_by`, so surfaces name uv rather than OSS
 IQ. Both rules always apply, so the stricter one wins. The cutoff is not dropped from the registry
@@ -180,7 +180,7 @@ For a CommonJS project an ESM-only release is a break whatever its version numbe
 `require()` of it fails outright below Node 20.19/22.12, and above that it returns the module
 namespace, so a default-export-only package (chalk) still breaks. `MODULE_BREAK_TIERS` makes
 crossing a freshness decision the top of the pyramid may take, flagged with `breaking_change` so
-`apply` asks for it separately. Everything below stays on the installed module system. The
+`upgrade all` asks about it before it starts. Everything below stays on the installed module system. The
 permission only grows with the tier, so rule 6 ("a higher tier's target is never lower") still
 holds by construction. The gate itself (`service.project.strategy.module_system_gate`) is a
 *strict* gate: `build_candidates` never waives it just because it empties the ladder, because a

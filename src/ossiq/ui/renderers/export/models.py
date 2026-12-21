@@ -757,7 +757,7 @@ class StrategySelectionExport(ProfiledExportModel):
         default=False,
         description=(
             "Whether an escalating motive (exploitable_cve, end_of_life) carried recommended_version past the "
-            "tier's base ceiling, so `ossiq apply` writes it after a widening confirmation instead of holding it"
+            "tier's base ceiling, so `ossiq upgrade` writes it after a widening confirmation instead of holding it"
         ),
         json_schema_extra=SINCE_V1_6,
     )
@@ -856,7 +856,7 @@ class PackageMetrics(
         description=(
             "Whether the OVERRIDE governing this package is one OSS IQ wrote itself (recorded in its own "
             "metadata block, still holding the value it wrote) rather than the user's. OSS IQ moves its own "
-            "overrides with the next `ossiq apply`, so one is not a hold. False for any other constraint type"
+            "overrides with the next `ossiq upgrade`, so one is not a hold. False for any other constraint type"
         ),
         json_schema_extra=SINCE_V1_6,
     )
@@ -896,9 +896,9 @@ class PackageMetrics(
         default=False,
         description=(
             "True when recommended_version is only reachable by widening version_constraint first "
-            "- i.e. recommended_from_rung is 'in_major' or 'latest'. `ossiq plan` reports these under constraint "
-            "widening and `ossiq apply` does not write them, unless the package's tier is latest or cutting-edge "
-            "or strategy.widening_authorized is true."
+            "- i.e. recommended_from_rung is 'in_major' or 'latest'. `ossiq upgrade plan` reports these under "
+            "constraint widening and `ossiq upgrade` does not write them, unless the package's tier is latest or "
+            "cutting-edge or strategy.widening_authorized is true."
         ),
     )
     update_transitive_impacts: list[TransitiveImpactExport] = Field(
@@ -1647,7 +1647,7 @@ class ExportData(ExportDataBase):
     peer_repairs: list[PeerRepairExport] = Field(
         default_factory=list,
         description=(
-            "Peers installed only out of the reach of the packages that declare them, and how `ossiq apply` "
+            "Peers installed only out of the reach of the packages that declare them, and how `ossiq upgrade` "
             "puts them back: add the package to the manifest and move its family's stale copies with it. "
             "Empty for PyPI projects and when every peer resolves"
         ),
