@@ -135,6 +135,18 @@ def test_restore_puts_files_back_and_removes_ones_that_did_not_exist(tmp_path) -
     assert not (tmp_path / "package-lock.json").exists()
 
 
+def test_a_snapshot_keeps_the_installed_set_beside_the_files_and_a_missing_one_reads_as_none(tmp_path) -> None:
+    (tmp_path / "requirements.txt").write_text("idna==3.4\n")
+
+    store.snapshot(tmp_path, "step-1", ["requirements.txt"], "idna==3.4\nsix==1.16.0\n")
+    store.snapshot(tmp_path, "step-2", ["requirements.txt"])
+
+    assert store.installed_set(tmp_path, "step-1") == "idna==3.4\nsix==1.16.0\n"
+    assert store.installed_set(tmp_path, "step-2") is None
+    store.drop_snapshot(tmp_path, "step-1")
+    assert store.installed_set(tmp_path, "step-1") is None
+
+
 def test_end_removes_the_state_directory(tmp_path) -> None:
     store.save(tmp_path, session(StepStatus.PENDING))
     store.snapshot(tmp_path, store.START, ["package.json"])

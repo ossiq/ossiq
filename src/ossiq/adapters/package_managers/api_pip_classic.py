@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import tempfile
 from collections import namedtuple
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -32,7 +32,6 @@ from ossiq.domain.common import PypiIndex, RegistryCredential, normalize_dist_na
 from ossiq.domain.exceptions import (
     PackageManagerExecutionError,
     PackageManagerLockfileParsingError,
-    PackageManagerOperationUnsupported,
 )
 from ossiq.domain.packages_manager import PIP_CLASSIC, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
@@ -47,6 +46,8 @@ logger = logging.getLogger(__name__)
 PipClassicProject = namedtuple("PipClassicProject", ["manifest"])
 # `-i URL`, `--index-url URL`, `--index-url=URL` and `--extra-index-url URL`: what pip takes from a requirements file.
 INDEX_OPTION_PATTERN = re.compile(r"^(-i|--index-url|--extra-index-url)(?:\s+|=)(\S+)")
+# Every requirements file option that says where pip gets packages from.
+SOURCE_OPTION_PATTERN = re.compile(r"\s*(-i|-f|--(index-url|extra-index-url|find-links|no-index|trusted-host))(\s|=|$)")
 
 # Compiled regex patterns for performance (avoid recompilation in loops)
 # Matches lines to skip: pip options (except -c, handled separately), VCS deps, URL deps
@@ -131,21 +132,62 @@ def rewrite_requirement(line: str, specs: Mapping[str, str]) -> str:
     return line[: offset + start] + spec + line[offset + end :]
 
 
-def run_pip(project_path: str, *args: str) -> None:
-    """Run `pip install *args*` in *project_path*.
+def require_pip() -> None:
+    """Raise when pip is not on PATH.
+
+    Raises:
+        PackageManagerExecutionError: pip is not on PATH.
+    """
+    if shutil.which("pip") is None:
+        raise PackageManagerExecutionError("pip was not found on PATH", hint=PIP_MISSING_HINT)
+
+
+def run_pip(project_path: str, *args: str, command: str = "install") -> None:
+    """Run `pip <command> *args*` in *project_path*.
 
     Raises:
         PackageManagerExecutionError: pip is not on PATH, or exited non-zero; the message carries pip's reason.
     """
-    if shutil.which("pip") is None:
-        raise PackageManagerExecutionError("pip was not found on PATH", hint=PIP_MISSING_HINT)
+    require_pip()
     try:
         # pip's refusal is captured: it is the only explanation the caller can show.
-        subprocess.run(["pip", "install", *args], cwd=project_path, check=True, stderr=subprocess.PIPE, text=True)
+        subprocess.run(["pip", command, *args], cwd=project_path, check=True, stderr=subprocess.PIPE, text=True)
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or "").strip()
-        message = f"pip install failed (exit {exc.returncode})"
+        message = f"pip {command} failed (exit {exc.returncode})"
         raise PackageManagerExecutionError(f"{message}:\n{detail}" if detail else message) from exc
+
+
+def pip_freeze(project_path: str) -> str:
+    """The installed packages as `name==version` lines, from `pip list --format=freeze`.
+
+    Raises:
+        PackageManagerExecutionError: pip is not on PATH, or exited non-zero.
+    """
+    require_pip()
+    try:
+        done = subprocess.run(
+            ["pip", "list", "--format=freeze"], cwd=project_path, check=True, capture_output=True, text=True
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or "").strip()
+        message = f"pip list failed (exit {exc.returncode})"
+        raise PackageManagerExecutionError(f"{message}:\n{detail}" if detail else message) from exc
+    return done.stdout
+
+
+def parse_freeze(text: str) -> dict[str, tuple[str, str]]:
+    """Read `name==version` lines into `{canonical name: (name as pip prints it, version)}`.
+
+    A line of any other shape (an editable install, a direct URL) is left out: `pip list` prints those
+    as `name==version` too, so only a hand-written text has them.
+    """
+    found: dict[str, tuple[str, str]] = {}
+    for line in text.splitlines():
+        name, separator, version = line.strip().partition("==")
+        if separator and name and version:
+            found[normalize_dist_name(name)] = (name, version)
+    return found
 
 
 class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
@@ -159,6 +201,8 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
     settings: Settings
     package_manager_type: PackageManagerType = PIP_CLASSIC
     project_path: str
+    # requirements.txt is snapshotted and `installed_set` saves what pip has installed, so a step rolls back.
+    supports_upgrade_session = True
 
     @staticmethod
     def project_files(project_path: str) -> PipClassicProject:
@@ -457,19 +501,16 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
             has_lockfile=False,
         )
 
-    def execute_update(
-        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
-    ) -> None:
+    def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
         """Rewrite the direct requirements that have to move, then pip install with the plan as constraints.
 
         A constraint cannot override an `==` pin in requirements.txt, so a pin that moves is rewritten
         in the file; the constraints file carries the rest of the plan (ranges and transitive packages).
+        With `lock_only`, pip only resolves (`--dry-run`): requirements.txt is written, nothing is installed.
 
         Raises:
             PackageManagerExecutionError: pip is missing or exited non-zero; requirements.txt is put back as it was.
         """
-        if lock_only:
-            raise PackageManagerOperationUnsupported("pip has no lockfile to resolve without installing.")
         manifest_path = Path(plan.project_path) / "requirements.txt"
         original_content = manifest_path.read_text(encoding="utf-8")
         specs: dict[str, str] = {}
@@ -486,7 +527,8 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
                 f.write(f"{entry.package_name}=={entry.recommended_version}\n")
             constraints_path = f.name
         try:
-            run_pip(plan.project_path, "-r", "requirements.txt", "-c", constraints_path)
+            trial = ["--dry-run", "--quiet"] if lock_only else []
+            run_pip(plan.project_path, *trial, "-r", "requirements.txt", "-c", constraints_path)
         except PackageManagerExecutionError:
             manifest_path.write_text(original_content, encoding="utf-8")
             raise
@@ -514,6 +556,41 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
             separator = "\n" if content and not content.endswith("\n") else ""
             manifest_path.write_text(f"{content}{separator}{package_name}{spec}\n", encoding="utf-8")
         return 0
+
+    def installed_set(self) -> str:
+        """The installed packages as `pip list` prints them: pip has no lockfile that says what a rollback restores."""
+        return pip_freeze(self.project_path)
+
+    def sync_environment(self, installed_set: str | None = None) -> None:
+        """Make the installed packages what *installed_set* lists: uninstall what was added, reinstall what changed.
+
+        Args:
+            installed_set: What `installed_set()` returned when the files being restored were snapshotted.
+
+        Raises:
+            PackageManagerExecutionError: There is no saved list, pip is missing, or pip exited non-zero.
+        """
+        if installed_set is None:
+            raise PackageManagerExecutionError("No list of the installed packages was saved to restore.")
+        wanted = parse_freeze(installed_set)
+        current = parse_freeze(pip_freeze(self.project_path))
+        added = [name for key, (name, _) in current.items() if key not in wanted]
+        changed = [
+            f"{name}=={version}" for key, (name, version) in wanted.items() if current.get(key, ("", ""))[1] != version
+        ]
+        if added:
+            run_pip(self.project_path, "-y", *added, command="uninstall")
+        if changed:
+            # In a file, with the project's index lines: without them pip asks its default index for a private name.
+            manifest = Path(self.project_files(self.project_path).manifest).read_text(encoding="utf-8")
+            sources = [line for line in manifest.splitlines() if SOURCE_OPTION_PATTERN.match(line)]
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as f:
+                f.write("\n".join([*sources, *changed]) + "\n")
+            try:
+                # Everything the list names is put back, so what a package needs is already in `changed`.
+                run_pip(self.project_path, "--no-deps", "-r", f.name)
+            finally:
+                os.unlink(f.name)
 
     def __repr__(self):
         return f"{self.package_manager_type.name} Package Manager"

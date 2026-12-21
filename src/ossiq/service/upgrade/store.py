@@ -14,6 +14,8 @@ STATE_DIR = ".ossiq"
 SESSION_FILE = "update-progress.json"
 SNAPSHOTS_DIR = "snapshots"
 START = "start"
+# Kept beside the copied files; no manifest or lockfile goes by this name.
+INSTALLED_SET_FILE = ".installed-set"
 
 
 def state_dir(root: Path) -> Path:
@@ -47,14 +49,23 @@ def save(root: Path, session: UpgradeSession) -> None:
     os.replace(temporary, directory / SESSION_FILE)
 
 
-def snapshot(root: Path, name: str, files: Iterable[str]) -> None:
-    """Copy *files* (those that exist) to a named snapshot, replacing an older one of that name."""
+def snapshot(root: Path, name: str, files: Iterable[str], installed_set: str | None = None) -> None:
+    """Copy *files* (those that exist) to a named snapshot, replacing an older one of that name.
+
+    Args:
+        root: The project directory.
+        name: The snapshot's name.
+        files: Names, relative to *root*, of the files to copy.
+        installed_set: What the package manager says is installed, for one whose files do not say it.
+    """
     target = state_dir(root) / SNAPSHOTS_DIR / name
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
     for file in files:
         if (root / file).exists():
             shutil.copy2(root / file, target / file)
+    if installed_set is not None:
+        (target / INSTALLED_SET_FILE).write_text(installed_set, encoding="utf-8")
 
 
 def restore(root: Path, name: str, files: Iterable[str]) -> None:
@@ -67,8 +78,18 @@ def restore(root: Path, name: str, files: Iterable[str]) -> None:
             (root / file).unlink(missing_ok=True)
 
 
+def installed_set(root: Path, name: str) -> str | None:
+    """What `snapshot` kept of the installed packages, or None when the package manager keeps none."""
+    path = state_dir(root) / SNAPSHOTS_DIR / name / INSTALLED_SET_FILE
+    return path.read_text(encoding="utf-8") if path.exists() else None
+
+
 def drop_snapshot(root: Path, name: str) -> None:
     shutil.rmtree(state_dir(root) / SNAPSHOTS_DIR / name, ignore_errors=True)
+
+
+def has_snapshot(root: Path, name: str) -> bool:
+    return (state_dir(root) / SNAPSHOTS_DIR / name).is_dir()
 
 
 def end(root: Path) -> None:

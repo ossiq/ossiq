@@ -572,6 +572,16 @@ class TestExecuteUpdate:
 
         assert (tmp_path / "requirements.txt").read_text() == self.REQUIREMENTS
 
+    def test_lock_only_resolves_without_installing(self, tmp_path, settings):
+        """What `upgrade --to` tries each step with."""
+        (tmp_path / "requirements.txt").write_text(self.REQUIREMENTS)
+        plan = pip_plan(tmp_path, [pip_entry(*e) for e in self.ENTRIES])
+
+        with patch("shutil.which", return_value="/venv/bin/pip"), patch("subprocess.run") as run:
+            PackageManagerPythonPipClassic(str(tmp_path), settings).execute_update(plan, lock_only=True)
+
+        assert "--dry-run" in run.call_args.args[0]
+
     def test_a_missing_pip_is_reported_before_anything_is_touched(self, tmp_path, settings):
         (tmp_path / "requirements.txt").write_text(self.REQUIREMENTS)
         plan = pip_plan(tmp_path, [pip_entry(*e) for e in self.ENTRIES])
@@ -582,6 +592,92 @@ class TestExecuteUpdate:
 
         run.assert_not_called()
         assert (tmp_path / "requirements.txt").read_text() == self.REQUIREMENTS
+
+
+class TestUpgradeSession:
+    """pip has no lockfile, so a rollback puts requirements.txt back and then makes `pip list` match a saved one."""
+
+    @staticmethod
+    def pip_that_lists(listing: str, commands: list[list[str]]):
+        def run(argv, **kwargs):
+            if "-r" in argv:
+                argv = [*argv[:-1], Path(argv[-1]).read_text()]
+            commands.append(argv)
+            return subprocess.CompletedProcess(argv, 0, stdout=listing if argv[1:2] == ["list"] else "", stderr="")
+
+        return run
+
+    def sync(self, tmp_path, settings, saved, now, *, which="/venv/bin/pip", requirements=""):
+        (tmp_path / "requirements.txt").write_text(requirements)
+        commands: list[list[str]] = []
+        with patch("shutil.which", return_value=which), patch("subprocess.run", self.pip_that_lists(now, commands)):
+            PackageManagerPythonPipClassic(str(tmp_path), settings).sync_environment(saved)
+        return [c for c in commands if c[1] != "list"]
+
+    def test_it_takes_part_in_upgrade_sessions_and_snapshots_requirements_txt(self, tmp_path, settings):
+        manager = PackageManagerPythonPipClassic(str(tmp_path), settings)
+
+        assert manager.supports_upgrade_session is True
+        assert manager.snapshot_files() == ("requirements.txt",)
+
+    def test_the_installed_set_is_what_pip_list_prints_in_freeze_form(self, tmp_path, settings):
+        commands: list[list[str]] = []
+        with (
+            patch("shutil.which", return_value="/venv/bin/pip"),
+            patch("subprocess.run", self.pip_that_lists("idna==3.4\n", commands)),
+        ):
+            saved = PackageManagerPythonPipClassic(str(tmp_path), settings).installed_set()
+
+        assert saved == "idna==3.4\n"
+        assert commands == [["pip", "list", "--format=freeze"]]
+
+    def test_what_a_step_added_is_uninstalled_and_what_it_moved_is_reinstalled_as_it_was(self, tmp_path, settings):
+        ran = self.sync(
+            tmp_path,
+            settings,
+            saved="idna==3.4\nurllib3==1.26.5\nsix==1.16.0\n",
+            now="idna==3.7\nurllib3==1.26.5\nattrs==23.1.0\nsix==1.16.0\n",
+        )
+
+        assert ran == [["pip", "uninstall", "-y", "attrs"], ["pip", "install", "--no-deps", "-r", "idna==3.4\n"]]
+
+    def test_a_package_the_step_removed_is_installed_again(self, tmp_path, settings):
+        ran = self.sync(tmp_path, settings, saved="idna==3.4\nsix==1.16.0\n", now="idna==3.4\n")
+
+        assert ran == [["pip", "install", "--no-deps", "-r", "six==1.16.0\n"]]
+
+    def test_a_reinstall_asks_the_indexes_the_requirements_file_names(self, tmp_path, settings):
+        """Without them pip looks a private name up on its default index, where it is missing or a stranger's."""
+        sources = "--index-url https://${TOKEN}@pypi.acme.dev/simple\n--trusted-host pypi.acme.dev\n-f ./wheels\n"
+        ran = self.sync(
+            tmp_path, settings, "acme==1.0\n", "acme==1.1\n", requirements=f"-c caps.txt\n{sources}acme==1.0\nidna\n"
+        )
+
+        assert ran == [["pip", "install", "--no-deps", "-r", f"{sources}acme==1.0\n"]]
+
+    def test_a_set_that_already_matches_runs_nothing(self, tmp_path, settings):
+        assert self.sync(tmp_path, settings, saved="Typing_Extensions==4.9.0\n", now="typing-extensions==4.9.0\n") == []
+
+    def test_without_a_saved_set_it_says_so_rather_than_guessing(self, tmp_path, settings):
+        with pytest.raises(PackageManagerExecutionError, match="No list of the installed packages"):
+            PackageManagerPythonPipClassic(str(tmp_path), settings).sync_environment(None)
+
+    def test_a_missing_pip_is_reported(self, tmp_path, settings):
+        with pytest.raises(PackageManagerExecutionError, match="pip was not found on PATH"):
+            self.sync(tmp_path, settings, saved="idna==3.4\n", now="", which=None)
+
+    def test_pips_refusal_to_reinstall_carries_its_reason(self, tmp_path, settings):
+        refusal = subprocess.CalledProcessError(1, ["pip"], stderr="ERROR: No matching distribution\n")
+
+        def run(argv, **kwargs):
+            if argv[1] == "list":
+                return subprocess.CompletedProcess(argv, 0, stdout="idna==3.7\n", stderr="")
+            raise refusal
+
+        (tmp_path / "requirements.txt").write_text("idna==3.4\n")
+        with patch("shutil.which", return_value="/venv/bin/pip"), patch("subprocess.run", run):
+            with pytest.raises(PackageManagerExecutionError, match=r"(?s)pip install failed.*No matching distribution"):
+                PackageManagerPythonPipClassic(str(tmp_path), settings).sync_environment("idna==3.4\n")
 
 
 class TestInstallPackage:
