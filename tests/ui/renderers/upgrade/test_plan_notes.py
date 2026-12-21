@@ -1,4 +1,4 @@
-"""Tests for the plan console renderer — convergence notice and held-for-cooldown section."""
+"""Tests for the notes an update plan prints beside its steps: what it holds back, forces and adds."""
 
 from __future__ import annotations
 
@@ -12,15 +12,12 @@ from ossiq.domain.provenance import PolicyHold
 from ossiq.domain.update_plan import (
     ConfigHold,
     ImpactKind,
-    PeerRepair,
     RecommendationReason,
     TransitiveImpact,
     UpdateEntry,
     UpdatePlan,
 )
-from ossiq.settings import Settings
-from ossiq.ui.renderers.plan import console as plan_console
-from ossiq.ui.renderers.plan.console import ConsolePlanRenderer
+from ossiq.ui.renderers.upgrade.plan_notes import render_plan_notes
 
 
 def reason_with_age(version: str, age_days: int) -> RecommendationReason:
@@ -58,8 +55,7 @@ def make_entry(
 
 def render(plan: UpdatePlan, monkeypatch) -> str:
     recording = Console(record=True, width=120)
-    monkeypatch.setattr(plan_console, "console", recording)
-    ConsolePlanRenderer(Settings()).render(data=plan, script="")
+    render_plan_notes(recording, plan)
     return recording.export_text()
 
 
@@ -81,18 +77,6 @@ def make_plan(
         held_for_widening=held_for_widening or [],
         cooldown_period=cooldown_period,
     )
-
-
-def test_convergence_notice_shown_with_transitive_entries(monkeypatch):
-    plan = make_plan(transitive_entries=[make_entry("open", "10.2.0", "11.0.0", 208, is_direct=False)])
-    output = render(plan, monkeypatch)
-    assert "Re-run `ossiq plan`" in output
-
-
-def test_no_convergence_notice_without_tree_changes(monkeypatch):
-    plan = make_plan(direct_entries=[make_entry("requests", "2.28.0", "2.32.0", 90, is_direct=True)])
-    output = render(plan, monkeypatch)
-    assert "Re-run `ossiq plan`" not in output
 
 
 def test_held_for_cooldown_section_lists_package(monkeypatch):
@@ -119,35 +103,6 @@ def two_pass_plan() -> UpdatePlan:
         spec="^3.0.4",
     )
     return dataclasses.replace(make_plan(direct_entries=[pinia, router]), pass_orderings=[ordering])
-
-
-def test_a_multi_pass_plan_groups_rows_under_pass_headings(monkeypatch):
-    output = render(two_pass_plan(), monkeypatch)
-
-    # Each row is found by its age, which no note repeats.
-    assert output.index("Pass 1 of 2") < output.index("18d") < output.index("Pass 2 of 2") < output.index("11d")
-    assert "Install passes: 2" in output
-
-
-def test_the_ordering_is_explained_under_the_package_that_goes_first(monkeypatch):
-    output = render(two_pass_plan(), monkeypatch)
-
-    assert "before pinia 4.1.0: vue-router 5.1.0 peer-requires ^3.0.4" in output.replace("\n", " ")
-
-
-def test_an_unseparable_ordering_is_a_warning(monkeypatch):
-    plan = two_pass_plan()
-    plan = dataclasses.replace(plan, pass_orderings=[dataclasses.replace(plan.pass_orderings[0], honoured=False)])
-
-    assert "share a pass" in render(plan, monkeypatch).replace("\n", " ")
-
-
-def test_a_one_pass_plan_shows_no_pass_headings(monkeypatch):
-    plan = make_plan(direct_entries=[make_entry("requests", "2.28.0", "2.32.0", 90, is_direct=True)])
-
-    output = render(plan, monkeypatch)
-
-    assert "Pass 1 of" not in output and "Install passes" not in output
 
 
 def test_package_manager_holds_get_their_own_section(monkeypatch):
@@ -290,58 +245,6 @@ def test_no_peer_section_without_holds(monkeypatch):
     assert "Held by peer dependencies" not in output
 
 
-def test_peer_repairs_get_their_own_section(monkeypatch):
-    move = TransitiveImpact(
-        package_name="@vue/shared",
-        current_version="3.5.42",
-        projected_version="3.5.43",
-        new_constraint="3.5.43",
-        driven_by="@vue/server-renderer",
-        has_conflict=False,
-        kind=ImpactKind.OVERRIDE_BUMP,
-    )
-    plan = dataclasses.replace(
-        make_plan(),
-        peer_repairs=[PeerRepair("@vue/server-renderer", "~3.5.43", True, ("@vue/test-utils",), (move,))],
-    )
-
-    output = render(plan, monkeypatch)
-
-    assert "Repairs unresolved peers" in output
-    assert "@vue/server-renderer ~3.5.43" in output
-    assert "devDependency" in output and "@vue/test-utils" in output and "1 stale copy" in output
-
-
-def test_peer_repair_counts_stale_copies_in_the_plural(monkeypatch):
-    moves = tuple(
-        TransitiveImpact(
-            package_name=name,
-            current_version="3.5.42",
-            projected_version="3.5.43",
-            new_constraint="3.5.43",
-            driven_by="@vue/server-renderer",
-            has_conflict=False,
-            kind=ImpactKind.OVERRIDE_BUMP,
-        )
-        for name in ("@vue/shared", "@vue/compiler-dom")
-    )
-    plan = dataclasses.replace(
-        make_plan(),
-        peer_repairs=[PeerRepair("@vue/server-renderer", "~3.5.43", True, ("@vue/test-utils",), moves)],
-    )
-
-    assert "2 stale copies" in render(plan, monkeypatch)
-
-
-def test_a_peer_repair_with_no_family_moves_says_so(monkeypatch):
-    plan = dataclasses.replace(make_plan(), peer_repairs=[PeerRepair("host", "~1.2.0", False, ("plugin",))])
-
-    output = render(plan, monkeypatch)
-
-    assert "stale cop" not in output
-    assert "dependency" in output and "devDependency" not in output
-
-
 def make_forced_entry(name: str, current: str, recommended: str, is_direct: bool) -> UpdateEntry:
     return UpdateEntry(
         package_name=name,
@@ -354,10 +257,9 @@ def make_forced_entry(name: str, current: str, recommended: str, is_direct: bool
     )
 
 
-def test_forced_entry_rendered_with_forced_type_and_warning(monkeypatch):
+def test_a_forced_entry_brings_the_warning_that_it_bypasses_the_solver(monkeypatch):
     plan = make_plan(transitive_entries=[make_forced_entry("urllib3", "1.26.0", "1.26.19", is_direct=False)])
     output = render(plan, monkeypatch)
-    assert "forced" in output
     assert "bypass solver compatibility checks" in output
 
 
@@ -367,100 +269,14 @@ def test_no_forced_warning_without_forced_entries(monkeypatch):
     assert "bypass solver compatibility checks" not in output
 
 
-def make_security_entry(name: str, current: str, recommended: str, age_days: int, is_direct: bool) -> UpdateEntry:
-    return UpdateEntry(
-        package_name=name,
-        current_version=current,
-        recommended_version=recommended,
-        is_direct=is_direct,
-        reason=reason_with_age(recommended, age_days),
-        constraint_type=ConstraintType.DECLARED,
-        is_security=True,
-    )
-
-
-def test_security_entry_rendered_with_cve_tag(monkeypatch):
-    plan = make_plan(direct_entries=[make_security_entry("urllib3", "1.26.0", "1.26.19", 90, is_direct=True)])
-    output = render(plan, monkeypatch)
-    assert "CVE" in output
-
-
-def test_fresh_security_entry_shows_cooldown_bypass_note(monkeypatch):
-    plan = make_plan(
-        direct_entries=[make_security_entry("urllib3", "1.26.0", "1.26.19", 2, is_direct=True)],
-        cooldown_period=7,
-    )
-    output = render(plan, monkeypatch)
-    assert "cooldown bypassed" in output
-
-
-def test_mature_security_entry_has_no_bypass_note(monkeypatch):
-    plan = make_plan(
-        direct_entries=[make_security_entry("urllib3", "1.26.0", "1.26.19", 90, is_direct=True)],
-        cooldown_period=7,
-    )
-    output = render(plan, monkeypatch)
-    assert "cooldown bypassed" not in output
-
-
-def test_non_security_entry_has_no_cve_tag(monkeypatch):
-    plan = make_plan(direct_entries=[make_entry("requests", "2.28.0", "2.32.0", 90, is_direct=True)])
-    output = render(plan, monkeypatch)
-    assert "CVE" not in output
-
-
-class TestKnownBreakSubRow:
-    """A pick whose major line is a known break reached the plan only because every installable
-    release was gated and build_candidates' escape hatch admitted the newest anyway. It can sit
-    inside the declared range, so it appears as an ordinary row - the sub-row is what says otherwise.
-    """
-
-    def test_direct_entry_gets_a_break_sub_row(self, monkeypatch) -> None:
-        entry = make_entry("uuid", "13.0.0", "14.0.2", 30, is_direct=True, carries_known_break=True)
-
-        output = render(make_plan(direct_entries=[entry]), monkeypatch)
-
-        assert "known API/module-system break" in output
-
-    def test_transitive_entry_gets_one_too(self, monkeypatch) -> None:
-        entry = make_entry("uuid", "13.0.0", "14.0.2", 30, is_direct=False, carries_known_break=True)
-
-        output = render(make_plan(transitive_entries=[entry]), monkeypatch)
-
-        assert "known API/module-system break" in output
-
-    def test_a_clean_entry_gets_no_sub_row(self, monkeypatch) -> None:
-        entry = make_entry("lodash", "4.17.20", "4.17.21", 30, is_direct=True)
-
-        output = render(make_plan(direct_entries=[entry]), monkeypatch)
-
-        assert "known API/module-system break" not in output
-
-
 class TestAliasedPackageNames:
     """Two npm aliases of one package must not render as two identical rows."""
-
-    def test_direct_row_names_the_manifest_key(self, monkeypatch):
-        plan = make_plan(
-            direct_entries=[
-                make_entry("uuid", "13.0.0", "14.0.2", 30, True, dependency_name="uuid-v11"),
-            ]
-        )
-
-        assert "uuid-v11 (uuid)" in render(plan, monkeypatch)
 
     def test_widening_row_names_the_manifest_key(self, monkeypatch):
         entry = make_entry("uuid", "7.0.3", "11.1.1", 30, True, dependency_name="uuid-v7")
         plan = make_plan(held_for_widening=[entry])
 
         assert "uuid-v7 (uuid)" in render(plan, monkeypatch)
-
-    def test_unaliased_row_is_unchanged(self, monkeypatch):
-        plan = make_plan(direct_entries=[make_entry("requests", "2.28.0", "2.32.0", 30, True)])
-        output = render(plan, monkeypatch)
-
-        assert "requests" in output
-        assert "(" not in output.split("requests")[1].split("\n")[0]
 
 
 class TestNewDependencyCooldownNotice:

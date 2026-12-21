@@ -1,11 +1,12 @@
 """Console script for ossiq."""
 
+import functools
 import importlib.metadata
 import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import typer
 from rich.console import Console
@@ -22,14 +23,13 @@ from ossiq.commands.install import install_app
 from ossiq.commands.plan import (
     check_override_ignore_conflict,
     check_strategy_override_ignore_conflict,
-    command_apply,
-    command_plan,
     parse_override_specs,
 )
 from ossiq.commands.status import CommandStatusOptions, command_status
 from ossiq.commands.update_context import CommandUpdateContextOptions, command_update_context
 from ossiq.commands.upgrade import (
     command_upgrade,
+    command_upgrade_all,
     command_upgrade_changelog,
     command_upgrade_plan,
     command_upgrade_start,
@@ -60,6 +60,7 @@ from ossiq.messages import (
     HELP_ALLOW_PARTIAL,
     HELP_CHECK_FORMAT,
     HELP_CHECK_SPEC,
+    HELP_DEPRECATED_ALIAS,
     HELP_EXPORT_FULL,
     HELP_HOOK_AGENT,
     HELP_IGNORE_PACKAGE,
@@ -76,6 +77,8 @@ from ossiq.messages import (
     HELP_TEXT,
     HELP_UPDATE_CONTEXT_TO,
     HELP_UPDATE_STRATEGY,
+    HELP_UPGRADE_ALL,
+    HELP_UPGRADE_ALL_YES,
     HELP_UPGRADE_APP,
     HELP_UPGRADE_CHANGELOG_WEB,
     HELP_UPGRADE_FORMAT,
@@ -787,131 +790,6 @@ def update_context(
         )
 
 
-@app.command()
-def plan(
-    context: typer.Context,
-    project_path: Annotated[str, typer.Argument()] = ".",
-    registry_type: Annotated[
-        Literal["npm", "pypi"] | None,
-        typer.Option("--registry-type", "-r", help=HELP_REGISTRY_TYPE),
-    ] = None,
-    allow_prerelease: Annotated[
-        bool, typer.Option("--allow-prerelease", help="Include pre-release versions in drift calculations")
-    ] = False,
-    allow_prerelease_package: Annotated[
-        list[str] | None,
-        typer.Option("--allow-prerelease-package", help="Allow pre-release for a specific package (repeatable)"),
-    ] = None,
-    production: Annotated[bool, typer.Option("--production", help=HELP_PRODUCTION_ONLY)] = False,
-    update_strategy: UpdateStrategyOption = "standard",
-    strategy_override: StrategyOverrideOption = None,
-    ignore: Annotated[list[str] | None, typer.Option("--ignore", "-i", help=HELP_IGNORE_PACKAGE)] = None,
-    pin_all: Annotated[
-        bool,
-        typer.Option("--pin-all", help=HELP_PIN_ALL),
-    ] = False,
-    rewrite_versions: Annotated[
-        bool,
-        typer.Option("--rewrite-versions", help=HELP_REWRITE_VERSIONS),
-    ] = False,
-    override: Annotated[
-        list[str] | None,
-        typer.Option("--override", help=HELP_OVERRIDE_PACKAGE),
-    ] = None,
-    allow_partial: Annotated[bool, typer.Option("--allow-partial", help=HELP_ALLOW_PARTIAL)] = False,
-):
-    """Show what would change."""
-    if registry_type and registry_type.lower() not in ["npm", "pypi"]:
-        raise typer.BadParameter("Only `npm` and `pypi` allowed")
-
-    overrides = parse_override_specs(override)
-    check_override_ignore_conflict(overrides, tuple(ignore or []))
-    default_strategy, strategy_overrides = resolve_strategy(update_strategy, strategy_override, ignore)
-
-    with error_boundary(context.obj):
-        command_plan(
-            ctx=context,
-            options=PlanOptions(
-                project_path=project_path,
-                registry_type=registry_type,
-                allow_prerelease=allow_prerelease,
-                allow_prerelease_packages=tuple(allow_prerelease_package or []),
-                production=production,
-                update_strategy=default_strategy,
-                strategy_overrides=strategy_overrides,
-                ignore_packages=tuple(ignore or []),
-                pin_all=pin_all,
-                rewrite_versions=rewrite_versions,
-                overrides=overrides,
-                allow_partial=allow_partial,
-            ),
-        )
-
-
-@app.command()
-def apply(
-    context: typer.Context,
-    project_path: Annotated[str, typer.Argument()] = ".",
-    registry_type: Annotated[
-        Literal["npm", "pypi"] | None,
-        typer.Option("--registry-type", "-r", help=HELP_REGISTRY_TYPE),
-    ] = None,
-    allow_prerelease: Annotated[
-        bool, typer.Option("--allow-prerelease", help="Include pre-release versions in drift calculations")
-    ] = False,
-    allow_prerelease_package: Annotated[
-        list[str] | None,
-        typer.Option("--allow-prerelease-package", help="Allow pre-release for a specific package (repeatable)"),
-    ] = None,
-    production: Annotated[bool, typer.Option("--production", help=HELP_PRODUCTION_ONLY)] = False,
-    update_strategy: UpdateStrategyOption = "standard",
-    strategy_override: StrategyOverrideOption = None,
-    ignore: Annotated[list[str] | None, typer.Option("--ignore", "-i", help=HELP_IGNORE_PACKAGE)] = None,
-    pin_all: Annotated[
-        bool,
-        typer.Option("--pin-all", help=HELP_PIN_ALL),
-    ] = False,
-    rewrite_versions: Annotated[
-        bool,
-        typer.Option("--rewrite-versions", help=HELP_REWRITE_VERSIONS),
-    ] = False,
-    override: Annotated[
-        list[str] | None,
-        typer.Option("--override", help=HELP_OVERRIDE_PACKAGE),
-    ] = None,
-    yes: Annotated[
-        bool,
-        typer.Option("--yes", "-y", help="Skip confirmation prompt (for CI)"),
-    ] = False,
-):
-    """Apply solver-recommended updates; shows the plan first, then confirms before executing."""
-    if registry_type and registry_type.lower() not in ["npm", "pypi"]:
-        raise typer.BadParameter("Only `npm` and `pypi` allowed")
-
-    overrides = parse_override_specs(override)
-    check_override_ignore_conflict(overrides, tuple(ignore or []))
-    default_strategy, strategy_overrides = resolve_strategy(update_strategy, strategy_override, ignore)
-
-    with error_boundary(context.obj):
-        command_apply(
-            ctx=context,
-            options=PlanOptions(
-                project_path=project_path,
-                registry_type=registry_type,
-                allow_prerelease=allow_prerelease,
-                allow_prerelease_packages=tuple(allow_prerelease_package or []),
-                production=production,
-                update_strategy=default_strategy,
-                strategy_overrides=strategy_overrides,
-                ignore_packages=tuple(ignore or []),
-                pin_all=pin_all,
-                rewrite_versions=rewrite_versions,
-                overrides=overrides,
-            ),
-            yes=yes,
-        )
-
-
 upgrade_app = typer.Typer(name="upgrade", help=HELP_UPGRADE_APP, no_args_is_help=True)
 app.add_typer(upgrade_app, name="upgrade")
 
@@ -1026,6 +904,60 @@ def upgrade_start(
         )
 
 
+@upgrade_app.command("all", help=HELP_UPGRADE_ALL)
+def upgrade_all(
+    context: typer.Context,
+    project_path: Annotated[str, typer.Argument()] = ".",
+    registry_type: RegistryTypeOption = None,
+    allow_prerelease: AllowPrereleaseOption = False,
+    allow_prerelease_package: AllowPrereleasePackageOption = None,
+    production: ProductionOption = False,
+    update_strategy: UpdateStrategyOption = "standard",
+    strategy_override: StrategyOverrideOption = None,
+    ignore: IgnoreOption = None,
+    pin_all: PinAllOption = False,
+    rewrite_versions: RewriteVersionsOption = False,
+    override: OverrideOption = None,
+    allow_partial: AllowPartialOption = False,
+    package: Annotated[str | None, typer.Option("--package", help=HELP_UPGRADE_PACKAGE)] = None,
+    limit: Annotated[int | None, typer.Option("--limit", min=1, help=HELP_UPGRADE_LIMIT)] = None,
+    test_command: Annotated[str | None, typer.Option("--test-command", help=HELP_UPGRADE_TEST_COMMAND)] = None,
+    to: UpgradeToOption = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=HELP_UPGRADE_ALL_YES)] = False,
+    output_format: UpgradeFormatOption = "console",
+    show_progress: UpgradeShowProgressOption = False,
+):
+    """Upgrade every step in turn: install it, test it, keep it or put it back."""
+    if to and package:
+        raise typer.BadParameter(ERROR_UPGRADE_TO_PACKAGE)
+    set_upgrade_progress(context, show_progress)
+    options = plan_options(
+        project_path,
+        registry_type,
+        allow_prerelease,
+        allow_prerelease_package,
+        production,
+        update_strategy,
+        strategy_override,
+        ignore,
+        pin_all,
+        rewrite_versions,
+        override,
+        allow_partial,
+    )
+    with error_boundary(context.obj):
+        command_upgrade_all(
+            context,
+            options,
+            package=package,
+            limit=limit,
+            test_command=test_command,
+            output_format=output_format,
+            yes=yes,
+            to=to,
+        )
+
+
 @upgrade_app.command("changelog")
 def upgrade_changelog(
     context: typer.Context,
@@ -1134,6 +1066,26 @@ add_session_command("finish", upgrade_engine.finish, "Stop here and keep what is
 add_session_command(
     "abort", upgrade_engine.abort, "Put the project files back as they were at start, and end the session.", scans=False
 )
+
+
+def deprecated_alias(old: str, new: str, run: Callable[..., None]) -> Callable[..., None]:
+    """Make *run* the command `ossiq <old>`, which says on stderr, before it runs, that `ossiq <new>` replaces it.
+
+    The notice goes to stderr so stdout stays clean for `--format agent`. The alias takes *run*'s
+    signature, so it takes every option *new* does.
+    """
+
+    @functools.wraps(run)
+    def alias(*args: Any, **kwargs: Any) -> None:
+        typer.echo(HELP_DEPRECATED_ALIAS.format(old=f"ossiq {old}", new=f"ossiq {new}"), err=True)
+        run(*args, **kwargs)
+
+    alias.__doc__ = f"Deprecated: use `ossiq {new}`. {(run.__doc__ or '').strip()}"
+    return alias
+
+
+app.command("plan")(deprecated_alias("plan", "upgrade plan", upgrade_plan))
+app.command("apply")(deprecated_alias("apply", "upgrade all", upgrade_all))
 
 
 if __name__ == "__main__":

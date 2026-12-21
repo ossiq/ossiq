@@ -1,4 +1,4 @@
-"""`ossiq upgrade`: step through the updates `plan` lists, one at a time."""
+"""`ossiq upgrade`: step through the updates one at a time, or run them all in turn with `upgrade all`."""
 
 from __future__ import annotations
 
@@ -12,21 +12,32 @@ from pathlib import Path
 from typing import Literal
 
 import typer
+from rich.console import Console
 
 from ossiq.commands.plan import check_plan_overrides
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.domain.exceptions import ApplicationError
-from ossiq.messages import HELP_UPGRADE_CUTOFF_HELD_FIX_PROMPT
+from ossiq.domain.exceptions import ApplicationError, UpgradeSessionError
+from ossiq.messages import (
+    ERROR_UPGRADE_ALL_NEEDS_YES,
+    HELP_UPGRADE_ALL_ACK_HEADER,
+    HELP_UPGRADE_ALL_CONFIRM,
+    HELP_UPGRADE_ALL_KEEP,
+    HELP_UPGRADE_ALL_NO_TESTS,
+    HELP_UPGRADE_CUTOFF_HELD_FIX_PROMPT,
+    HINT_UPGRADE_ALL_NEEDS_YES,
+)
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.update.plan import plan_from_scan, plan_project
-from ossiq.service.upgrade import engine
-from ossiq.service.upgrade.engine import Planned, UpgradeEnv
+from ossiq.service.upgrade import engine, opening, run_all
+from ossiq.service.upgrade.env import Planned, UpgradeEnv
+from ossiq.service.upgrade.models import StepStatus, UpgradeSession, UpgradeStep
 from ossiq.service.upgrade.preview import changelog_fetcher
 from ossiq.service.upgrade.target import plan_target
-from ossiq.service.upgrade.view import UpgradeView
+from ossiq.service.upgrade.view import Outcome, UpgradeView
 from ossiq.settings import Settings
 from ossiq.ui.registry import get_renderer
 from ossiq.ui.renderers.impact_utils import format_cutoff
+from ossiq.ui.renderers.upgrade.console import move_text, step_line
 from ossiq.ui.system import is_interactive, show_error, show_scan_progress
 
 NEEDS_ATTENTION_EXIT = 3
@@ -247,7 +258,7 @@ def command_upgrade_plan(
         if isinstance(aimed, UpgradeView):
             return aimed
         planned, plan_options, moves = aimed
-        return engine.plan(env, plan_options, planned=planned, moves=moves)
+        return opening.plan(env, plan_options, planned=planned, moves=moves)
 
     run_engine(ctx, output_format, show)
 
@@ -266,7 +277,7 @@ def command_upgrade_start(
 
     def start(env: UpgradeEnv) -> UpgradeView:
         # Refuse before the scan, not after it: a session in the way makes the scan wasted work.
-        engine.require_no_session(Path(options.project_path))
+        opening.require_no_session(Path(options.project_path))
         aimed = aim(env, options, to)
         if isinstance(aimed, UpgradeView):
             return aimed
@@ -275,7 +286,7 @@ def command_upgrade_start(
         # A target queues its own moves only, so an exempted CVE fix would not be queued with them.
         if to is None and output_format == "console" and is_interactive():
             planned, start_options = offer_cve_fix_exemptions(planned, options)
-        return engine.start(
+        return opening.start(
             env,
             start_options,
             package=package,
@@ -286,6 +297,88 @@ def command_upgrade_start(
         )
 
     run_engine(ctx, output_format, start, options.project_path if interactive else None)
+
+
+def announce_step(step: UpgradeStep) -> None:
+    """Say which step `upgrade all` has reached, and how each one ended; on stderr, as progress is."""
+    Console(stderr=True, highlight=False).print(step_line(step, is_current=step.status is StepStatus.PENDING))
+
+
+def confirm_run(session: UpgradeSession) -> bool:
+    """Ask once before `upgrade all` starts, naming every move that needs acknowledging.
+
+    Args:
+        session: The session the run would work through.
+
+    Returns:
+        True when the person agreed.
+    """
+    flagged = [package for step in session.steps for package in step.packages if package.needs_ack]
+    if flagged:
+        typer.echo(HELP_UPGRADE_ALL_ACK_HEADER, err=True)
+        for package in flagged:
+            typer.echo(f"  {move_text(package)}", err=True)
+    if not session.test_command:
+        typer.echo(HELP_UPGRADE_ALL_NO_TESTS, err=True)
+    count = len(session.steps)
+    return typer.confirm(
+        HELP_UPGRADE_ALL_CONFIRM.format(count=count, plural="" if count == 1 else "s"), default=False, err=True
+    )
+
+
+def command_upgrade_all(
+    ctx: typer.Context,
+    options: PlanOptions,
+    *,
+    package: str | None,
+    limit: int | None,
+    test_command: str | None,
+    output_format: Literal["console", "agent"],
+    yes: bool = False,
+    to: str | None = None,
+) -> None:
+    """Run every step without stopping: ask once, run the steps, then keep the result or put everything back.
+
+    Without *yes* the run ends with a summary and a question: keep what was upgraded, or roll everything
+    back to how it was at the start. With *yes* there are no questions and the session ends by itself.
+
+    Raises:
+        UpgradeSessionError: There is nobody to ask and *yes* was not given.
+    """
+    # Before the scan: nothing below can ask, so a run that must ask has to say so first.
+    if not yes and (output_format == "agent" or not is_interactive()):
+        raise UpgradeSessionError(ERROR_UPGRADE_ALL_NEEDS_YES, hint=HINT_UPGRADE_ALL_NEEDS_YES)
+    root = Path(options.project_path)
+
+    def run(env: UpgradeEnv) -> UpgradeView:
+        opening.require_no_session(root)
+        aimed = aim(env, options, to)
+        if isinstance(aimed, UpgradeView):
+            return aimed
+        planned, run_options, moves = aimed
+        if not yes and to is None:
+            planned, run_options = offer_cve_fix_exemptions(planned, options)
+        proposed = opening.proposal(
+            env, run_options, package=package, moves=moves, limit=limit, test_command=test_command, planned=planned
+        )
+        if proposed.session is None:
+            return proposed
+        renderer = get_renderer(Command.UPGRADE, UserInterfaceType.CONSOLE, ctx.obj)
+        if not yes:
+            renderer.render(data=proposed)
+            if not confirm_run(proposed.session):
+                raise typer.Exit(0)
+        opening.open_session(env, proposed.session, planned)
+        done = run_all.run_all(env, options.project_path, planned=planned, end_session=yes, on_step=announce_step)
+        # A run that stopped has nothing to keep or abort yet: the view says what to do with its session.
+        if yes or done.outcome is Outcome.IN_PROGRESS:
+            return done
+        renderer.render(data=dataclasses.replace(done, commands=()))
+        if not typer.confirm(HELP_UPGRADE_ALL_KEEP, default=True, err=True):
+            return engine.abort(env, options.project_path)
+        return dataclasses.replace(engine.finish(env, options.project_path), attention=done.attention)
+
+    run_engine(ctx, output_format, run)
 
 
 def command_upgrade(
