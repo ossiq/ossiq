@@ -157,7 +157,9 @@ function normalizeClass(value) {
 	}
 	return res.trim();
 }
-var isSpecialBooleanAttr = /* @__PURE__ */ makeMap(`itemscope,allowfullscreen,formnovalidate,ismap,nomodule,novalidate,readonly`);
+var specialBooleanAttrs = `itemscope,allowfullscreen,formnovalidate,ismap,nomodule,novalidate,readonly`;
+var isSpecialBooleanAttr = /* @__PURE__ */ makeMap(specialBooleanAttrs);
+specialBooleanAttrs + "";
 function includeBooleanAttr(value) {
 	return !!value || value === "";
 }
@@ -1544,7 +1546,7 @@ function watch$1(source, cb, options = EMPTY_OBJ) {
 	} else getter = NOOP;
 	if (cb && deep) {
 		const baseGetter = getter;
-		const depth = deep === true ? Infinity : deep;
+		const depth = deep === true ? 1e400 : deep;
 		getter = () => traverse(baseGetter(), depth);
 	}
 	const scope = getCurrentScope();
@@ -1605,7 +1607,7 @@ function watch$1(source, cb, options = EMPTY_OBJ) {
 	watchHandle.stop = watchHandle;
 	return watchHandle;
 }
-function traverse(value, depth = Infinity, seen) {
+function traverse(value, depth = 1e400, seen) {
 	if (depth <= 0 || !isObject$1(value) || value["__v_skip"]) return value;
 	seen = seen || /* @__PURE__ */ new Map();
 	if ((seen.get(value) || 0) >= depth) return value;
@@ -1758,7 +1760,7 @@ function flushPostFlushCbs(seen) {
 		postFlushIndex = 0;
 	}
 }
-var getId = (job) => job.id == null ? job.flags & 2 ? -1 : Infinity : job.id;
+var getId = (job) => job.id == null ? job.flags & 2 ? -1 : 1e400 : job.id;
 function flushJobs(seen) {
 	try {
 		for (flushIndex = 0; flushIndex < queue.length; flushIndex++) {
@@ -1875,11 +1877,7 @@ function hasInjectionContext() {
 }
 var ssrContextKey = /* @__PURE__ */ Symbol.for("v-scx");
 var useSSRContext = () => {
-	{
-		const ctx = inject(ssrContextKey);
-		if (!ctx) {}
-		return ctx;
-	}
+	return inject(ssrContextKey);
 };
 function watchSyncEffect(effect, options) {
 	return doWatch(effect, null, { flush: "sync" });
@@ -5543,7 +5541,7 @@ function ri(e, i = () => V.Continue, r = () => V.Continue) {
 		}
 		let c = ~p;
 		n.index = c;
-		let d = l[c], m = r(d, n) ?? V.Continue;
+		let m = r(l[c], n) ?? V.Continue;
 		switch (m.kind) {
 			case 0:
 				s[1] = c + 1;
@@ -5663,12 +5661,6 @@ function ie(e, i) {
 	let r = Number(i);
 	return Number.isNaN(r) || (i = `${r * 100}%`), i === "100%" ? e : `color-mix(in oklab, ${e} ${i}, transparent)`;
 }
-var cr = {
-	"--alpha": bl,
-	"--spacing": yl,
-	"--theme": xl,
-	theme: Al
-};
 function bl(e, i, r, ...t) {
 	let [n, s] = u(r, "/").map((l) => l.trim());
 	if (!n || !s) throw new Error(`The --alpha(\u2026) function requires a color and an alpha value, e.g.: \`--alpha(${n || "var(--my-color)"} / ${s || "50%"})\``);
@@ -5713,7 +5705,12 @@ function Al(e, i, r, ...t) {
 	if (!n) throw new Error(`Could not resolve value for theme function: \`theme(${r})\`. Consider checking if the path is correct or provide a fallback value to silence this error.`);
 	return n;
 }
-new RegExp(Object.keys(cr).map((e) => `${e}\\(`).join("|"));
+new RegExp(Object.keys({
+	"--alpha": bl,
+	"--spacing": yl,
+	"--theme": xl,
+	theme: Al
+}).map((e) => `${e}\\(`).join("|"));
 function Cl(e) {
 	if (e[0] !== "'" && e[0] !== "\"") return e;
 	let i = "", r = e[0];
@@ -7235,7 +7232,15 @@ function getOriginalPath(record) {
 * @param defaultClass
 */
 var getLinkClass = (propClass, globalClass, defaultClass) => propClass != null ? propClass : globalClass != null ? globalClass : defaultClass;
-var RouterViewImpl = /*#__PURE__*/ defineComponent({
+function normalizeSlot(slot, data) {
+	if (!slot) return null;
+	const slotContent = slot(data);
+	return slotContent.length === 1 ? slotContent[0] : slotContent;
+}
+/**
+* Component to display the current route the user is at.
+*/
+var RouterView = /* @__PURE__ */ defineComponent({
 	name: "RouterView",
 	inheritAttrs: false,
 	props: {
@@ -7313,15 +7318,6 @@ var RouterViewImpl = /*#__PURE__*/ defineComponent({
 		};
 	}
 });
-function normalizeSlot(slot, data) {
-	if (!slot) return null;
-	const slotContent = slot(data);
-	return slotContent.length === 1 ? slotContent[0] : slotContent;
-}
-/**
-* Component to display the current route the user is at.
-*/
-var RouterView = RouterViewImpl;
 /**
 * Creates a Router instance that can be used by a Vue app.
 *
@@ -7694,21 +7690,16 @@ function createRouter(options) {
 // src/stores/ossiq.ts
 var useOssiqStore = defineStore("ossiq", () => {
 	const report = /* @__PURE__ */ ref(null);
-	const isLoaded = computed(() => report.value !== null);
-	const projectName = computed(() => report.value?.project.name ?? null);
-	const productionPackages = computed(() => report.value?.production_packages ?? []);
-	const developmentPackages = computed(() => report.value?.development_packages ?? []);
-	const transitivePackages = computed(() => report.value?.transitive_packages ?? []);
 	function setReport(data) {
 		report.value = data;
 	}
 	return {
 		report,
-		isLoaded,
-		projectName,
-		productionPackages,
-		developmentPackages,
-		transitivePackages,
+		isLoaded: computed(() => report.value !== null),
+		projectName: computed(() => report.value?.project.name ?? null),
+		productionPackages: computed(() => report.value?.production_packages ?? []),
+		developmentPackages: computed(() => report.value?.development_packages ?? []),
+		transitivePackages: computed(() => report.value?.transitive_packages ?? []),
 		setReport
 	};
 });
@@ -7928,44 +7919,6 @@ function useReportFilters() {
 		}
 		return rows;
 	});
-	const sortedRows = computed(() => {
-		const rows = [...filteredRows.value];
-		if (!sortColumn.value || sortDirection.value === "none") return rows;
-		const col = sortColumn.value;
-		const dir = sortDirection.value;
-		rows.sort((a, b) => {
-			let cmp = 0;
-			switch (col) {
-				case "name":
-					cmp = a.pkg.package_name.localeCompare(b.pkg.package_name);
-					break;
-				case "cve":
-					cmp = a.cveCount - b.cveCount;
-					break;
-				case "drift":
-					cmp = DRIFT_SORT_ORDER[a.driftStatus] - DRIFT_SORT_ORDER[b.driftStatus];
-					break;
-				case "installed":
-					cmp = a.pkg.installed_version.localeCompare(b.pkg.installed_version);
-					break;
-				case "latest":
-					cmp = (a.pkg.latest_version ?? "").localeCompare(b.pkg.latest_version ?? "");
-					break;
-				case "releases":
-					cmp = (a.pkg.releases_lag ?? 0) - (b.pkg.releases_lag ?? 0);
-					break;
-				case "timeLag":
-					cmp = (a.pkg.time_lag_days ?? 0) - (b.pkg.time_lag_days ?? 0);
-					break;
-				case "versionAge":
-					cmp = (a.pkg.version_age_days ?? 0) - (b.pkg.version_age_days ?? 0);
-					break;
-				case "epss": cmp = (a.pkg.epss ?? -1) - (b.pkg.epss ?? -1);
-			}
-			return dir === "asc" ? cmp : -cmp;
-		});
-		return rows;
-	});
 	function toggleSort(column) {
 		if (sortColumn.value !== column) {
 			sortColumn.value = column;
@@ -8000,7 +7953,44 @@ function useReportFilters() {
 		timeLagFilter,
 		sortColumn,
 		sortDirection,
-		sortedRows,
+		sortedRows: computed(() => {
+			const rows = [...filteredRows.value];
+			if (!sortColumn.value || sortDirection.value === "none") return rows;
+			const col = sortColumn.value;
+			const dir = sortDirection.value;
+			rows.sort((a, b) => {
+				let cmp = 0;
+				switch (col) {
+					case "name":
+						cmp = a.pkg.package_name.localeCompare(b.pkg.package_name);
+						break;
+					case "cve":
+						cmp = a.cveCount - b.cveCount;
+						break;
+					case "drift":
+						cmp = DRIFT_SORT_ORDER[a.driftStatus] - DRIFT_SORT_ORDER[b.driftStatus];
+						break;
+					case "installed":
+						cmp = a.pkg.installed_version.localeCompare(b.pkg.installed_version);
+						break;
+					case "latest":
+						cmp = (a.pkg.latest_version ?? "").localeCompare(b.pkg.latest_version ?? "");
+						break;
+					case "releases":
+						cmp = (a.pkg.releases_lag ?? 0) - (b.pkg.releases_lag ?? 0);
+						break;
+					case "timeLag":
+						cmp = (a.pkg.time_lag_days ?? 0) - (b.pkg.time_lag_days ?? 0);
+						break;
+					case "versionAge":
+						cmp = (a.pkg.version_age_days ?? 0) - (b.pkg.version_age_days ?? 0);
+						break;
+					case "epss": cmp = (a.pkg.epss ?? -1) - (b.pkg.epss ?? -1);
+				}
+				return dir === "asc" ? cmp : -cmp;
+			});
+			return rows;
+		}),
 		toggleSort,
 		resetFilters
 	};
@@ -8621,7 +8611,7 @@ function resolveNodeStyle(node, highlight) {
 }
 /**
 * The constraint type a report draws for a package. An OVERRIDE that OSS IQ wrote itself reads as
-* DECLARED: it moves with the next `ossiq apply`, so there is nothing in it for the reader to review.
+* DECLARED: it moves with the next `ossiq upgrade`, so there is nothing in it for the reader to review.
 * The export keeps saying OVERRIDE; only what the report shows changes.
 */
 function effectiveConstraintType(type, ossiqAuthored) {
@@ -8935,7 +8925,8 @@ var ReportTable_default = /* @__PURE__ */ defineComponent({
 			return "";
 		}
 		function osvUrl(packageName, ecosystem) {
-			return `https://osv.dev/list?q=${encodeURIComponent(packageName)}&ecosystem=${ecosystem === "npm" ? "npm" : "PyPI"}`;
+			const eco = ecosystem === "npm" ? "npm" : "PyPI";
+			return `https://osv.dev/list?q=${encodeURIComponent(packageName)}&ecosystem=${eco}`;
 		}
 		function spdxUrl(spdxId) {
 			return `https://spdx.org/licenses/${spdxId}.html`;
@@ -9107,7 +9098,7 @@ var ReportLegend_default = /* @__PURE__ */ defineComponent({
 	setup(__props) {
 		return (_ctx, _cache) => {
 			return openBlock(), createElementBlock("section", _hoisted_1$6, [createBaseVNode("div", _hoisted_2$6, [_cache[5] || (_cache[5] = createBaseVNode("h2", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-4" }, "Legend", -1)), createBaseVNode("div", _hoisted_3$6, [
-				_cache[4] || (_cache[4] = createStaticVNode("<div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-red-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: MAJOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> One or more major versions behind, implying accumulated breaking changes and higher remediation effort. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-amber-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: MINOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Behind on non-breaking feature releases; remediation is typically low-risk. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-blue-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: PATCH</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Missing bugfixes or security patches; remediation effort is usually minimal. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-emerald-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: LATEST</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Aligned with the latest release; no remediation required. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">stacks</span><div><div class=\"text-sm font-bold text-slate-900\">Release Distance</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The number of releases between the installed version and the latest available version. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">change_history</span><div><div class=\"text-sm font-bold text-slate-900\">Time Lag</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Time elapsed between installed and latest release. <span class=\"text-emerald-500\">Green</span>: &lt;365 days, <span class=\"text-amber-500\">Orange</span>: &gt;365 days, <span class=\"text-red-500\">Red</span>: &gt;730 days. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-red-700 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Action: EVICT / PATCH / REFACTOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The recommended move, from exploit probability crossed with the maintenance-state model. <span class=\"text-red-700 font-bold\">Evict</span>: exploited and upstream is not maintained, so no fix is coming. <span class=\"text-amber-500 font-bold\">Patch</span>: exploited, but maintainers are active. <span class=\"text-amber-400 font-bold\">Refactor</span>: no exploit pressure, but the upstream is abandoned or deprecated. No badge means retain. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">arrow_forward</span><div><div class=\"text-sm font-bold text-slate-900\">What&#39;s Next</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The single next step for a package. <span class=\"text-red-700 font-bold\">Check for the Fix</span>: a CVE with ≥10% exploit probability. <span class=\"text-red-700 font-bold\">Review provenance</span>: the installed release breaks the supply-chain policy in your config file, or that policy ruled out every newer release. <span class=\"text-red-700 font-bold\">Find alternative</span>: already current but the upstream is abandoned or deprecated. <span class=\"text-amber-600 font-bold\">Consider alternative</span>: the upstream is winding down. <span class=\"font-bold\">Check Release Notes</span>: a major version behind. <span class=\"font-bold\">Update Immediately</span>: a minor or patch behind, with a newer version inside the declared range. <span class=\"text-slate-400 font-bold\">Wait for cooldown</span>: a newer version exists, but every version you could move to is younger than the cooldown period — there is nothing safe to take yet. <span class=\"text-amber-600 font-bold\">Constrained. Check newer version</span>: a minor or patch behind, but the declared range admits no bump — widening it is the real next step. <span class=\"text-slate-400 font-bold\">Withheld by strategy</span>: a bump is available, but the update strategy this scan ran under admitted no reason to take it. By default the table hides packages with nothing to do — tick <span class=\"font-bold\">Show all packages</span> to see them. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">verified_user</span><div><div class=\"text-sm font-bold text-slate-900\">Build and Source</div><p class=\"text-xs text-slate-500 leading-relaxed\"><span class=\"font-bold\">Build</span> is how the installed release was published, from the registry&#39;s own record. <span class=\"text-green-700 font-bold\">trusted</span>: a signed build attestation, published through the registry&#39;s trusted-publisher flow. <span class=\"text-green-700 font-bold\">attested</span>: a signed attestation, but published with a token. <span class=\"font-bold\">none</span>: no attestation. <span class=\"font-bold\">Source</span> is how well the package&#39;s source repository protects its default branch, as it is now: <span class=\"text-green-700 font-bold\">reviewed</span> (history protected, approved pull requests required), <span class=\"text-green-700 font-bold\">protected</span> (force-pushes and deletion blocked) or <span class=\"font-bold\">vcs</span> (neither). A dash means it could not be read, which is not the same as none. A <span class=\"text-red-700 font-bold\">✗</span> means the policy in your config file rules the package out; hover for the reason. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">stairs</span><div><div class=\"text-sm font-bold text-slate-900\">Version Ladder</div><p class=\"text-xs text-slate-500 leading-relaxed\"> How far a package can actually move from where it is. Under <span class=\"font-bold\">Latest</span>, <span class=\"font-mono text-[11px]\">in range</span> is the newest version the declared constraint already admits — reachable with no manifest edit — and <span class=\"font-mono text-[11px]\">in major</span> is the newest sharing the installed major version. Either line appears only when it sits below the registry&#39;s latest, which is precisely when something is holding the package back. A <span class=\"px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 border border-amber-300 rounded\">widen</span> badge on the recommendation means it lies outside the declared range: applying it means widening the range first, so <span class=\"font-mono text-[11px]\">ossiq apply</span> will not write it on its own. Select a package for the full ladder. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">speed</span><div><div class=\"text-sm font-bold text-slate-900\">EPSS</div><p class=\"text-xs text-slate-500 leading-relaxed\"> FIRST&#39;s probability that a package&#39;s worst known CVE is exploited in the next 30 days — lower is better. <span class=\"text-red-700\">Red</span>: ≥10%, <span class=\"text-amber-600\">Amber</span>: ≥0.5%, <span class=\"text-green-600\">Green</span>: below that. Shown as <span class=\"text-slate-400\">—</span> when no CVE carries a score — which means unknown, not safe. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"text-orange-500 font-black text-lg shrink-0 leading-none mt-0.5\">*</span><div><div class=\"text-sm font-bold text-slate-900\">Transitive CVE</div><p class=\"text-xs text-slate-500 leading-relaxed\"> One or more transitive (indirect) dependencies of this package have known CVEs. </p></div></div>", 12)),
+				_cache[4] || (_cache[4] = createStaticVNode("<div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-red-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: MAJOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> One or more major versions behind, implying accumulated breaking changes and higher remediation effort. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-amber-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: MINOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Behind on non-breaking feature releases; remediation is typically low-risk. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-blue-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: PATCH</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Missing bugfixes or security patches; remediation effort is usually minimal. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-emerald-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: LATEST</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Aligned with the latest release; no remediation required. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">stacks</span><div><div class=\"text-sm font-bold text-slate-900\">Release Distance</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The number of releases between the installed version and the latest available version. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">change_history</span><div><div class=\"text-sm font-bold text-slate-900\">Time Lag</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Time elapsed between installed and latest release. <span class=\"text-emerald-500\">Green</span>: &lt;365 days, <span class=\"text-amber-500\">Orange</span>: &gt;365 days, <span class=\"text-red-500\">Red</span>: &gt;730 days. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-red-700 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Action: EVICT / PATCH / REFACTOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The recommended move, from exploit probability crossed with the maintenance-state model. <span class=\"text-red-700 font-bold\">Evict</span>: exploited and upstream is not maintained, so no fix is coming. <span class=\"text-amber-500 font-bold\">Patch</span>: exploited, but maintainers are active. <span class=\"text-amber-400 font-bold\">Refactor</span>: no exploit pressure, but the upstream is abandoned or deprecated. No badge means retain. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">arrow_forward</span><div><div class=\"text-sm font-bold text-slate-900\">What&#39;s Next</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The single next step for a package. <span class=\"text-red-700 font-bold\">Check for the Fix</span>: a CVE with ≥10% exploit probability. <span class=\"text-red-700 font-bold\">Review provenance</span>: the installed release breaks the supply-chain policy in your config file, or that policy ruled out every newer release. <span class=\"text-red-700 font-bold\">Find alternative</span>: already current but the upstream is abandoned or deprecated. <span class=\"text-amber-600 font-bold\">Consider alternative</span>: the upstream is winding down. <span class=\"font-bold\">Check Release Notes</span>: a major version behind. <span class=\"font-bold\">Update Immediately</span>: a minor or patch behind, with a newer version inside the declared range. <span class=\"text-slate-400 font-bold\">Wait for cooldown</span>: a newer version exists, but every version you could move to is younger than the cooldown period — there is nothing safe to take yet. <span class=\"text-amber-600 font-bold\">Constrained. Check newer version</span>: a minor or patch behind, but the declared range admits no bump — widening it is the real next step. <span class=\"text-slate-400 font-bold\">Withheld by strategy</span>: a bump is available, but the update strategy this scan ran under admitted no reason to take it. By default the table hides packages with nothing to do — tick <span class=\"font-bold\">Show all packages</span> to see them. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">verified_user</span><div><div class=\"text-sm font-bold text-slate-900\">Build and Source</div><p class=\"text-xs text-slate-500 leading-relaxed\"><span class=\"font-bold\">Build</span> is how the installed release was published, from the registry&#39;s own record. <span class=\"text-green-700 font-bold\">trusted</span>: a signed build attestation, published through the registry&#39;s trusted-publisher flow. <span class=\"text-green-700 font-bold\">attested</span>: a signed attestation, but published with a token. <span class=\"font-bold\">none</span>: no attestation. <span class=\"font-bold\">Source</span> is how well the package&#39;s source repository protects its default branch, as it is now: <span class=\"text-green-700 font-bold\">reviewed</span> (history protected, approved pull requests required), <span class=\"text-green-700 font-bold\">protected</span> (force-pushes and deletion blocked) or <span class=\"font-bold\">vcs</span> (neither). A dash means it could not be read, which is not the same as none. A <span class=\"text-red-700 font-bold\">✗</span> means the policy in your config file rules the package out; hover for the reason. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">stairs</span><div><div class=\"text-sm font-bold text-slate-900\">Version Ladder</div><p class=\"text-xs text-slate-500 leading-relaxed\"> How far a package can actually move from where it is. Under <span class=\"font-bold\">Latest</span>, <span class=\"font-mono text-[11px]\">in range</span> is the newest version the declared constraint already admits — reachable with no manifest edit — and <span class=\"font-mono text-[11px]\">in major</span> is the newest sharing the installed major version. Either line appears only when it sits below the registry&#39;s latest, which is precisely when something is holding the package back. A <span class=\"px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 border border-amber-300 rounded\">widen</span> badge on the recommendation means it lies outside the declared range: applying it means widening the range first, so <span class=\"font-mono text-[11px]\">ossiq upgrade</span> will not write it on its own. Select a package for the full ladder. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">speed</span><div><div class=\"text-sm font-bold text-slate-900\">EPSS</div><p class=\"text-xs text-slate-500 leading-relaxed\"> FIRST&#39;s probability that a package&#39;s worst known CVE is exploited in the next 30 days — lower is better. <span class=\"text-red-700\">Red</span>: ≥10%, <span class=\"text-amber-600\">Amber</span>: ≥0.5%, <span class=\"text-green-600\">Green</span>: below that. Shown as <span class=\"text-slate-400\">—</span> when no CVE carries a score — which means unknown, not safe. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"text-orange-500 font-black text-lg shrink-0 leading-none mt-0.5\">*</span><div><div class=\"text-sm font-bold text-slate-900\">Transitive CVE</div><p class=\"text-xs text-slate-500 leading-relaxed\"> One or more transitive (indirect) dependencies of this package have known CVEs. </p></div></div>", 12)),
 				createBaseVNode("div", _hoisted_4$5, [createBaseVNode("span", { class: normalizeClass(["block w-5 h-5 mt-0.5 rounded-full shrink-0", unref(constraintCircleClasses)("NARROWED")]) }, null, 2), _cache[0] || (_cache[0] = createStaticVNode("<div><div class=\"text-sm font-bold text-slate-900\">Constrained: NARROWED</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Version range explicitly bounded (e.g. <code class=\"font-mono\">&gt;=x &lt;y</code>, <code class=\"font-mono\">~=x</code>, <code class=\"font-mono\">==x.*</code>); resolver has less flexibility. </p></div>", 1))]),
 				createBaseVNode("div", _hoisted_5$5, [createBaseVNode("span", { class: normalizeClass(["block w-5 h-5 mt-0.5 rounded-full shrink-0", unref(constraintCircleClasses)("PINNED")]) }, null, 2), _cache[1] || (_cache[1] = createBaseVNode("div", null, [createBaseVNode("div", { class: "text-sm font-bold text-slate-900" }, "Constrained: PINNED"), createBaseVNode("p", { class: "text-xs text-slate-500 leading-relaxed" }, [
 					createTextVNode(" Exact version required ("),
@@ -9123,7 +9114,7 @@ var ReportLegend_default = /* @__PURE__ */ defineComponent({
 					createBaseVNode("code", { class: "font-mono" }, "constraint-dependencies"),
 					createTextVNode(") without adding a direct dependency. ")
 				])], -1))]),
-				createBaseVNode("div", _hoisted_7$4, [createBaseVNode("span", { class: normalizeClass(["block w-5 h-5 mt-0.5 rounded-full shrink-0", unref(constraintCircleClasses)("OVERRIDE")]) }, null, 2), _cache[3] || (_cache[3] = createStaticVNode("<div><div class=\"text-sm font-bold text-slate-900\">Constrained: OVERRIDE</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Version forcibly replaced by an override directive (npm <code class=\"font-mono\">overrides</code>, uv <code class=\"font-mono\">override-dependencies</code>), bypassing normal resolution constraints. An override OSS IQ wrote itself is not drawn this way: it moves with the next <code class=\"font-mono\">ossiq apply</code>. </p></div>", 1))])
+				createBaseVNode("div", _hoisted_7$4, [createBaseVNode("span", { class: normalizeClass(["block w-5 h-5 mt-0.5 rounded-full shrink-0", unref(constraintCircleClasses)("OVERRIDE")]) }, null, 2), _cache[3] || (_cache[3] = createStaticVNode("<div><div class=\"text-sm font-bold text-slate-900\">Constrained: OVERRIDE</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Version forcibly replaced by an override directive (npm <code class=\"font-mono\">overrides</code>, uv <code class=\"font-mono\">override-dependencies</code>), bypassing normal resolution constraints. An override OSS IQ wrote itself is not drawn this way: it moves with the next <code class=\"font-mono\">ossiq upgrade</code>. </p></div>", 1))])
 			])])]);
 		};
 	}
@@ -9220,7 +9211,7 @@ var PeerRepairs_default = /* @__PURE__ */ defineComponent({
 				_cache[2] || (_cache[2] = createBaseVNode("h2", { class: "text-[10px] font-bold uppercase tracking-widest text-sky-700 mb-3" }, " Peer repairs ", -1)),
 				_cache[3] || (_cache[3] = createBaseVNode("p", { class: "text-sm text-slate-700 leading-relaxed" }, [
 					createTextVNode(" Some packages declare a peer dependency that is installed, but only out of their reach, so npm will not load it for them. Adding the peer to the manifest places it where they resolve it; "),
-					createBaseVNode("span", { class: "font-mono" }, "ossiq apply"),
+					createBaseVNode("span", { class: "font-mono" }, "ossiq upgrade"),
 					createTextVNode(" does this and moves the stale copies of its family along with it. ")
 				], -1)),
 				createBaseVNode("ul", _hoisted_3$4, [(openBlock(true), createElementBlock(Fragment, null, renderList(repairs.value, (repair) => {
@@ -11046,154 +11037,154 @@ var reRgbaPercent = new RegExp(`^rgba\\(${reP},${reP},${reP},${reN}\\)$`);
 var reHslPercent = new RegExp(`^hsl\\(${reN},${reP},${reP}\\)$`);
 var reHslaPercent = new RegExp(`^hsla\\(${reN},${reP},${reP},${reN}\\)$`);
 var named = {
-	aliceblue: 15792383,
-	antiquewhite: 16444375,
+	aliceblue: 0xf0f8ff,
+	antiquewhite: 0xfaebd7,
 	aqua: 65535,
 	aquamarine: 8388564,
-	azure: 15794175,
-	beige: 16119260,
-	bisque: 16770244,
+	azure: 0xf0ffff,
+	beige: 0xf5f5dc,
+	bisque: 0xffe4c4,
 	black: 0,
-	blanchedalmond: 16772045,
+	blanchedalmond: 0xffebcd,
 	blue: 255,
 	blueviolet: 9055202,
-	brown: 10824234,
-	burlywood: 14596231,
+	brown: 0xa52a2a,
+	burlywood: 0xdeb887,
 	cadetblue: 6266528,
 	chartreuse: 8388352,
-	chocolate: 13789470,
-	coral: 16744272,
+	chocolate: 0xd2691e,
+	coral: 0xff7f50,
 	cornflowerblue: 6591981,
-	cornsilk: 16775388,
-	crimson: 14423100,
+	cornsilk: 0xfff8dc,
+	crimson: 0xdc143c,
 	cyan: 65535,
 	darkblue: 139,
 	darkcyan: 35723,
-	darkgoldenrod: 12092939,
-	darkgray: 11119017,
+	darkgoldenrod: 0xb8860b,
+	darkgray: 0xa9a9a9,
 	darkgreen: 25600,
-	darkgrey: 11119017,
-	darkkhaki: 12433259,
+	darkgrey: 0xa9a9a9,
+	darkkhaki: 0xbdb76b,
 	darkmagenta: 9109643,
 	darkolivegreen: 5597999,
-	darkorange: 16747520,
-	darkorchid: 10040012,
+	darkorange: 0xff8c00,
+	darkorchid: 0x9932cc,
 	darkred: 9109504,
-	darksalmon: 15308410,
+	darksalmon: 0xe9967a,
 	darkseagreen: 9419919,
 	darkslateblue: 4734347,
 	darkslategray: 3100495,
 	darkslategrey: 3100495,
 	darkturquoise: 52945,
 	darkviolet: 9699539,
-	deeppink: 16716947,
+	deeppink: 0xff1493,
 	deepskyblue: 49151,
 	dimgray: 6908265,
 	dimgrey: 6908265,
 	dodgerblue: 2003199,
-	firebrick: 11674146,
-	floralwhite: 16775920,
+	firebrick: 0xb22222,
+	floralwhite: 0xfffaf0,
 	forestgreen: 2263842,
-	fuchsia: 16711935,
-	gainsboro: 14474460,
-	ghostwhite: 16316671,
-	gold: 16766720,
-	goldenrod: 14329120,
+	fuchsia: 0xff00ff,
+	gainsboro: 0xdcdcdc,
+	ghostwhite: 0xf8f8ff,
+	gold: 0xffd700,
+	goldenrod: 0xdaa520,
 	gray: 8421504,
 	green: 32768,
-	greenyellow: 11403055,
+	greenyellow: 0xadff2f,
 	grey: 8421504,
-	honeydew: 15794160,
-	hotpink: 16738740,
-	indianred: 13458524,
+	honeydew: 0xf0fff0,
+	hotpink: 0xff69b4,
+	indianred: 0xcd5c5c,
 	indigo: 4915330,
-	ivory: 16777200,
-	khaki: 15787660,
-	lavender: 15132410,
-	lavenderblush: 16773365,
+	ivory: 0xfffff0,
+	khaki: 0xf0e68c,
+	lavender: 0xe6e6fa,
+	lavenderblush: 0xfff0f5,
 	lawngreen: 8190976,
-	lemonchiffon: 16775885,
-	lightblue: 11393254,
-	lightcoral: 15761536,
-	lightcyan: 14745599,
-	lightgoldenrodyellow: 16448210,
-	lightgray: 13882323,
+	lemonchiffon: 0xfffacd,
+	lightblue: 0xadd8e6,
+	lightcoral: 0xf08080,
+	lightcyan: 0xe0ffff,
+	lightgoldenrodyellow: 0xfafad2,
+	lightgray: 0xd3d3d3,
 	lightgreen: 9498256,
-	lightgrey: 13882323,
-	lightpink: 16758465,
-	lightsalmon: 16752762,
+	lightgrey: 0xd3d3d3,
+	lightpink: 0xffb6c1,
+	lightsalmon: 0xffa07a,
 	lightseagreen: 2142890,
 	lightskyblue: 8900346,
 	lightslategray: 7833753,
 	lightslategrey: 7833753,
-	lightsteelblue: 11584734,
-	lightyellow: 16777184,
+	lightsteelblue: 0xb0c4de,
+	lightyellow: 0xffffe0,
 	lime: 65280,
 	limegreen: 3329330,
-	linen: 16445670,
-	magenta: 16711935,
+	linen: 0xfaf0e6,
+	magenta: 0xff00ff,
 	maroon: 8388608,
 	mediumaquamarine: 6737322,
 	mediumblue: 205,
-	mediumorchid: 12211667,
+	mediumorchid: 0xba55d3,
 	mediumpurple: 9662683,
 	mediumseagreen: 3978097,
 	mediumslateblue: 8087790,
 	mediumspringgreen: 64154,
 	mediumturquoise: 4772300,
-	mediumvioletred: 13047173,
+	mediumvioletred: 0xc71585,
 	midnightblue: 1644912,
-	mintcream: 16121850,
-	mistyrose: 16770273,
-	moccasin: 16770229,
-	navajowhite: 16768685,
+	mintcream: 0xf5fffa,
+	mistyrose: 0xffe4e1,
+	moccasin: 0xffe4b5,
+	navajowhite: 0xffdead,
 	navy: 128,
-	oldlace: 16643558,
+	oldlace: 0xfdf5e6,
 	olive: 8421376,
 	olivedrab: 7048739,
-	orange: 16753920,
-	orangered: 16729344,
-	orchid: 14315734,
-	palegoldenrod: 15657130,
-	palegreen: 10025880,
-	paleturquoise: 11529966,
-	palevioletred: 14381203,
-	papayawhip: 16773077,
-	peachpuff: 16767673,
-	peru: 13468991,
-	pink: 16761035,
-	plum: 14524637,
-	powderblue: 11591910,
+	orange: 0xffa500,
+	orangered: 0xff4500,
+	orchid: 0xda70d6,
+	palegoldenrod: 0xeee8aa,
+	palegreen: 0x98fb98,
+	paleturquoise: 0xafeeee,
+	palevioletred: 0xdb7093,
+	papayawhip: 0xffefd5,
+	peachpuff: 0xffdab9,
+	peru: 0xcd853f,
+	pink: 0xffc0cb,
+	plum: 0xdda0dd,
+	powderblue: 0xb0e0e6,
 	purple: 8388736,
 	rebeccapurple: 6697881,
-	red: 16711680,
-	rosybrown: 12357519,
+	red: 0xff0000,
+	rosybrown: 0xbc8f8f,
 	royalblue: 4286945,
 	saddlebrown: 9127187,
-	salmon: 16416882,
-	sandybrown: 16032864,
+	salmon: 0xfa8072,
+	sandybrown: 0xf4a460,
 	seagreen: 3050327,
-	seashell: 16774638,
-	sienna: 10506797,
-	silver: 12632256,
+	seashell: 0xfff5ee,
+	sienna: 0xa0522d,
+	silver: 0xc0c0c0,
 	skyblue: 8900331,
 	slateblue: 6970061,
 	slategray: 7372944,
 	slategrey: 7372944,
-	snow: 16775930,
+	snow: 0xfffafa,
 	springgreen: 65407,
 	steelblue: 4620980,
-	tan: 13808780,
+	tan: 0xd2b48c,
 	teal: 32896,
-	thistle: 14204888,
-	tomato: 16737095,
+	thistle: 0xd8bfd8,
+	tomato: 0xff6347,
 	turquoise: 4251856,
-	violet: 15631086,
-	wheat: 16113331,
-	white: 16777215,
-	whitesmoke: 16119285,
-	yellow: 16776960,
-	yellowgreen: 10145074
+	violet: 0xee82ee,
+	wheat: 0xf5deb3,
+	white: 0xffffff,
+	whitesmoke: 0xf5f5f5,
+	yellow: 0xffff00,
+	yellowgreen: 0x9acd32
 };
 define(Color, color, {
 	copy(channels) {
@@ -11772,7 +11763,7 @@ Timer.prototype = timer.prototype = {
 	stop: function() {
 		if (this._call) {
 			this._call = null;
-			this._time = Infinity;
+			this._time = 1e400;
 			sleep();
 		}
 	}
@@ -11808,7 +11799,7 @@ function poke() {
 	if (delay > pokeDelay) clockSkew -= delay, clockLast = now;
 }
 function nap() {
-	var t0, t1 = taskHead, t2, time = Infinity;
+	var t0, t1 = taskHead, t2, time = 1e400;
 	while (t1) if (t1._call) {
 		if (time > t1._time) time = t1._time;
 		t0 = t1, t1 = t1._next;
@@ -11823,7 +11814,7 @@ function sleep(time) {
 	if (frame) return;
 	if (timeout$1) timeout$1 = clearTimeout(timeout$1);
 	if (time - clockNow > 24) {
-		if (time < Infinity) timeout$1 = setTimeout(wake, Math.ceil(time - clock.now() - clockSkew) + 1);
+		if (time < 1e400) timeout$1 = setTimeout(wake, Math.ceil(time - clock.now() - clockSkew) + 1);
 		if (interval$1) interval$1 = clearInterval(interval$1);
 	} else {
 		if (!interval$1) clockLast = clock.now(), interval$1 = setInterval(poke, pokeDelay);
@@ -13996,7 +13987,7 @@ function defaultConstrain(transform, extent, translateExtent) {
 	return transform.translate(dx1 > dx0 ? (dx0 + dx1) / 2 : Math.min(0, dx0) || Math.max(0, dx1), dy1 > dy0 ? (dy0 + dy1) / 2 : Math.min(0, dy0) || Math.max(0, dy1));
 }
 function zoom() {
-	var filter = defaultFilter, extent = defaultExtent, constrain = defaultConstrain, wheelDelta = defaultWheelDelta, touchable = defaultTouchable, scaleExtent = [0, Infinity], translateExtent = [[-Infinity, -Infinity], [Infinity, Infinity]], duration = 250, interpolate = zoom$1, listeners = dispatch("start", "zoom", "end"), touchstarting, touchfirst, touchending, touchDelay = 500, wheelDelay = 150, clickDistance2 = 0, tapDistance = 10;
+	var filter = defaultFilter, extent = defaultExtent, constrain = defaultConstrain, wheelDelta = defaultWheelDelta, touchable = defaultTouchable, scaleExtent = [0, 1e400], translateExtent = [[-1e400, -1e400], [1e400, 1e400]], duration = 250, interpolate = zoom$1, listeners = dispatch("start", "zoom", "end"), touchstarting, touchfirst, touchending, touchDelay = 500, wheelDelay = 150, clickDistance2 = 0, tapDistance = 10;
 	function zoom(selection) {
 		selection.property("__zoom", defaultTransform).on("wheel.zoom", wheeled, { passive: false }).on("mousedown.zoom", mousedowned).on("dblclick.zoom", dblclicked).filter(touchable).on("touchstart.zoom", touchstarted).on("touchmove.zoom", touchmoved).on("touchend.zoom touchcancel.zoom", touchended).style("-webkit-tap-highlight-color", "rgba(0,0,0,0)");
 	}
@@ -15169,7 +15160,7 @@ function baseToString(value) {
 	if (typeof value == "string") return value;
 	if (typeof value === "bigint") return value.toString();
 	const result = value + "";
-	return result == "0" && 1 / value == -Infinity ? "-0" : result;
+	return result == "0" && 1 / value == -1e400 ? "-0" : result;
 }
 function toString(value) {
 	return value == null ? "" : baseToString(value);
@@ -16371,8 +16362,8 @@ var Fuse = class {
 			...Config,
 			...options
 		};
-		if (this.options.useExtendedSearch && false);
-		if (this.options.useTokenSearch && false);
+		this.options.useExtendedSearch;
+		this.options.useTokenSearch;
 		this._keyStore = new KeyStore(this.options.keys);
 		this._docs = docs;
 		this._myIndex = null;
@@ -17010,8 +17001,6 @@ function usePackageRegistry() {
 // src/composables/useNavigationStack.ts
 function useNavigationStack() {
 	const stack = /* @__PURE__ */ ref([]);
-	const current = computed(() => stack.value.at(-1) ?? null);
-	const canGoBack = computed(() => stack.value.length > 0);
 	function push(frame) {
 		stack.value = [...stack.value, frame];
 	}
@@ -17027,8 +17016,8 @@ function useNavigationStack() {
 	}
 	return {
 		stack,
-		current,
-		canGoBack,
+		current: computed(() => stack.value.at(-1) ?? null),
+		canGoBack: computed(() => stack.value.length > 0),
 		push,
 		pop,
 		jumpTo,
@@ -17194,7 +17183,6 @@ var TransitiveDependenciesView_vue_vue_type_script_setup_true_lang_default = /*@
 			}
 			return root;
 		}
-		const dependencyTree = computed(() => store.report ? markRaw(buildDependencyTree(store.report)) : null);
 		function handleNodeSelect(node) {
 			selectedNode.value = node;
 			isPanelOpen.value = node !== null;
@@ -17203,7 +17191,7 @@ var TransitiveDependenciesView_vue_vue_type_script_setup_true_lang_default = /*@
 			selectedNode.value = null;
 			isPanelOpen.value = false;
 		}
-		const { searchQuery, filterCve, filterNarrowed, filterOverridePinned, filteredTree, hasActiveFilters, clearFilters } = useTreeFilters({ dependencyTree });
+		const { searchQuery, filterCve, filterNarrowed, filterOverridePinned, filteredTree, hasActiveFilters, clearFilters } = useTreeFilters({ dependencyTree: computed(() => store.report ? markRaw(buildDependencyTree(store.report)) : null) });
 		function collectFilteredNames(node, out) {
 			out.add(node.name);
 			for (const c of Object.values(node.dependencies ?? {})) collectFilteredNames(c, out);

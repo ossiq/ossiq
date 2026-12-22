@@ -171,7 +171,7 @@ function handlePanelClose() {
         <!-- Degraded data sources — drawn only when something did not come back ok -->
         <ReportBanner />
 
-        <!-- Peers installed out of their requirers' reach, and how `ossiq apply` puts them back -->
+        <!-- Peers installed out of their requirers' reach, and how `ossiq upgrade` puts them back -->
         <PeerRepairs />
 
         <!-- Help text -->

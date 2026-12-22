@@ -153,7 +153,7 @@ import { constraintCircleClasses } from '@/explorer/nodeStyle'
               something is holding the package back. A
               <span class="px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 border border-amber-300 rounded">widen</span>
               badge on the recommendation means it lies outside the declared range: applying it means widening
-              the range first, so <span class="font-mono text-[11px]">ossiq apply</span> will not write it on its
+              the range first, so <span class="font-mono text-[11px]">ossiq upgrade</span> will not write it on its
               own. Select a package for the full ladder.
             </p>
           </div>
@@ -230,7 +230,7 @@ import { constraintCircleClasses } from '@/explorer/nodeStyle'
               Version forcibly replaced by an override directive (npm <code class="font-mono">overrides</code>,
               uv <code class="font-mono">override-dependencies</code>), bypassing normal resolution constraints.
               An override OSS IQ wrote itself is not drawn this way: it moves with the next
-              <code class="font-mono">ossiq apply</code>.
+              <code class="font-mono">ossiq upgrade</code>.
             </p>
           </div>
         </div>

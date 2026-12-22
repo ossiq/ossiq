@@ -19,7 +19,7 @@ const repairs = computed(() => store.report?.peer_repairs ?? [])
       <p class="text-sm text-slate-700 leading-relaxed">
         Some packages declare a peer dependency that is installed, but only out of their reach, so
         npm will not load it for them. Adding the peer to the manifest places it where they resolve
-        it; <span class="font-mono">ossiq apply</span> does this and moves the stale copies of its
+        it; <span class="font-mono">ossiq upgrade</span> does this and moves the stale copies of its
         family along with it.
       </p>
 
