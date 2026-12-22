@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#05070a">
+<meta name="theme-color" content="#1e1e1e">
 <title>OSS IQ — Solve dependency upgrades in one go via LLM or CLI</title>
 <meta name="description" content="Map the blast radius of dependency upgrades. OSS IQ delivers deterministic fix plans to your AI agent or terminal - 41% lower agent cost per update.">
 
@@ -42,7 +42,7 @@
       "name": "OSS IQ",
       "legalName": "OSS IQ DEV SL",
       "url": "https://ossiq.dev/",
-      "logo": "https://ossiq.dev/_static/images/oss-iq-logo-light.svg",
+      "logo": "https://ossiq.dev/_static/images/ossiq-logo-light-1.svg",
       "email": "hello@ossiq.pro",
       "address": {
         "@type": "PostalAddress",
@@ -117,363 +117,67 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400..600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<style>
-:root{
-  --void:#05070A;
-  --void-2:#080C11;
-  --strand:#2BE38B;
-  --probe:#4FD8FF;
-  --flag:#FF8A3D;
-  --bone:#EAF2EF;
-  --mute:#7C8B92;
-  --body:#C4D0CC;
-  --scrim-a:.92;
-  --line:rgba(234,242,239,.14);
-  --ink:#05070A;
-  --scrim-rgb:5,7,10;
-  --code-bg-a:#0A0F14;
-  --code-bg-b:#070A0E;
-  --faint:#4A575D;
-  --swap-bg:rgba(234,242,239,.07);
-  --sans:"Instrument Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-  --gut:clamp(1.25rem,5vw,5.5rem);
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+{# Pinned with an integrity hash: this is a supply-chain tool, so its own landing page should not follow a floating tag. #}
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js" integrity="sha384-t+qLIxS5zM/KF99/doWY+dxTsavdvgayaZt8A9ntLsUjEkiXzYl5M3Ij8zVFPL9j" crossorigin="anonymous"></script>
+<style type="text/tailwindcss">
+@import "tailwindcss";
+
+/* `light:` styles an element when the page is in the light theme. */
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+/* Utilities read the theme variables below, so one class works in both themes. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-band: var(--band);
+  --color-card: var(--card);
+  --color-term: var(--term);
+  --color-ink: var(--ink);
+  --color-tt: var(--tt);
+  --color-body: var(--text);
+  --color-muted: var(--muted);
+  --color-green: var(--green);
+  --color-pink: var(--pink);
+  --color-yellow: var(--yellow);
+  --color-violet: var(--vt);
+  --color-edge: var(--border);
+  --color-line: var(--line);
+  --color-seg: var(--seg);
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
-:root[data-theme="light"]{
-  --void:#F3F5F4;
-  --void-2:#E9EDEB;
-  --strand:#12A363;
-  --probe:#2790C6;
-  --flag:#D2650F;
-  --bone:#0D1417;
-  --mute:#5A686E;
-  --body:#2F3D43;
-  --line:rgba(13,20,23,.16);
-  --ink:#F6F8F7;
-  --scrim-rgb:243,245,244;
-  --code-bg-a:#0B1116;
-  --code-bg-b:#080D11;
-  --faint:#8A979C;
-  --swap-bg:rgba(13,20,23,.10);
-  --scrim-a:.94;
+:root {
+  color-scheme: dark;
+  --bg: #1e1e1e; --band: #181818; --card: #1a1a1a; --term: #111111;
+  --ink: #ffffff; --tt: #d1d5db; --text: #9ca3af; --muted: #6b7280;
+  --green: #00ff85; --pink: #ff4d80; --yellow: #ffb800; --vt: #a78bfa;
+  --border: #1f2937; --line: rgba(255, 255, 255, 0.08); --seg: #272727;
 }
-/* terminals stay dark in both themes — a shell is a shell */
-:root[data-theme="light"] .term{border-color:rgba(13,20,23,.18)}
-:root[data-theme="light"] .term pre{color:#E7EDEA}
-:root[data-theme="light"] .term-bar{color:#8A979C;border-bottom-color:rgba(234,242,239,.14)}
-:root[data-theme="light"] .term-bar i{background:rgba(234,242,239,.18)}
-:root[data-theme="light"] .row.ours{background:linear-gradient(90deg,rgba(18,163,99,.10),transparent 65%)}
-:root[data-theme="light"] .gate{background:linear-gradient(90deg,rgba(210,101,15,.12),transparent 70%)}
-:root[data-theme="light"] .btn-solid:hover{box-shadow:0 10px 34px -14px rgba(18,163,99,.85)}
-:root[data-theme="light"] .begin:hover{box-shadow:0 6px 26px -10px rgba(13,20,23,.5)}
-
-/* ---- dark / light switch ---- */
-.swap{
-  flex:0 0 auto;display:flex;align-items:center;gap:2px;
-  padding:3px;border:1px solid var(--line);border-radius:999px;
-  background:rgba(var(--scrim-rgb),.55);backdrop-filter:blur(10px) saturate(140%);
-}
-.swap button{
-  appearance:none;border:0;background:transparent;cursor:pointer;
-  font:inherit;font-size:.78rem;font-weight:500;color:var(--mute);
-  padding:.34rem .82rem;border-radius:999px;line-height:1.3;
-  transition:background .22s ease,color .22s ease;
-}
-.swap button:hover{color:var(--bone)}
-.swap button[aria-pressed="true"]{background:var(--bone);color:var(--ink)}
-/* drawer-only copies of the repo link and theme switch, for phones where the header has no room */
-.nav-extra{display:none}
-
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{
-  margin:0;background:var(--void);color:var(--bone);transition:background .35s ease,color .35s ease;
-  font-family:var(--sans);font-size:17px;line-height:1.6;
-  -webkit-font-smoothing:antialiased;overflow-x:hidden;
-}
-a{color:inherit;text-decoration:none}
-:focus-visible{outline:2px solid var(--probe);outline-offset:3px;border-radius:2px}
-
-/* ---------- canvas ---------- */
-#strandCanvas{
-  position:fixed;inset:0;width:100%;height:100%;
-  z-index:0;pointer-events:none;
-  transition:opacity .5s linear;
-}
-.scrim{
-  position:fixed;inset:0;z-index:1;pointer-events:none;
-  background:radial-gradient(125% 85% at 50% 45%,transparent 46%,rgba(var(--scrim-rgb),.42) 82%,rgba(var(--scrim-rgb),.86) 100%);
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f2eb; --band: #e8e4dc; --card: #ffffff; --term: #f5f2eb;
+  --ink: #1c1b18; --tt: #3a3935; --text: #4a4843; --muted: #706d66;
+  --green: #008f50; --pink: #c4305a; --yellow: #a07200; --vt: #6d28d9;
+  --border: #e0dcd4; --line: rgba(0, 0, 0, 0.1); --seg: #e0dcd4;
 }
 
-/* ---------- header ---------- */
-header{
-  position:fixed;top:0;left:0;right:0;z-index:50;
-  display:flex;align-items:center;gap:1.5rem;
-  padding:1.15rem var(--gut);
-  transition:background .35s ease,border-color .35s ease,backdrop-filter .35s;
-  border-bottom:1px solid transparent;
-}
-header.stuck,header.open{
-  background:rgba(var(--scrim-rgb),.72);backdrop-filter:blur(14px) saturate(140%);
-  border-bottom-color:var(--line);
-}
-.brand{display:flex;align-items:center;color:var(--bone);flex:0 0 auto}
-.brand svg{height:26px;width:auto;display:block}
-nav{
-  margin-left:auto;margin-right:auto;
-  display:flex;gap:2.1rem;font-size:.94rem;color:var(--body);
-}
-nav a{position:relative;padding:.25rem 0;transition:color .2s}
-nav a::after{
-  content:"";position:absolute;left:0;right:100%;bottom:0;height:1px;
-  background:var(--strand);transition:right .28s cubic-bezier(.2,.7,.3,1);
-}
-nav a:hover{color:var(--bone)}
-nav a:hover::after{right:0}
-.begin{
-  flex:0 0 auto;
-  padding:.62rem 1.4rem;border-radius:999px;
-  background:var(--bone);color:var(--ink);font-weight:600;font-size:.92rem;
-  transition:transform .2s ease,box-shadow .3s ease;
-  box-shadow:0 0 0 0 rgba(43,227,139,0);
-}
-.begin:hover{transform:translateY(-1px);box-shadow:0 6px 30px -8px rgba(43,227,139,.75)}
-.menu-btn{display:none}
-/* repo link: same icon / name / latest-release stack as the docs header */
-.repo{
-  flex:0 0 auto;display:flex;align-items:center;gap:.6rem;
-  color:var(--bone);line-height:1.2;transition:opacity .25s;
-}
-.repo:hover{opacity:.7}
-.repo svg{height:22px;width:auto;display:block}
-.repo b{display:block;font-weight:500;font-size:.82rem}
-.repo small{
-  display:flex;align-items:center;gap:.25rem;margin-top:.1rem;
-  font-family:var(--mono);font-size:.68rem;color:var(--body);
-}
-.repo small[hidden]{display:none}
-.repo small::before{
-  content:"";width:.7rem;height:.7rem;background:currentColor;
-  -webkit-mask:var(--tag) center/contain no-repeat;mask:var(--tag) center/contain no-repeat;
-  --tag:url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 7.775V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.026 5.026a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.75 1.75 0 0 1 1 7.775m1.5 0c0 .066.026.13.073.177l6.25 6.25a.25.25 0 0 0 .354 0l5.025-5.025a.25.25 0 0 0 0-.354l-6.25-6.25a.25.25 0 0 0-.177-.073H2.75a.25.25 0 0 0-.25.25ZM6 5a1 1 0 1 1 0 2 1 1 0 0 1 0-2"/></svg>');
+@layer base {
+  a { @apply text-green hover:text-ink; }
+  a:focus-visible, button:focus-visible { @apply outline-2 outline-offset-2 outline-green; }
+  ::selection { background: color-mix(in srgb, var(--green) 20%, transparent); }
 }
 
-/* ---------- cinematic acts ---------- */
-#acts{position:relative;z-index:5}
-.act{
-  min-height:100svh;display:flex;align-items:center;
-  padding:6.5rem var(--gut) 4rem;
-}
-.act.left{justify-content:flex-start}
-.act.right{justify-content:flex-end}
-.act.mid{justify-content:center;text-align:center}
-.panel{
-  position:relative;
-  max-width:34rem;
-  /* full opacity from --vis .67 so copy isn't left half-faded over the strand */
-  opacity:min(1,calc(var(--vis,0) * 1.5));
-  transform:translateY(calc((1 - var(--vis,0)) * 26px));
-  will-change:opacity,transform;
-}
-/* solid backing so copy stays readable wherever the strand happens to be; the blur only softens the
-   edge, the plateau still covers the whole text block at any panel size */
-.panel::before{
-  content:"";position:absolute;inset:-4.5rem -7rem;z-index:-1;pointer-events:none;
-  background:rgba(var(--scrim-rgb),var(--scrim-a));border-radius:2rem;filter:blur(44px);
-}
-.act.mid .panel{max-width:44rem}
-
-.eyebrow{
-  font-family:var(--mono);font-size:.74rem;letter-spacing:.06em;
-  color:var(--probe);margin:0 0 1.1rem;
-}
-h1{
-  font-size:clamp(2.7rem,6.4vw,5.1rem);line-height:1.02;
-  letter-spacing:-.035em;font-weight:600;margin:0 0 1.4rem;
-  text-wrap:balance;
-}
-h2{
-  font-size:clamp(2rem,4.3vw,3.3rem);line-height:1.06;
-  letter-spacing:-.03em;font-weight:600;margin:0 0 1.1rem;
-  text-wrap:balance;
-}
-.panel p{color:var(--body);max-width:36ch;margin:0 0 1.5rem;font-size:1.04rem}
-.act.mid .panel p{margin-left:auto;margin-right:auto;max-width:48ch}
-h1 + p{font-size:1.14rem;max-width:40ch}
-
-.panel .figure{
-  font-size:clamp(4.6rem,12.5vw,10.5rem);line-height:.84;font-weight:600;
-  letter-spacing:-.06em;font-variant-numeric:tabular-nums;
-  margin:0 0 .4rem;
-  background:linear-gradient(150deg,var(--strand) 5%,var(--probe) 95%);
-  -webkit-background-clip:text;background-clip:text;color:transparent;
-}
-.panel .figure sup{font-size:.34em;vertical-align:.9em;letter-spacing:0}
-
-.stats{
-  display:grid;grid-template-columns:repeat(3,1fr);gap:1.6rem;
-  margin:0 0 2.4rem;text-align:left;
-}
-.stats div{border-top:1px solid var(--line);padding-top:.9rem}
-.stats b{
-  display:block;font-size:2.6rem;line-height:1;font-weight:600;letter-spacing:-.04em;
-  font-variant-numeric:tabular-nums;color:var(--strand);margin-bottom:.4rem;
-}
-.stats span{display:block;color:var(--body);font-size:.85rem;line-height:1.45}
-.actions{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
-.act.mid .actions{justify-content:center}
-.btn-solid{
-  padding:.78rem 1.65rem;border-radius:999px;background:var(--strand);color:var(--ink);
-  font-weight:600;font-size:.96rem;transition:transform .2s,box-shadow .3s;
-}
-.btn-solid:hover{transform:translateY(-1px);box-shadow:0 10px 40px -12px rgba(43,227,139,.9)}
-.btn-ghost{
-  padding:.78rem 1.5rem;border-radius:999px;border:1px solid var(--line);
-  font-size:.96rem;color:var(--bone);transition:border-color .25s,background .25s;
-}
-.btn-ghost:hover{border-color:rgba(234,242,239,.45);background:rgba(234,242,239,.05)}
-
-.meta{
-  display:flex;gap:1.6rem;flex-wrap:wrap;margin-top:2rem;
-  font-family:var(--mono);font-size:.78rem;color:var(--body);
-}
-.meta span{display:flex;align-items:center;gap:.5rem}
-.dot{width:6px;height:6px;border-radius:50%;background:var(--strand)}
-
-.gate{
-  border-left:2px solid var(--flag);padding:.85rem 0 .85rem 1.1rem;
-  margin:0 0 1.6rem;font-family:var(--mono);font-size:.83rem;color:var(--bone);
-  background:linear-gradient(90deg,rgba(255,138,61,.09),transparent 70%);
-}
-.gate small{display:block;color:var(--body);font-family:var(--sans);font-size:.85rem;margin-top:.35rem}
-
-/* ---------- solid page ---------- */
-#page{position:relative;z-index:6;background:linear-gradient(180deg,rgba(var(--scrim-rgb),.4),var(--void) 12%)}
-section{padding:clamp(5rem,11vh,9rem) var(--gut)}
-.wrap{max-width:78rem;margin:0 auto}
-.lede{color:var(--mute);max-width:52ch;font-size:1.05rem;margin:0 0 3.4rem}
-
-/* comparison */
-.rows{border-top:1px solid var(--line)}
-.row{
-  display:grid;grid-template-columns:14rem 1fr 1fr;gap:2rem;
-  padding:1.7rem 0;border-bottom:1px solid var(--line);align-items:start;
-}
-.row .who{font-family:var(--mono);font-size:.95rem;color:var(--bone)}
-.row .does{color:var(--bone);font-size:.98rem}
-.row .misses{color:var(--mute);font-size:.98rem}
-.row.ours{border-bottom:none;background:linear-gradient(90deg,rgba(43,227,139,.07),transparent 65%);
-  padding-left:1.1rem;margin-left:-1.1rem;border-left:2px solid var(--strand)}
-.row.ours .who{color:var(--strand)}
-.row.ours .misses{color:var(--bone)}
-.row.ours .misses::before{content:"Where it goes further — ";color:var(--strand)}
-.rowhead{
-  display:grid;grid-template-columns:14rem 1fr 1fr;gap:2rem;
-  padding-bottom:.9rem;font-size:.8rem;color:var(--mute);font-family:var(--mono);
-}
-
-/* terminal */
-.term{
-  border:1px solid var(--line);border-radius:14px;overflow:hidden;
-  background:linear-gradient(180deg,var(--code-bg-a),var(--code-bg-b));
-}
-.term-bar{
-  display:flex;align-items:center;gap:.55rem;padding:.75rem 1.1rem;
-  border-bottom:1px solid var(--line);font-family:var(--mono);font-size:.76rem;color:var(--mute);
-}
-.term-bar i{width:9px;height:9px;border-radius:50%;background:var(--swap-bg);display:block}
-.term pre{
-  margin:0;padding:1.5rem 1.4rem;font-family:var(--mono);font-size:.86rem;line-height:1.95;
-  color:var(--bone);overflow-x:auto;
-}
-.term .c{color:var(--mute)}
-.term .p{color:var(--strand)}
-.term .ok{color:var(--strand)}
-.term .warn{color:var(--flag)}
-.duo{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem}
-
-/* closing */
-.close{text-align:center;padding:clamp(3.5rem,8vh,6rem) var(--gut) clamp(5rem,12vh,9rem)}
-.close h2{margin-inline:auto;max-width:20ch}
-.close p{color:var(--mute);max-width:46ch;margin:0 auto 2.2rem}
-
-footer{
-  border-top:1px solid var(--line);padding:3.2rem var(--gut);
-  display:flex;flex-wrap:wrap;gap:2rem;align-items:center;
-  font-size:.88rem;color:var(--mute);
-}
-footer .brand svg{height:20px;opacity:.8}
-footer nav{margin:0 0 0 auto;gap:1.6rem;font-size:.88rem}
-.method{padding-top:0}
-#provenance .row{grid-template-columns:11rem 1fr 1fr}
-/* features reuse the comparison rows; the first column is wider because it holds a question */
-#features .row,#features .rowhead{grid-template-columns:19rem 1fr 1fr}
-#features .rows{margin-bottom:4.5rem}
-#features .who{font-family:var(--sans);font-size:1.12rem;font-weight:600;line-height:1.25;letter-spacing:-.015em}
-#features .who code{display:block;margin-top:.55rem;font-size:.8rem;font-weight:400;letter-spacing:0;color:var(--strand)}
-#features .misses a{display:block;margin-top:.7rem;font-family:var(--mono);font-size:.8rem;color:var(--strand)}
-#features .row.ours .misses::before{content:none}
-#provenance code,.panel code,#features code{white-space:nowrap;font-family:var(--mono);font-size:.88em;color:var(--bone)}
-.footnote{color:var(--mute);font-size:.84rem;line-height:1.65;max-width:72ch;
-  border-top:1px solid var(--line);padding-top:1.4rem;margin:0}
-.panel .figure .sub{font-size:.4em;letter-spacing:-.02em}
-.rights{width:100%;font-size:.8rem;color:var(--faint);font-family:var(--mono)}
-
-@media (max-width:900px){
-  .row,.rowhead,#features .row,#provenance .row{grid-template-columns:1fr;gap:.5rem}
-  .rowhead{display:none}
-  .row .who{margin-bottom:.4rem}
-  .duo{grid-template-columns:1fr}
-  .stats{grid-template-columns:1fr;gap:1.1rem}
-  .stats b{font-size:2rem}
-  nav{display:none}
-  header{padding:.9rem var(--gut)}
-  .menu-btn{
-    display:flex;align-items:center;justify-content:center;flex:0 0 auto;
-    width:2.25rem;height:2.25rem;margin:0 -.75rem 0 -.5rem;padding:0;
-    border:0;background:transparent;color:var(--bone);cursor:pointer;
-  }
-  .menu-btn svg{width:22px;height:22px}
-  header.open #siteNav{
-    display:flex;flex-direction:column;gap:0;
-    position:absolute;top:100%;left:0;right:0;margin:0;
-    padding:.5rem var(--gut) 1.25rem;font-size:1.05rem;
-    background:var(--void);border-bottom:1px solid var(--line);
-  }
-  #siteNav a{padding:.8rem 0}
-  .brand svg{height:19px}
-  .repo{margin-left:auto}
-  .repo span{display:none}
-  .swap button{padding:.3rem .6rem;font-size:.72rem}
-  .begin{padding:.5rem 1.05rem;font-size:.84rem}
-  .meta{gap:.9rem 1.2rem;font-size:.72rem}
-  /* acts size to their copy on phones; a full screen each left mostly empty space between panels */
-  .act{min-height:0;padding-block:3.5rem}
-  .act:first-child{padding-top:7rem}
-  .act.right,.act.left{justify-content:flex-start}
-  section{padding-block:3rem}
-  .close{padding-block:2.5rem 4rem}
-  .lede{margin-bottom:2rem}
-  #features .rows{margin-bottom:3rem}
-  .panel{max-width:100%;opacity:1;transform:none;will-change:auto}
-  /* no helix on phones (landing.js skips it too): no canvas, no scrim, and no copy backing — the backing's
-     7rem side inset was also what made the page wider than the screen */
-  #strandCanvas,.scrim,.panel::before{display:none}
-  footer nav{display:flex;margin-left:0;flex-wrap:wrap}
-}
-/* menu + brand + repo + switch + CTA no longer fit on a phone, so the repo link and switch move into the drawer */
-@media (max-width:560px){
-  .repo,header > .swap{display:none}
-  .begin{margin-left:auto}
-  #siteNav a.nav-extra{display:block}
-  #siteNav .swap.nav-extra{display:flex;align-self:flex-start;margin-top:1rem}
-}
-@media (prefers-reduced-motion:reduce){
-  html{scroll-behavior:auto}
-  .panel{transition:none}
-  *{animation-duration:.001ms!important}
+/* Shared by several elements, so named once instead of repeating the utility run. */
+@layer components {
+  .seg { @apply min-h-8 cursor-pointer rounded-full bg-transparent px-3 py-1.5 font-mono text-[12px] font-medium tracking-[0.05em] text-muted aria-pressed:bg-card aria-pressed:text-ink; }
+  .tab { @apply min-h-10 cursor-pointer border-b-2 border-transparent bg-transparent px-1 py-2.5 font-mono text-[12px] font-medium tracking-[0.08em] text-muted aria-selected:border-green aria-selected:text-ink; }
+  .tab-sm { @apply min-h-9 px-0.5 py-[9px] text-[11px]; }
+  .k-m { @apply text-muted; }
+  .k-i { @apply text-ink; }
+  .k-g { @apply font-bold text-green; }
+  .k-p { @apply font-bold text-pink; }
+  .k-y { @apply font-bold text-yellow; }
 }
 </style>
 <script>
@@ -482,311 +186,178 @@ footer nav{margin:0 0 0 auto;gap:1.6rem;font-size:.88rem}
   document.documentElement.dataset.theme=t;}catch(e){}})();
 </script>
 </head>
-<body>
+<body class="m-0 min-h-screen bg-bg font-sans text-body transition-colors duration-200 motion-reduce:transition-none">
 
-<canvas id="strandCanvas" aria-hidden="true"></canvas>
-<div class="scrim" aria-hidden="true"></div>
-
-<header id="hdr">
-  <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="siteNav">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-  </button>
-  <a class="brand" href="#top" aria-label="OSS IQ home"><svg height="70" viewBox="0 0 382 70" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_55568_843)">
-<path d="M68.4092 66.2344L58.5049 56.2979C60.267 53.5069 61.2823 50.2993 61.4268 46.9834L61.4463 46.1416C61.4455 42.3383 60.3122 38.6213 58.1982 35.4609C56.0836 32.3002 53.079 29.8356 49.5615 28.3799C48.463 27.9254 47.3297 27.5759 46.1768 27.332C45.7154 27.2345 45.2509 27.1533 44.7842 27.0898C42.6849 26.8044 40.5411 26.8652 38.4404 27.2822C36.3397 27.6996 34.334 28.4626 32.502 29.5283C32.0947 29.7652 31.6959 30.0168 31.3066 30.2832C30.334 30.949 29.4203 31.7056 28.5791 32.5459C25.8868 35.2352 24.0524 38.666 23.3096 42.3965C22.9385 44.2619 22.8497 46.1612 23.0352 48.0332C23.0815 48.5011 23.145 48.9672 23.2256 49.4307C23.4674 50.8213 23.8622 52.1881 24.4082 53.5049C25.5923 56.3596 27.4433 58.8763 29.793 60.8525C30.1544 61.1566 30.5276 61.4479 30.9121 61.7256C31.1043 61.8644 31.2993 61.9998 31.4971 62.1318C34.6609 64.2435 38.3819 65.3723 42.1895 65.373L42.1934 65.377C44.6789 65.3783 47.119 64.8906 49.3857 63.9658C49.7979 63.7977 50.2046 63.6157 50.6045 63.4189C51.2044 63.1238 51.7894 62.7963 52.3574 62.4385L63.9834 74L59.8252 69.8652H0V38.667L37.1719 1.53613H68.4092V66.2344ZM123.031 0.0478516C129.741 0.0479055 135.581 1.53047 140.549 4.49512C145.582 7.45985 149.485 11.5852 152.26 16.8701C155.099 22.0905 156.518 28.1488 156.518 35.0449C156.518 42.0054 155.099 48.1282 152.26 53.4131C149.485 58.6336 145.582 62.7267 140.549 65.6914C135.581 68.5916 129.741 70.0419 123.031 70.042C116.385 70.042 110.545 68.5917 105.513 65.6914C100.48 62.7267 96.544 58.6335 93.7051 53.4131C90.9308 48.1282 89.5439 42.0054 89.5439 35.0449C89.544 28.1489 90.9307 22.0905 93.7051 16.8701C96.544 11.5852 100.48 7.45984 105.513 4.49512C110.545 1.53038 116.385 0.0478516 123.031 0.0478516ZM183.564 0.0478516C187.952 0.0478713 191.888 0.82137 195.372 2.36816C198.856 3.85051 201.663 6.10663 203.792 9.13574C205.986 12.1005 207.276 15.8068 207.663 20.2539H199.05C198.727 17.2892 197.856 14.9042 196.437 13.0996C195.082 11.2305 193.307 9.84469 191.113 8.94238C188.92 8.04013 186.435 7.58888 183.661 7.58887C180.951 7.58887 178.467 8.00792 176.209 8.8457C173.951 9.68353 172.112 10.9406 170.692 12.6162C169.273 14.2919 168.562 16.419 168.562 18.9971C168.563 21.6394 169.531 23.8634 171.467 25.668C173.402 27.4079 175.983 28.5997 179.209 29.2441L191.984 31.5645C197.469 32.5957 201.631 34.6583 204.47 37.752C207.373 40.8456 208.825 44.842 208.825 49.7402C208.825 53.2204 208.115 56.217 206.695 58.7305C205.34 61.244 203.502 63.3389 201.179 65.0146C198.856 66.6903 196.21 67.9473 193.242 68.7852C190.339 69.6229 187.306 70.042 184.145 70.042C180.725 70.042 177.467 69.5907 174.37 68.6885C171.273 67.7862 168.499 66.4324 166.047 64.6279C163.595 62.8233 161.594 60.5351 160.046 57.7637C158.562 54.928 157.723 51.609 157.529 47.8066H166.047C166.37 51.2867 167.369 54.1223 169.047 56.3135C170.724 58.4403 172.886 60.0196 175.531 61.0508C178.241 62.0175 181.145 62.501 184.242 62.501C187.145 62.5009 189.823 62.0819 192.274 61.2441C194.726 60.4063 196.663 59.0849 198.082 57.2803C199.566 55.4113 200.308 53.0269 200.308 50.127C200.308 47.6135 199.566 45.3895 198.082 43.4561C196.663 41.5225 194.017 40.2011 190.146 39.4922L176.596 36.9785C171.692 36.0762 167.724 34.078 164.691 30.9844C161.659 27.8264 160.143 24.0241 160.143 19.5771C160.143 15.4523 161.208 11.9393 163.337 9.03906C165.531 6.13892 168.402 3.91493 171.95 2.36816C175.563 0.821378 179.435 0.0478516 183.564 0.0478516ZM236.902 0.0478516C241.29 0.0478516 245.226 0.821411 248.71 2.36816C252.194 3.85049 255.001 6.10668 257.13 9.13574C259.324 12.1005 260.615 15.8068 261.002 20.2539H252.388C252.065 17.2892 251.194 14.9042 249.774 13.0996C248.419 11.2306 246.645 9.84467 244.451 8.94238C242.257 8.04017 239.773 7.58887 236.999 7.58887C234.289 7.58888 231.805 8.00788 229.547 8.8457C227.289 9.68355 225.45 10.9405 224.03 12.6162C222.611 14.2919 221.901 16.419 221.901 18.9971C221.901 21.6394 222.869 23.8634 224.805 25.668C226.74 27.4079 229.321 28.5997 232.547 29.2441L245.322 31.5645C250.807 32.5957 254.969 34.6584 257.808 37.752C260.711 40.8456 262.163 44.842 262.163 49.7402C262.163 53.2202 261.453 56.2171 260.034 58.7305C258.679 61.244 256.839 63.3389 254.517 65.0146C252.194 66.6902 249.549 67.9473 246.581 68.7852C243.678 69.623 240.645 70.042 237.483 70.042C234.064 70.042 230.805 69.5908 227.708 68.6885C224.611 67.7862 221.837 66.4325 219.385 64.6279C216.933 62.8233 214.932 60.5351 213.384 57.7637C211.9 54.928 211.061 51.609 210.867 47.8066H219.385C219.707 51.2867 220.707 54.1223 222.385 56.3135C224.062 58.4403 226.224 60.0196 228.869 61.0508C231.579 62.0175 234.483 62.501 237.58 62.501C240.484 62.501 243.161 62.082 245.613 61.2441C248.065 60.4063 250 59.0848 251.42 57.2803C252.904 55.4113 253.646 53.027 253.646 50.127C253.646 47.6134 252.904 45.3896 251.42 43.4561C250 41.5225 247.355 40.2011 243.483 39.4922L229.934 36.9785C225.03 36.0762 221.062 34.0779 218.029 30.9844C214.997 27.8264 213.481 24.024 213.48 19.5771C213.48 15.4523 214.546 11.9393 216.675 9.03906C218.869 6.1389 221.739 3.91495 225.288 2.36816C228.901 0.821357 232.773 0.0478611 236.902 0.0478516ZM343.504 0.0478516C350.214 0.047901 356.053 1.53047 361.021 4.49512C366.054 7.45985 369.958 11.5852 372.732 16.8701C375.571 22.0905 376.991 28.1488 376.991 35.0449C376.991 42.0054 375.571 48.1282 372.732 53.4131C372.067 54.6646 371.336 55.8508 370.541 56.9727L373.216 59.8906C373.861 60.4706 374.378 60.8574 374.765 61.0508C375.152 61.1797 375.829 61.2441 376.797 61.2441H381.927V68.8818H374.571C373.41 68.8818 372.41 68.7528 371.571 68.4951C370.797 68.1729 370.022 67.5605 369.248 66.6582L365.506 62.4971C364.126 63.677 362.632 64.7425 361.021 65.6914C356.053 68.5916 350.214 70.0419 343.504 70.042C336.858 70.042 331.018 68.5917 325.985 65.6914C320.953 62.7267 317.017 58.6335 314.178 53.4131C311.403 48.1282 310.017 42.0054 310.017 35.0449C310.017 28.1489 311.403 22.0905 314.178 16.8701C317.017 11.5852 320.953 7.45984 325.985 4.49512C331.018 1.53038 336.858 0.0478516 343.504 0.0478516ZM68.4092 69.5781V69.8652H68.1221L68.4092 69.5781ZM303.754 68.8818H295.043V1.20801H303.754V68.8818ZM123.031 7.78223C118.192 7.78223 113.901 8.87801 110.158 11.0693C106.481 13.2607 103.61 16.387 101.545 20.4473C99.5448 24.5076 98.5449 29.3734 98.5449 35.0449C98.5449 40.7166 99.5447 45.6154 101.545 49.7402C103.61 53.8003 106.481 56.9259 110.158 59.1172C113.901 61.2441 118.192 62.3076 123.031 62.3076C127.935 62.3076 132.226 61.244 135.903 59.1172C139.581 56.9259 142.452 53.8003 144.517 49.7402C146.581 45.6154 147.614 40.7166 147.614 35.0449C147.614 29.3734 146.581 24.5076 144.517 20.4473C142.452 16.3869 139.581 13.2607 135.903 11.0693C132.226 8.87807 127.935 7.78228 123.031 7.78223ZM343.504 7.78223C338.665 7.78223 334.374 8.87817 330.632 11.0693C326.954 13.2607 324.082 16.3869 322.018 20.4473C320.017 24.5076 319.018 29.3734 319.018 35.0449C319.018 40.7166 320.017 45.6154 322.018 49.7402C324.082 53.8005 326.954 56.9259 330.632 59.1172C334.374 61.244 338.665 62.3076 343.504 62.3076C348.407 62.3076 352.698 61.244 356.376 59.1172C357.695 58.3314 358.907 57.4226 360.019 56.3965L347.858 42.876L353.278 38.1387L364.595 50.4854C364.729 50.2405 364.861 49.9923 364.989 49.7402C367.054 45.6154 368.087 40.7166 368.087 35.0449C368.087 29.3734 367.054 24.5076 364.989 20.4473C362.925 16.3869 360.054 13.2607 356.376 11.0693C352.698 8.87806 348.407 7.78228 343.504 7.78223ZM40.1221 35.7402C42.1812 35.3313 44.3149 35.544 46.2539 36.3457C48.1941 37.1485 49.8557 38.5078 51.0225 40.252C51.2777 40.6336 51.5067 41.0303 51.709 41.4385C51.8102 41.6426 51.9045 41.8498 51.9922 42.0596C52.4304 43.1085 52.6988 44.2235 52.7832 45.3623L52.8105 46.1455C52.808 47.9028 52.3694 49.614 51.5547 51.1357C51.3103 51.5922 51.0321 52.0317 50.7217 52.4502C50.4113 52.8686 50.0685 53.2659 49.6953 53.6387C47.7038 55.628 45.0053 56.7429 42.1895 56.7461C41.9272 56.746 41.6655 56.737 41.4053 56.7178C41.1448 56.6986 40.8855 56.6699 40.6279 56.6318C40.1134 56.5558 39.6059 56.4418 39.1094 56.292C38.861 56.217 38.6154 56.1331 38.373 56.04C37.6461 55.761 36.9485 55.4016 36.2939 54.9648C34.7664 53.9453 33.533 52.5481 32.71 50.917L32.3838 50.2012C31.5812 48.2643 31.367 46.133 31.7764 44.0762C32.0068 42.9189 32.4282 41.8139 33.0166 40.8047C33.1474 40.5804 33.2865 40.3609 33.4336 40.1465C33.8013 39.6106 34.2195 39.1072 34.6836 38.6436C36.1687 37.1601 38.0623 36.1495 40.1221 35.7402Z" fill="currentColor"/>
-</g>
-<defs>
-<clipPath id="clip0_55568_843">
-<rect width="382" height="70" fill="currentColor"/>
-</clipPath>
-</defs>
-</svg></a>
-  <nav id="siteNav">
-    <a href="#product">Product</a>
-    <a href="#features">Features</a>
-    <a href="journal/">Blog</a>
-    <a href="getting-started.html">Docs</a>
-    <a class="nav-extra" href="https://github.com/ossiq/ossiq">GitHub</a>
-    <div class="swap nav-extra" role="group" aria-label="Colour theme">
-      <button type="button" data-theme-set="dark" aria-pressed="true">Dark</button>
-      <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+<header>
+  <nav aria-label="Primary" class="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-8 py-5">
+    <a href="./" aria-label="OSS IQ home" class="flex items-center">
+      <img class="h-14 w-auto light:hidden" src="_static/images/ossiq-logo-dark-1.svg" width="197" height="83" alt="">
+      <img class="hidden h-14 w-auto light:block" src="_static/images/ossiq-logo-light-1.svg" width="197" height="83" alt="">
+    </a>
+    <div class="flex flex-wrap items-center gap-6 font-mono text-[12px] tracking-[0.05em]">
+      <a href="getting-started.html" class="text-body">DOCS</a>
+      <a href="journal/" class="text-body">BLOG</a>
+      <a href="https://github.com/ossiq/ossiq" aria-label="ossiq/ossiq on GitHub" class="flex items-center gap-2.5 leading-[1.15] tracking-normal text-ink">
+        <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5" transform="rotate(45 12 12)" fill="currentColor"/><g fill="none" class="stroke-bg" stroke-width="1.6" stroke-linecap="round"><path d="M9.5 7.5v9"/><path d="M9.5 9.5c0 2.5 5 1.5 5 4"/></g><circle cx="9.5" cy="7.5" r="1.3" class="fill-bg"/><circle cx="9.5" cy="16.5" r="1.3" class="fill-bg"/><circle cx="14.5" cy="14" r="1.3" class="fill-bg"/></svg>
+        <span class="flex flex-col gap-[3px]">
+          <span class="text-[13px] font-bold">ossiq/ossiq</span>
+          <span id="repoVersionRow" hidden class="flex items-center gap-[5px] text-[11px] text-body"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg><span id="repoVersion"></span></span>
+        </span>
+      </a>
+      <div role="group" aria-label="Colour theme" class="flex gap-0.5 rounded-full bg-seg p-[3px]">
+        <button type="button" data-theme-set="dark" aria-pressed="true" class="seg">Dark</button>
+        <button type="button" data-theme-set="light" aria-pressed="false" class="seg">Light</button>
+      </div>
+      <a href="getting-started.html" class="rounded-full border border-line px-3.5 py-2 font-bold text-ink">BEGIN HERE</a>
     </div>
   </nav>
-  <a class="repo" href="https://github.com/ossiq/ossiq" title="Go to repository" aria-label="ossiq/ossiq on GitHub">
-    <svg viewBox="0 0 448 512" fill="currentColor" aria-hidden="true"><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81"/></svg>
-    <span><b>ossiq/ossiq</b><small id="repoVersion" hidden></small></span>
-  </a>
-  <div class="swap" role="group" aria-label="Colour theme">
-    <button type="button" data-theme-set="dark" aria-pressed="true">Dark</button>
-    <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
-  </div>
-  <a class="begin" href="getting-started.html">Begin Here</a>
 </header>
 
 <main id="top">
-<div id="acts">
 
-  <div class="act left" data-act="0">
-    <div class="panel">
-      <h1>Solve dependency upgrades in one go.</h1>
-      <p>OSS IQ maps transitive supply chain risk and feeds a deterministic fix plan straight to your <strong>AI agent</strong> or <strong>terminal</strong>&mdash;so you never break main on an upgrade.</p>
-      <div class="actions">
-        <a class="btn-solid" href="getting-started.html">Begin Here</a>
-        <a class="btn-ghost" href="/_static/samples/scan_npm_2026-10-14.html">See a live report</a>
-      </div>
-      <div class="meta">
-        <span><i class="dot"></i>npm · uv · pip</span>
-        <span>Free, AGPLv3</span>
-        <span>uvx · npx · Docker</span>
-      </div>
-    </div>
-  </div>
+  <section class="mx-auto flex max-w-[1280px] flex-col items-center gap-7 px-8 pt-24 pb-[104px] text-center">
+    <a href="https://ossiq.pro/scan/" class="inline-flex min-h-10 items-center gap-3 rounded-full border border-yellow bg-card py-1.5 pr-[18px] pl-1.5 font-mono text-[12px] font-bold tracking-[0.08em] text-ink transition-transform duration-200 hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+      <span class="rounded-full bg-yellow px-2.5 py-[5px] text-black">NEW</span>Try OSS IQ online - scan a repo, no install<span class="text-sm text-yellow">→</span>
+    </a>
+    <h1 class="m-0 max-w-[900px] text-[length:clamp(34px,5.4vw,72px)] leading-[1.06] font-extrabold tracking-[-0.035em] text-ink">Gate What Comes In.<br><span class="text-green">Upgrade What's There.</span></h1>
+    <p class="m-0 max-w-[560px] font-mono text-[length:clamp(14px,1.3vw,16px)] leading-[1.6] text-body">Dependency intelligence for your terminal and your coding agent.</p>
 
-  <div class="act right" data-act="1">
-    <div class="panel">
-      <p class="figure">41<sup>%</sup></p>
-      <h2>Lower cost per dependency update.</h2>
-      <p>Unassisted, the agent researches versions itself: twenty tool calls and nine registry lookups every run. Given a solved plan, that work disappears and registry lookups drop to zero.</p>
-      <div class="meta">
-        <span><i class="dot"></i>$0.164 → $0.097 per verified update</span>
-        <span>MCP mode: −29%</span>
+    <div class="w-full max-w-[520px] overflow-hidden rounded-xl border border-edge bg-band text-left">
+      <div role="tablist" aria-label="How to run" class="flex gap-5 border-b border-line px-5">
+        <button type="button" role="tab" id="t-run-uv" aria-controls="p-run-uv" aria-selected="true" class="tab">UV</button>
+        <button type="button" role="tab" id="t-run-npm" aria-controls="p-run-npm" aria-selected="false" tabindex="-1" class="tab">NPM</button>
+        <button type="button" role="tab" id="t-run-skill" aria-controls="p-run-skill" aria-selected="false" tabindex="-1" class="tab">AGENT SKILL</button>
       </div>
-    </div>
-  </div>
-
-  <div class="act left" data-act="2">
-    <div class="panel">
-      <p class="figure">60<sup>%</sup></p>
-      <h2>Less wall-clock time waiting on it.</h2>
-      <p>Ninety-six seconds down to thirty-eight. The saving is fewer round-trips rather than faster ones — twenty-two agent turns unassisted against eight with OSS IQ — so latency and tokens fall together.</p>
-      <div class="meta">
-        <span><i class="dot"></i>96s → 38s median per update</span>
-        <span>22 turns → 8</span>
+      <div role="tabpanel" id="p-run-uv" aria-labelledby="t-run-uv" class="flex flex-col gap-2 px-5 py-[18px]">
+        <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>uvx ossiq status</div>
+        <div class="font-mono text-[11px] tracking-[0.08em] text-muted">RUN FROM PYPI · NOTHING TO INSTALL</div>
+      </div>
+      <div role="tabpanel" id="p-run-npm" aria-labelledby="t-run-npm" hidden class="flex flex-col gap-2 px-5 py-[18px]">
+        <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>npx @ossiq/cli status</div>
+        <div class="font-mono text-[11px] tracking-[0.08em] text-muted">NATIVE BINARY · NO PYTHON NEEDED</div>
+      </div>
+      <div role="tabpanel" id="p-run-skill" aria-labelledby="t-run-skill" hidden class="flex flex-col gap-2 px-5 py-[18px]">
+        <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>ossiq install skills</div>
+        <div class="font-mono text-[11px] tracking-[0.08em] text-muted">CLAUDE CODE · CODEX · COPILOT · SKILL + MCP</div>
       </div>
     </div>
-  </div>
 
-  <div class="act right" data-act="3">
-    <div class="panel">
-      <h2>An agentic <span style="white-space:nowrap">pre-flight</span> check.</h2>
-      <div class="gate">
-        ⚠ some-other-package@1.0.2 — published 4 hours ago
-        <small>Warning: still inside the 7-day cooldown period.</small>
-      </div>
-      <p>Your agent installs whatever package name sounds right. OSS IQ runs first: does this exist, is it a typosquat, was it published this morning, is anyone still maintaining it. A hallucinated name fails the lookup and a freshly-published release is flagged at the gate, not in production — <code>ossiq add</code> is a quality gate in front of <code>npm install</code> and <code>uv add</code>.</p>
-    </div>
-  </div>
-
-  <div class="act left" data-act="4">
-    <div class="panel">
-      <h2>Built for the axis nobody else covers.</h2>
-      <p>Audit tools grade the past — which CVEs are already in your tree. Dependabot grades nothing and opens a pull request for everything. OSS IQ grades the move forward: what it costs to stay current, what breaks if you upgrade, and whether a package is worth depending on at all.</p>
-    </div>
-  </div>
-
-  <div class="act right" data-act="5">
-    <div class="panel">
-      <p class="figure">10<span class="sub">/10</span></p>
-      <h2>The same answer every time.</h2>
-      <p>Run the same upgrade ten times unassisted and the agent settles on two different dependency trees. Both pass the tests, so no pass/fail benchmark will ever catch it. With OSS IQ, ten runs out of ten converged on one answer — and the cost spread narrowed from 4.5× to 1.6×.</p>
-      <div class="meta"><span><i class="dot"></i>Two engineers, same task, same tree</span></div>
-    </div>
-  </div>
-
-  <div class="act mid" data-act="6">
-    <div class="panel">
-      <h2>Ten seconds to your first answer.</h2>
-      <p>Point it at any JavaScript or Python project. Nothing to procure, nothing to install globally, nothing to send anywhere.</p>
-      <div class="stats">
-        <div><b>8</b><span>agent turns per update, down from 22</span></div>
-        <div><b>0</b><span>registry lookups the agent has to make</span></div>
-        <div><b>3</b><span>package managers: npm, uv, pip</span></div>
-      </div>
-      <div class="actions">
-        <a class="btn-solid" href="https://ossiq.dev/getting-started.html">Begin Here</a>
-      </div>
-    </div>
-  </div>
-
-</div>
-
-<div id="page">
-
-  <section id="product">
-    <div class="wrap">
-      <h2>Not another audit tool.</h2>
-      <p class="lede">The ecosystem is full of point solutions for what already went wrong. OSS IQ answers the question you actually have on a Tuesday morning: can I move this dependency, and what happens if I do.</p>
-
-      <div class="rowhead"><div>Tool</div><div>What it does</div><div>What it misses</div></div>
-      <div class="rows">
-        <div class="row">
-          <div class="who">npm audit</div>
-          <div class="does">Finds known CVEs in direct and transitive dependencies.</div>
-          <div class="misses">Version lag, maintenance signals, abandoned packages, or whether a package is worth depending on at all.</div>
-        </div>
-        <div class="row">
-          <div class="who">Dependabot</div>
-          <div class="does">Opens a pull request for every available update.</div>
-          <div class="misses">Priority. It floods you with patch bumps while a package you rely on quietly goes unmaintained.</div>
-        </div>
-        <div class="row">
-          <div class="who">AI coding agents</div>
-          <div class="does">Install packages on demand, mid-task.</div>
-          <div class="misses">Everything. No freshness gate, no health check, no blast radius. A hallucinated name installs as confidently as a stable release.</div>
-        </div>
-        <div class="row ours">
-          <div class="who">OSS IQ</div>
-          <div class="does">Maps the blast radius before you commit, checks age, CVEs and maintenance health, then plans a solver-backed upgrade path — and applies it.</div>
-          <div class="misses">it tells you what breaks before you touch anything, and whether the package is worth trusting in the first place.</div>
-        </div>
-      </div>
+    <div class="flex flex-wrap justify-center gap-3">
+      <a href="getting-started.html" class="min-h-11 rounded-full bg-green px-[26px] py-[13px] text-[15px] font-bold text-black hover:text-black hover:opacity-90">Begin Here →</a>
+      <a href="https://github.com/ossiq/ossiq" class="min-h-11 rounded-full border border-line px-[26px] py-[13px] text-[15px] font-medium text-ink">GitHub</a>
     </div>
   </section>
 
-  <section id="features">
-    <div class="wrap">
-      <h2>Five questions, one command each.</h2>
-      <p class="lede">Each is a question you already ask about a dependency. OSS IQ answers it in your terminal, or through your coding agent.</p>
-      <div class="rowhead"><div>Question</div><div>Answer</div><div>Details</div></div>
-      <div class="rows">
-        <div class="row">
-          <div class="who">What state is my project in? <code>ossiq status</code></div>
-          <div class="does">One scan covers every dependency, direct and transitive: version drift, known CVEs with their exploit probability, and maintenance health.</div>
-          <div class="misses">Each package gets a next action, so you know what to fix first. Read it as a console report, an HTML report or a JSON export. <a href="_static/samples/scan_npm_2026-10-14.html">See a live report →</a></div>
-        </div>
-        <div class="row">
-          <div class="who">Is this package worth depending on? <code>ossiq info &lt;package&gt;</code></div>
-          <div class="does">A full read on one package inside your project: how far behind you are, its CVEs and those of its transitive dependencies, and where it sits in your tree.</div>
-          <div class="misses">Warnings say what is wrong in plain words, such as a single maintainer or a release its registry has deprecated. <a href="getting-started.html#package-details">Package details →</a></div>
-        </div>
-        <div class="row">
-          <div class="who">Is it safe to add right now? <code>ossiq add &lt;package&gt;</code></div>
-          <div class="does">A quality gate in front of <code>npm install</code> and <code>uv add</code>. It installs the recommended version instead of the newest, and flags a release still inside the 7-day cooldown.</div>
-          <div class="misses">It stops on critical warnings: a package its registry has retired, or one with a single published version, a common typosquat pattern. npm installs run with <code>--ignore-scripts</code>. <a href="getting-started.html#gated-package-add">Gated add →</a></div>
-        </div>
-        <div class="row">
-          <div class="who">What can I upgrade without breaking the tree? <code>ossiq plan · ossiq apply</code></div>
-          <div class="does">The solver simulates the full transitive cascade before it recommends a version. <code>plan</code> previews the change; <code>apply</code> writes it and rolls back if the install fails.</div>
-          <div class="misses">Choose how far to move with <code>--update-strategy</code>, from <code>security</code> (only what clears a CVE) up to <code>cutting-edge</code>. <code>--strategy-override pkg=tier</code> moves one package differently, and <code>--yes</code> runs it in CI.
-            <a href="getting-started.html#plan-and-apply-updates">Plan and apply →</a>            
-        </div>
-        </div>
-        <div class="row ours">
-          <div class="who">Can my coding agent do all of this? <code>ossiq install skills</code></div>
-          <div class="does">One command gives Claude Code, OpenAI Codex and GitHub Copilot the same checks through four skills, and Claude Code and Codex also get a local MCP server. The skills tell the agent to ask OSS IQ before it adds or updates anything, and gets a solved answer instead of a search problem.</div>
-          <div class="misses">The MCP tools are read-only: nothing changes until <code>ossiq apply</code> shows the plan and you confirm. In our benchmark the agent needed 8 turns instead of 22, at 41% lower cost per update. <a href="getting-started.html#coding-agents">Set up your agent →</a></div>
-        </div>
-      </div>
+  <section aria-label="What OSS IQ does" class="bg-band py-24">
+    <div class="mx-auto grid max-w-[1120px] grid-cols-[repeat(auto-fit,minmax(min(100%,420px),1fr))] gap-6 px-8">
 
-      <h2>Try it.</h2>
-      <p class="lede">One for the project you already have. One for the package your agent is about to add.</p>
-      <div class="duo">
-        <div class="term">
-          <div class="term-bar"><i></i><i></i><i></i>&nbsp;blast radius &amp; upgrade plan</div>
-<pre><span class="c"># no install — Python toolchain, or Node</span>
-<span class="p">$</span> uvx ossiq status
-<span class="p">$</span> npx @ossiq/cli status
-
-<span class="c"># solver-backed plan, transitive cascade included</span>
-<span class="p">$</span> ossiq plan --production
-
-<span class="c"># rewrite the manifest, roll back on failure</span>
-<span class="p">$</span> ossiq apply</pre>
+      <article class="flex flex-col gap-4 rounded-2xl border border-edge bg-card p-8">
+        <div class="flex items-center gap-2.5 font-mono text-[12px] font-bold tracking-[0.1em] text-pink"><span class="size-1.5 rounded-full bg-pink"></span>01 · GATE</div>
+        <h2 class="m-0 text-[length:clamp(22px,2.2vw,28px)] leading-[1.2] font-bold tracking-[-0.02em] text-ink">Only Good Packages Get In.</h2>
+        <p class="m-0 text-[15px] leading-6 text-body">Maintainability and stability signals, typosquatting and release-age checks, plus your own policies - before anything reaches the lockfile.</p>
+        <div class="mt-auto overflow-hidden rounded-xl border border-line bg-term">
+          <div role="tablist" aria-label="Gate options" class="flex flex-wrap gap-x-[18px] border-b border-line px-[18px]">
+            <button type="button" role="tab" id="t-gate-add" aria-controls="p-gate-add" aria-selected="true" class="tab tab-sm">ADD</button>
+            <button type="button" role="tab" id="t-gate-info" aria-controls="p-gate-info" aria-selected="false" tabindex="-1" class="tab tab-sm">INFO</button>
+            <button type="button" role="tab" id="t-gate-agent" aria-controls="p-gate-agent" aria-selected="false" tabindex="-1" class="tab tab-sm">CODING AGENT</button>
+          </div>
+          <div role="tabpanel" id="p-gate-add" aria-labelledby="t-gate-add" class="min-h-[94px] overflow-x-auto px-[18px] py-3.5 font-mono text-[12.5px] leading-[1.85] text-tt">
+            <div class="whitespace-pre"><span class="k-m">$ </span><span class="k-i">npx @ossiq/cli add reqeusts</span></div>
+            <div class="whitespace-pre"><span class="k-p">BLOCK</span> reqeusts - possible typosquat</div>
+            <div class="whitespace-pre"><span class="k-m">$ </span><span class="k-i">npx @ossiq/cli add requests</span></div>
+            <div class="whitespace-pre"><span class="k-g">PASS </span> requests · maintained · stable</div>
+          </div>
+          <div role="tabpanel" id="p-gate-info" aria-labelledby="t-gate-info" hidden class="min-h-[94px] overflow-x-auto px-[18px] py-3.5 font-mono text-[12.5px] leading-[1.85] text-tt">
+            <div class="whitespace-pre"><span class="k-m">$ </span><span class="k-i">npx @ossiq/cli info requests</span></div>
+            <div class="whitespace-pre"><span class="k-g">✓</span> 2.32.3 · no CVEs · maintained</div>
+            <div class="whitespace-pre"><span class="k-g">✓</span> past the 7-day cooldown</div>
+          </div>
+          <div role="tabpanel" id="p-gate-agent" aria-labelledby="t-gate-agent" hidden class="min-h-[94px] overflow-x-auto px-[18px] py-3.5 font-mono text-[12.5px] leading-[1.85] text-tt">
+            <div class="whitespace-pre"><span class="k-m">&gt; </span><span class="k-i">/ossiq-add reqeusts</span></div>
+            <div class="whitespace-pre"><span class="k-p">BLOCK</span> possible typosquat - not added</div>
+            <div class="whitespace-pre"><span class="k-m">&gt; </span><span class="k-i">/ossiq-add requests</span></div>
+            <div class="whitespace-pre"><span class="k-g">PASS </span> requests · maintained · stable</div>
+          </div>
         </div>
-        <div class="term">
-          <div class="term-bar"><i></i><i></i><i></i>&nbsp;safety check before install</div>
-<pre><span class="c"># inspect drift, CVEs and health first</span>
-<span class="p">$</span> ossiq info requests
+        <div class="font-mono text-[11px] tracking-[0.1em] text-muted">CLI · INTERACTIVE · AGENT SKILLS · MCP</div>
+      </article>
 
-<span class="ok">✓</span> 2.31.0 recommended · no CVEs · maintained
-<span class="warn">⚠</span> latest 2.32.0 — single maintainer, bus factor
-
-<span class="c"># quality-gated install of the right version</span>
-<span class="p">$</span> ossiq add requests
-
-<span class="c"># wire it into Claude Code, Codex or Copilot</span>
-<span class="p">$</span> ossiq install skills</pre>
+      <article class="flex flex-col gap-4 rounded-2xl border border-edge bg-card p-8">
+        <div class="flex items-center gap-2.5 font-mono text-[12px] font-bold tracking-[0.1em] text-green"><span class="size-1.5 rounded-full bg-green"></span>02 · UPGRADE</div>
+        <h2 class="m-0 text-[length:clamp(22px,2.2vw,28px)] leading-[1.2] font-bold tracking-[-0.02em] text-ink">Upgrades That Don't Break.</h2>
+        <p class="m-0 text-[15px] leading-6 text-body">A solved upgrade path, applied step by step - or all at once in YOLO mode. Changelogs reviewed and your tests run on every step.</p>
+        <div class="mt-auto overflow-hidden rounded-xl border border-line bg-term">
+          <div role="tablist" aria-label="Upgrade options" class="flex flex-wrap gap-x-[18px] border-b border-line px-[18px]">
+            <button type="button" role="tab" id="t-up-step" aria-controls="p-up-step" aria-selected="true" class="tab tab-sm">STEP-BY-STEP</button>
+            <button type="button" role="tab" id="t-up-yolo" aria-controls="p-up-yolo" aria-selected="false" tabindex="-1" class="tab tab-sm">YOLO</button>
+            <button type="button" role="tab" id="t-up-sec" aria-controls="p-up-sec" aria-selected="false" tabindex="-1" class="tab tab-sm">SECURITY ONLY</button>
+          </div>
+          <div role="tabpanel" id="p-up-step" aria-labelledby="t-up-step" class="min-h-[94px] overflow-x-auto px-[18px] py-3.5 font-mono text-[12.5px] leading-[1.85] text-tt">
+            <div class="whitespace-pre"><span class="k-m">$ </span><span class="k-i">npx @ossiq/cli upgrade start --interactive</span></div>
+            <div class="whitespace-pre"><span class="k-m">1/3 </span>pydantic  2.7 → 2.10    log <span class="k-g">✓</span> tests <span class="k-g">✓</span></div>
+            <div class="whitespace-pre"><span class="k-m">2/3 </span>fastapi   0.110 → 0.115</div>
+            <div class="whitespace-pre"><span class="k-m">    next: </span><span class="k-y">[a]pply [c]hangelog [t]est [s]kip</span></div>
+          </div>
+          <div role="tabpanel" id="p-up-yolo" aria-labelledby="t-up-yolo" hidden class="min-h-[94px] overflow-x-auto px-[18px] py-3.5 font-mono text-[12.5px] leading-[1.85] text-tt">
+            <div class="whitespace-pre"><span class="k-m">$ </span><span class="k-i">npx @ossiq/cli upgrade all</span></div>
+            <div class="whitespace-pre"><span class="k-m">1/3 </span>pydantic  2.7 → 2.10    log <span class="k-g">✓</span> tests <span class="k-g">✓</span></div>
+            <div class="whitespace-pre"><span class="k-m">2/3 </span>fastapi   0.110 → 0.115 log <span class="k-g">✓</span> tests <span class="k-g">✓</span></div>
+            <div class="whitespace-pre"><span class="k-m">3/3 </span>httpx     0.26 → 0.28   log <span class="k-g">✓</span> tests <span class="k-g">✓</span></div>
+          </div>
+          <div role="tabpanel" id="p-up-sec" aria-labelledby="t-up-sec" hidden class="min-h-[94px] overflow-x-auto px-[18px] py-3.5 font-mono text-[12.5px] leading-[1.85] text-tt">
+            <div class="whitespace-pre"><span class="k-m">$ </span><span class="k-i">npx @ossiq/cli upgrade all --update-strategy security</span></div>
+            <div class="whitespace-pre"><span class="k-m">1/2 </span>urllib3   2.2.1 → 2.2.2  <span class="k-y">security</span>  tests <span class="k-g">✓</span></div>
+            <div class="whitespace-pre"><span class="k-m">2/2 </span>jinja2    3.1.3 → 3.1.4  <span class="k-y">security</span>  tests <span class="k-g">✓</span></div>
+            <div class="whitespace-pre"><span class="k-m">    9 other updates left for later</span></div>
+          </div>
         </div>
-      </div>
+        <div class="font-mono text-[11px] tracking-[0.1em] text-muted">CHANGELOGS · TESTS · ROLLBACK</div>
+      </article>
+
     </div>
   </section>
 
-  <section id="provenance">
-    <div class="wrap">
-      <h2>Held to the standard it measures.</h2>
-      <p class="lede">A tool that forecasts supply-chain risk in other people's dependencies has no business being sloppy about its own. Every artifact OSS IQ publishes is verifiable before you run it.</p>
-      <div class="rows">
-        <div class="row">
-          <div class="who">SLSA Build L3</div>
-          <div class="does">Every published artifact carries signed SLSA v1.2 Build Level 3 provenance — PyPI wheels, GitHub Release binaries, and the npm packages.</div>
-          <div class="misses">Builds sign under a workflow identity isolated from the one that publishes, so provenance can't be forged by anyone who can only edit the release plumbing. Verify with <code>gh attestation verify</code>.</div>
-        </div>
-        <div class="row">
-          <div class="who">No standing creds</div>
-          <div class="does">PyPI and npm both publish through OIDC Trusted Publishing.</div>
-          <div class="misses">There is no long-lived registry token to steal. Every third-party GitHub Action is pinned to a full commit SHA.</div>
-        </div>
-        <div class="row">
-          <div class="who">Hashed &amp; offline</div>
-          <div class="does">Dependencies are locked with a SHA-256 per artifact and installed with <code>uv sync --locked</code>. Packaging makes no network calls.</div>
-          <div class="misses">A CycloneDX 1.5 SBOM is generated from the lockfile and attested alongside each artifact.</div>
-        </div>
+  <section aria-labelledby="results" class="mx-auto flex max-w-[1280px] flex-col items-center gap-10 px-8 py-24 text-center">
+    <h2 id="results" class="m-0 text-[length:clamp(26px,3.2vw,40px)] leading-[1.15] font-bold tracking-[-0.02em] text-ink">Your Agent Stops Guessing.<br><span class="text-muted">You Stop Waiting.</span></h2>
+    <div class="grid w-full max-w-[900px] grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+      <div class="flex flex-col gap-2.5 rounded-xl border border-line px-5 py-6">
+        <div class="font-mono text-[length:clamp(32px,3.6vw,46px)] leading-none font-bold tracking-[-0.05em] text-green">−60%</div>
+        <div class="text-sm text-body">time per update · 96s → 38s</div>
       </div>
-      <p class="footnote" style="border:0;padding-top:1.3rem">The Docker image installs from PyPI and sits outside this chain — verify the wheel instead. Full detail and the exact verification commands: <a href="https://github.com/ossiq/ossiq/blob/main/SECURITY.md" style="color:var(--strand)">SECURITY.md</a>.</p>
-    </div>
-  </section>
-
-  <section class="method">
-    <div class="wrap">
-      <p class="footnote">Cost, time and consistency figures come from our Round&nbsp;3 agent benchmark, 28 September 2026: 60 sessions across two projects and three delivery modes, ten seeds each, paired by seed with bootstrap 95% confidence intervals. Headline numbers are the static-report delivery mode; the MCP server saves 29% on cost and 33% on time. Every arm reached 100% verified-correct results on these fixtures — including the unassisted control — so we make no claim that OSS IQ improves correctness. Two six-dependency fixtures are not production repositories; larger graphs and real repositories are the next tests.</p>
-    </div>
-  </section>
-
-  <section class="close">
-    <div class="wrap">
-      <h2>Stop letting your agent guess.</h2>
-      <p>Free and open source under AGPLv3. Run it on a repo in the next ten seconds.</p>
-      <div class="actions" style="justify-content:center">
-        <a class="btn-solid" href="https://ossiq.dev/getting-started.html">Begin Here</a>
-        <a class="btn-ghost" href="https://github.com/ossiq/ossiq">GitHub</a>
+      <div class="flex flex-col gap-2.5 rounded-xl border border-line px-5 py-6">
+        <div class="font-mono text-[length:clamp(32px,3.6vw,46px)] leading-none font-bold tracking-[-0.05em] text-yellow">22 → 8</div>
+        <div class="text-sm text-body">agent turns per update</div>
+      </div>
+      <div class="flex flex-col gap-2.5 rounded-xl border border-line px-5 py-6">
+        <div class="font-mono text-[length:clamp(32px,3.6vw,46px)] leading-none font-bold tracking-[-0.05em] text-violet">0</div>
+        <div class="text-sm text-body">registry lookups by the agent</div>
       </div>
     </div>
+    <p class="m-0 max-w-[760px] text-[10px] leading-[1.8] font-bold tracking-[0.2em] text-muted">ROUND 3 BENCHMARK · 28 SEP 2026 · 60 SESSIONS · MEDIANS · <a href="https://github.com/ossiq/ossiq#readme" class="text-body underline">METHOD</a></p>
   </section>
 
-  <footer>
-    <a class="brand" href="#top" aria-label="OSS IQ home"><svg height="70" viewBox="0 0 382 70" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_55568_843)">
-<path d="M68.4092 66.2344L58.5049 56.2979C60.267 53.5069 61.2823 50.2993 61.4268 46.9834L61.4463 46.1416C61.4455 42.3383 60.3122 38.6213 58.1982 35.4609C56.0836 32.3002 53.079 29.8356 49.5615 28.3799C48.463 27.9254 47.3297 27.5759 46.1768 27.332C45.7154 27.2345 45.2509 27.1533 44.7842 27.0898C42.6849 26.8044 40.5411 26.8652 38.4404 27.2822C36.3397 27.6996 34.334 28.4626 32.502 29.5283C32.0947 29.7652 31.6959 30.0168 31.3066 30.2832C30.334 30.949 29.4203 31.7056 28.5791 32.5459C25.8868 35.2352 24.0524 38.666 23.3096 42.3965C22.9385 44.2619 22.8497 46.1612 23.0352 48.0332C23.0815 48.5011 23.145 48.9672 23.2256 49.4307C23.4674 50.8213 23.8622 52.1881 24.4082 53.5049C25.5923 56.3596 27.4433 58.8763 29.793 60.8525C30.1544 61.1566 30.5276 61.4479 30.9121 61.7256C31.1043 61.8644 31.2993 61.9998 31.4971 62.1318C34.6609 64.2435 38.3819 65.3723 42.1895 65.373L42.1934 65.377C44.6789 65.3783 47.119 64.8906 49.3857 63.9658C49.7979 63.7977 50.2046 63.6157 50.6045 63.4189C51.2044 63.1238 51.7894 62.7963 52.3574 62.4385L63.9834 74L59.8252 69.8652H0V38.667L37.1719 1.53613H68.4092V66.2344ZM123.031 0.0478516C129.741 0.0479055 135.581 1.53047 140.549 4.49512C145.582 7.45985 149.485 11.5852 152.26 16.8701C155.099 22.0905 156.518 28.1488 156.518 35.0449C156.518 42.0054 155.099 48.1282 152.26 53.4131C149.485 58.6336 145.582 62.7267 140.549 65.6914C135.581 68.5916 129.741 70.0419 123.031 70.042C116.385 70.042 110.545 68.5917 105.513 65.6914C100.48 62.7267 96.544 58.6335 93.7051 53.4131C90.9308 48.1282 89.5439 42.0054 89.5439 35.0449C89.544 28.1489 90.9307 22.0905 93.7051 16.8701C96.544 11.5852 100.48 7.45984 105.513 4.49512C110.545 1.53038 116.385 0.0478516 123.031 0.0478516ZM183.564 0.0478516C187.952 0.0478713 191.888 0.82137 195.372 2.36816C198.856 3.85051 201.663 6.10663 203.792 9.13574C205.986 12.1005 207.276 15.8068 207.663 20.2539H199.05C198.727 17.2892 197.856 14.9042 196.437 13.0996C195.082 11.2305 193.307 9.84469 191.113 8.94238C188.92 8.04013 186.435 7.58888 183.661 7.58887C180.951 7.58887 178.467 8.00792 176.209 8.8457C173.951 9.68353 172.112 10.9406 170.692 12.6162C169.273 14.2919 168.562 16.419 168.562 18.9971C168.563 21.6394 169.531 23.8634 171.467 25.668C173.402 27.4079 175.983 28.5997 179.209 29.2441L191.984 31.5645C197.469 32.5957 201.631 34.6583 204.47 37.752C207.373 40.8456 208.825 44.842 208.825 49.7402C208.825 53.2204 208.115 56.217 206.695 58.7305C205.34 61.244 203.502 63.3389 201.179 65.0146C198.856 66.6903 196.21 67.9473 193.242 68.7852C190.339 69.6229 187.306 70.042 184.145 70.042C180.725 70.042 177.467 69.5907 174.37 68.6885C171.273 67.7862 168.499 66.4324 166.047 64.6279C163.595 62.8233 161.594 60.5351 160.046 57.7637C158.562 54.928 157.723 51.609 157.529 47.8066H166.047C166.37 51.2867 167.369 54.1223 169.047 56.3135C170.724 58.4403 172.886 60.0196 175.531 61.0508C178.241 62.0175 181.145 62.501 184.242 62.501C187.145 62.5009 189.823 62.0819 192.274 61.2441C194.726 60.4063 196.663 59.0849 198.082 57.2803C199.566 55.4113 200.308 53.0269 200.308 50.127C200.308 47.6135 199.566 45.3895 198.082 43.4561C196.663 41.5225 194.017 40.2011 190.146 39.4922L176.596 36.9785C171.692 36.0762 167.724 34.078 164.691 30.9844C161.659 27.8264 160.143 24.0241 160.143 19.5771C160.143 15.4523 161.208 11.9393 163.337 9.03906C165.531 6.13892 168.402 3.91493 171.95 2.36816C175.563 0.821378 179.435 0.0478516 183.564 0.0478516ZM236.902 0.0478516C241.29 0.0478516 245.226 0.821411 248.71 2.36816C252.194 3.85049 255.001 6.10668 257.13 9.13574C259.324 12.1005 260.615 15.8068 261.002 20.2539H252.388C252.065 17.2892 251.194 14.9042 249.774 13.0996C248.419 11.2306 246.645 9.84467 244.451 8.94238C242.257 8.04017 239.773 7.58887 236.999 7.58887C234.289 7.58888 231.805 8.00788 229.547 8.8457C227.289 9.68355 225.45 10.9405 224.03 12.6162C222.611 14.2919 221.901 16.419 221.901 18.9971C221.901 21.6394 222.869 23.8634 224.805 25.668C226.74 27.4079 229.321 28.5997 232.547 29.2441L245.322 31.5645C250.807 32.5957 254.969 34.6584 257.808 37.752C260.711 40.8456 262.163 44.842 262.163 49.7402C262.163 53.2202 261.453 56.2171 260.034 58.7305C258.679 61.244 256.839 63.3389 254.517 65.0146C252.194 66.6902 249.549 67.9473 246.581 68.7852C243.678 69.623 240.645 70.042 237.483 70.042C234.064 70.042 230.805 69.5908 227.708 68.6885C224.611 67.7862 221.837 66.4325 219.385 64.6279C216.933 62.8233 214.932 60.5351 213.384 57.7637C211.9 54.928 211.061 51.609 210.867 47.8066H219.385C219.707 51.2867 220.707 54.1223 222.385 56.3135C224.062 58.4403 226.224 60.0196 228.869 61.0508C231.579 62.0175 234.483 62.501 237.58 62.501C240.484 62.501 243.161 62.082 245.613 61.2441C248.065 60.4063 250 59.0848 251.42 57.2803C252.904 55.4113 253.646 53.027 253.646 50.127C253.646 47.6134 252.904 45.3896 251.42 43.4561C250 41.5225 247.355 40.2011 243.483 39.4922L229.934 36.9785C225.03 36.0762 221.062 34.0779 218.029 30.9844C214.997 27.8264 213.481 24.024 213.48 19.5771C213.48 15.4523 214.546 11.9393 216.675 9.03906C218.869 6.1389 221.739 3.91495 225.288 2.36816C228.901 0.821357 232.773 0.0478611 236.902 0.0478516ZM343.504 0.0478516C350.214 0.047901 356.053 1.53047 361.021 4.49512C366.054 7.45985 369.958 11.5852 372.732 16.8701C375.571 22.0905 376.991 28.1488 376.991 35.0449C376.991 42.0054 375.571 48.1282 372.732 53.4131C372.067 54.6646 371.336 55.8508 370.541 56.9727L373.216 59.8906C373.861 60.4706 374.378 60.8574 374.765 61.0508C375.152 61.1797 375.829 61.2441 376.797 61.2441H381.927V68.8818H374.571C373.41 68.8818 372.41 68.7528 371.571 68.4951C370.797 68.1729 370.022 67.5605 369.248 66.6582L365.506 62.4971C364.126 63.677 362.632 64.7425 361.021 65.6914C356.053 68.5916 350.214 70.0419 343.504 70.042C336.858 70.042 331.018 68.5917 325.985 65.6914C320.953 62.7267 317.017 58.6335 314.178 53.4131C311.403 48.1282 310.017 42.0054 310.017 35.0449C310.017 28.1489 311.403 22.0905 314.178 16.8701C317.017 11.5852 320.953 7.45984 325.985 4.49512C331.018 1.53038 336.858 0.0478516 343.504 0.0478516ZM68.4092 69.5781V69.8652H68.1221L68.4092 69.5781ZM303.754 68.8818H295.043V1.20801H303.754V68.8818ZM123.031 7.78223C118.192 7.78223 113.901 8.87801 110.158 11.0693C106.481 13.2607 103.61 16.387 101.545 20.4473C99.5448 24.5076 98.5449 29.3734 98.5449 35.0449C98.5449 40.7166 99.5447 45.6154 101.545 49.7402C103.61 53.8003 106.481 56.9259 110.158 59.1172C113.901 61.2441 118.192 62.3076 123.031 62.3076C127.935 62.3076 132.226 61.244 135.903 59.1172C139.581 56.9259 142.452 53.8003 144.517 49.7402C146.581 45.6154 147.614 40.7166 147.614 35.0449C147.614 29.3734 146.581 24.5076 144.517 20.4473C142.452 16.3869 139.581 13.2607 135.903 11.0693C132.226 8.87807 127.935 7.78228 123.031 7.78223ZM343.504 7.78223C338.665 7.78223 334.374 8.87817 330.632 11.0693C326.954 13.2607 324.082 16.3869 322.018 20.4473C320.017 24.5076 319.018 29.3734 319.018 35.0449C319.018 40.7166 320.017 45.6154 322.018 49.7402C324.082 53.8005 326.954 56.9259 330.632 59.1172C334.374 61.244 338.665 62.3076 343.504 62.3076C348.407 62.3076 352.698 61.244 356.376 59.1172C357.695 58.3314 358.907 57.4226 360.019 56.3965L347.858 42.876L353.278 38.1387L364.595 50.4854C364.729 50.2405 364.861 49.9923 364.989 49.7402C367.054 45.6154 368.087 40.7166 368.087 35.0449C368.087 29.3734 367.054 24.5076 364.989 20.4473C362.925 16.3869 360.054 13.2607 356.376 11.0693C352.698 8.87806 348.407 7.78228 343.504 7.78223ZM40.1221 35.7402C42.1812 35.3313 44.3149 35.544 46.2539 36.3457C48.1941 37.1485 49.8557 38.5078 51.0225 40.252C51.2777 40.6336 51.5067 41.0303 51.709 41.4385C51.8102 41.6426 51.9045 41.8498 51.9922 42.0596C52.4304 43.1085 52.6988 44.2235 52.7832 45.3623L52.8105 46.1455C52.808 47.9028 52.3694 49.614 51.5547 51.1357C51.3103 51.5922 51.0321 52.0317 50.7217 52.4502C50.4113 52.8686 50.0685 53.2659 49.6953 53.6387C47.7038 55.628 45.0053 56.7429 42.1895 56.7461C41.9272 56.746 41.6655 56.737 41.4053 56.7178C41.1448 56.6986 40.8855 56.6699 40.6279 56.6318C40.1134 56.5558 39.6059 56.4418 39.1094 56.292C38.861 56.217 38.6154 56.1331 38.373 56.04C37.6461 55.761 36.9485 55.4016 36.2939 54.9648C34.7664 53.9453 33.533 52.5481 32.71 50.917L32.3838 50.2012C31.5812 48.2643 31.367 46.133 31.7764 44.0762C32.0068 42.9189 32.4282 41.8139 33.0166 40.8047C33.1474 40.5804 33.2865 40.3609 33.4336 40.1465C33.8013 39.6106 34.2195 39.1072 34.6836 38.6436C36.1687 37.1601 38.0623 36.1495 40.1221 35.7402Z" fill="currentColor"/>
-</g>
-<defs>
-<clipPath id="clip0_55568_843">
-<rect width="382" height="70" fill="currentColor"/>
-</clipPath>
-</defs>
-</svg></a>
-    <nav>
-      <a href="https://ossiq.dev/getting-started.html">Docs</a>
-      <a href="https://ossiq.dev/journal">Blog</a>
-      <a href="https://github.com/ossiq/ossiq">GitHub</a>
-      <a href="mailto:hello@ossiq.pro">hello@ossiq.pro</a>
-    </nav>
-    <div class="rights">&copy; 2026 OSS IQ DEV SL · <span id="repoVersion2"></span></div>
-  </footer>
-
-</div>
 </main>
 
+<footer class="mx-auto flex max-w-[1120px] flex-wrap justify-between gap-4 px-8 pt-[72px] pb-10 font-mono text-[11px] tracking-[0.05em] text-muted">
+  <span>© 2026 OSS IQ DEV SL · FREE UNDER AGPLv3</span>
+  <nav aria-label="Footer" class="flex flex-wrap gap-6">
+    <a href="getting-started.html" class="text-body">DOCS</a>
+    <a href="journal/" class="text-body">BLOG</a>
+    <a href="https://github.com/ossiq/ossiq" class="text-body">GITHUB</a>
+    <a href="mailto:hello@ossiq.pro" class="text-body">HELLO@OSSIQ.PRO</a>
+  </nav>
+</footer>
+
 <script>
-/* Latest release tag for the header repo link — the same endpoint the docs theme calls. Failure
+/* Latest release tag for the nav repo link — the same endpoint the docs theme calls. Failure
    (offline, GitHub's unauthenticated rate limit) just leaves the version hidden. */
 (function(){
-  var el1=document.getElementById('repoVersion');
-  var el2=document.getElementById('repoVersion2');
-  if(!el1 || !el2)return;
+  var row=document.getElementById('repoVersionRow');
+  var el=document.getElementById('repoVersion');
+  if(!row || !el)return;
   var show=function(v){
-    el1.textContent=v;
-    el1.hidden=false;
-    el2.textContent=v;
+    el.textContent=v;
+    row.hidden=false;
   };
   try{var c=sessionStorage.getItem('ossiq-latest');if(c){show(c);return}}catch(e){}
   fetch('https://api.github.com/repos/ossiq/ossiq/releases/latest')
@@ -798,15 +369,6 @@ footer nav{margin:0 0 0 auto;gap:1.6rem;font-size:.88rem}
     })
     .catch(function(){});
 })();
-</script>
-{# three.js is pinned to the release the animation was built against; a newer one can change how it looks. #}
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-  }
-}
 </script>
 <script type="module" src="/_static/landing/landing.js?v={{ landing_js_version }}"></script>
 </body>
