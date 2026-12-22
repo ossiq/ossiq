@@ -21,6 +21,7 @@ Every `ossiq` command, with its arguments, options and exit codes. Part of the
 | [`export`](#export) | Writes the scan as JSON | One `.json` file |
 | [`html`](#html) | Writes the scan as a self-contained HTML report | One `.html` file |
 | [`install skills`](#install-skills) | Sets up coding agents to call OSS IQ | Files under your home directory |
+| [`install hooks`](#install-hooks) | Denies raw package-manager changes and manifest edits by coding agents in a project | One hook file per agent, in the project |
 | [`mcp`](#mcp) | Runs a local MCP server over stdio | Nothing |
 
 Global options, such as `--cooldown-period` and `--cutoff-date`, go before the command:
@@ -243,7 +244,7 @@ stdout, and npm, uv and the test command write to stderr instead.
 
 | Option | Subcommands | Description |
 |---|---|---|
-| The options of [`plan`](#plan-and-apply), except `--yes` | `start`, `all` | Choose the project, the tier and the packages the plan covers. Every later step plans again with the same options |
+| The options of [`upgrade plan`](#plan-and-apply), except `--yes` | `start`, `all` | Choose the project, the tier and the packages the plan covers. Every later step plans again with the same options |
 | `--test-command CMD` | `start`, `all` | Shell command that checks the project. It runs before the first step and after every install. A failing baseline stops the command. Default: `upgrade.test-command` in [`.ossiq.yaml`](configuration.md#project-policy-file) |
 | `--limit N` | `start`, `all` | Queue only the first `N` steps. Default: `upgrade.limit` in `.ossiq.yaml` |
 | `--package NAME` | `start`, `all` | Queue only the step of one direct dependency |
@@ -387,7 +388,7 @@ describes what it shows.
 ossiq install skills [TOOL] [--via uvx|npx|ossiq] [--dev PATH]
 ```
 
-Installs the four OSS IQ skills (`ossiq-add`, `ossiq-status`, `ossiq-security`, `ossiq-upgrade`) and a local MCP server, so AI coding agents change dependencies only through OSS IQ. For the task-oriented walkthrough, see [Coding agents](../getting-started.md#coding-agents).
+Installs the four OSS IQ skills (`ossiq-add`, `ossiq-status`, `ossiq-security`, `ossiq-upgrade`) and a local MCP server, so AI coding agents change dependencies only through OSS IQ. To use the skills, see [Work with a coding agent](../how-to/work-with-a-coding-agent.md).
 
 | Argument / option | Default | Description |
 |---|---|---|

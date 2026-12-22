@@ -64,7 +64,7 @@ versions, see [Stability guarantees](stability.md#export-schema-stability).
 | `ignored_packages` | Declared dependencies the scan left out, each with `name`, `spec` and `reason`: a git or URL source, `--ignore`, or a package the registry did not return |
 | `upgrade_paths` | Constraint-widening opportunities for a project without a lockfile |
 | `manifest_lock_divergent` | Names of packages whose manifest entry and lockfile entry disagree. Regenerate the lockfile before you act on their recommendation |
-| `peer_repairs` | Peers installed out of reach, and how `ossiq apply` puts them back (npm and pnpm). See [Peer fields](#peer-fields) |
+| `peer_repairs` | Peers installed out of reach, and how `ossiq upgrade` puts them back (npm and pnpm). See [Peer fields](#peer-fields) |
 | `dependency_tree` | *(`--full`)* The tree under each direct production dependency. Each node points at a `transitive_packages` entry through `ref` |
 | `constraint_type_map` | *(`--full`)* Lookup for the `ct` integer on a tree node: `0` `DECLARED`, `1` `NARROWED`, `2` `PINNED`, `3` `ADDITIVE`, `4` `OVERRIDE` |
 
@@ -94,7 +94,7 @@ Every entry in `production_packages` and `development_packages` is a `PackageMet
 |---|---|
 | `recommended_version` | Version the solver recommends. `null` when the package is already at the best version |
 | `recommended_from_rung` | [Version ladder](#version-ladder) rung the recommendation came from: `solver`, `in_range`, `in_major` or `latest` |
-| `requires_constraint_widening` | `true` when the rung is `in_major` or `latest`, so the target lies outside the declared range. `ossiq apply` writes it only when the tier is `latest` or `cutting-edge`, or `strategy.widening_authorized` is `true` |
+| `requires_constraint_widening` | `true` when the rung is `in_major` or `latest`, so the target lies outside the declared range. `ossiq upgrade` writes it only when the tier is `latest` or `cutting-edge`, or `strategy.widening_authorized` is `true` |
 | `next_action` | The label the *What's Next* column and the HTML report show. `null` when nothing is due. See [What's Next labels](reports.md#whats-next-labels) |
 | `cutoff_held_fix` | The lowest release that clears the package's CVEs, when the release cutoff is all that refuses it: `version`, `published_at`, `refused_by` (`uv exclude-newer`, `pnpm minimumReleaseAge`, `npm min-release-age` or `npm before`), `cutoff`, `exception_setting` (where the exception goes), `fixes` (one CVE ID per advisory) and `command` (the `ossiq upgrade start` line that exempts only that release, with the project path and any tier other than `standard`). `null` otherwise. See [CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff). Schema `1.8` |
 | `strategy` | The [update strategy](#update-strategy) verdict: `motives`, `withheld_reason`, `requires_widening`, `escalation`, `widening_authorized`. `null` when the selector did not run for the package |
@@ -173,7 +173,7 @@ contains `<` counts as `NARROWED`.
 | `policy_violations` | Why the installed version breaks the [supply-chain policy](../how-to/set-a-supply-chain-policy.md) in the config file, one reason per rule. Empty when it passes or no policy is set. Schema `1.7` |
 | `build_provenance` | *(full export, schema `1.7`)* How strong the registry's build evidence for the installed version is: `none`, `provenance` or `trusted-publisher`. `null` when the registry could not be read, which is not the same as `none` |
 | `source_level` | *(full export, schema `1.7`)* How well the package's source repository protects its default branch, as changelog IQ last read it: `version-controlled`, `protected-history` or `reviewed`. `null` for transitive packages and repositories changelog IQ could not read |
-| `peer_repairs` (root) | How `ossiq apply` puts such peers back. Each has `package_name` and `suggested_constraint` to add to the manifest, `is_dev_dependency`, the `requirers` that need it, and `family_moves` |
+| `peer_repairs` (root) | How `ossiq upgrade` puts such peers back. Each has `package_name` and `suggested_constraint` to add to the manifest, `is_dev_dependency`, the `requirers` that need it, and `family_moves` |
 
 Both are empty for PyPI projects. See [Unresolved peers](#unresolved-peers).
 
@@ -214,7 +214,7 @@ names the direct dependencies that pull the package in.
 `ossiq status --format agent` and `ossiq info --format agent` print a compact JSON decision in
 place of the console report. `ossiq update-context` always prints one. The
 [MCP tools](#mcp-tools) return the same shapes. To set an agent up, see
-[Coding agents](../getting-started.md#coding-agents).
+[Work with a coding agent](../how-to/work-with-a-coding-agent.md).
 
 `info`, `check`, `add`, `status` and `upgrade` print `schema_version`, `1` today, as their first field, and so do
 the MCP tools that return those decisions. It goes up when a release renames or removes a field an
@@ -269,8 +269,8 @@ The `updates` list has one entry for each direct dependency.
 |---|---|
 | `from`, `to` | The installed version and the target |
 | `latest_in_range`, `latest_in_major` | The [version ladder](#version-ladder) |
-| `requires_constraint_widening` | `true` when `to` is reachable only by widening the declared range. `plan` reports the pick under *Requires constraint widening* and does not write it, unless the tier is `latest` or `cutting-edge` |
-| `widening_authorized` | `true` when a CVE or end-of-life motive carried the pick past its tier. `apply` writes it after its widening confirmation |
+| `requires_constraint_widening` | `true` when `to` is reachable only by widening the declared range. `upgrade plan` reports the pick under *Requires constraint widening* and does not write it, unless the tier is `latest` or `cutting-edge` |
+| `widening_authorized` | `true` when a CVE or end-of-life motive carried the pick past its tier. `ossiq upgrade` writes it as a `⚠` move |
 | `motives` | Why the tier let the package move |
 | `dependency_health` | The triage verdict (`retain`, `patch`, `refactor` or `evict`), with a `question` that says what it answers: long-term health, not what to do now |
 | `cves` | The package's CVEs, each with its `epss` when scored |
@@ -279,9 +279,9 @@ The `updates` list has one entry for each direct dependency.
 
 The decision also carries `update_strategy`, and on npm and pnpm `peer_repairs` when a copy that
 satisfies the range is installed out of reach. Each repair has the `package` and
-`suggested_constraint` that `apply` adds to the manifest, `is_dev_dependency`, the `requirers`,
+`suggested_constraint` that `ossiq upgrade` adds to the manifest, `is_dev_dependency`, the `requirers`,
 and the `family_moves`. `unresolved_peers` and `peer_repairs` are omitted when empty. Run
-`ossiq plan` to review a repair and `ossiq apply` to make it.
+`ossiq upgrade plan` to review a repair and `ossiq upgrade all` to make it.
 
 `held_cve_fixes` lists the CVE fixes the release cutoff refuses, for direct and transitive packages,
 and is omitted when there are none. Each fix has `package`, `installed`, `fix`, `fixes`,
@@ -328,4 +328,4 @@ target you asked about against OSS IQ's own recommendation:
 | `ossiq_evaluate_updates` | Which direct dependencies should move, and to what? | `project_path`, `runtime` | `production`, `update_strategy`, `strategy_overrides`, `allow_partial` |
 | `ossiq_update_context` | What breaks between the installed version and this target? | `package`, `runtime` | `target_version`, `project_path`, `registry_type` |
 
-Nothing changes in the project until you run `ossiq apply` and confirm.
+Nothing changes in the project until an agent or you run `ossiq add` or an `ossiq upgrade` command.

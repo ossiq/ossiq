@@ -55,18 +55,19 @@ The tier tables use six outcomes:
 |---|---|---|
 | **Withheld** | The tier admits none of the package's motives | `strategy.withheld_reason` names the lowest tier that moves the package |
 | **No target** | The tier admits a motive, but no newer release is left to take | `recommended_version` is empty and `strategy.withheld_reason` is unset |
-| **Held** | Newer releases exist, and every one of them is too new | `plan` lists the package under *Held for cooldown* or *Held by uv exclude-newer* |
+| **Held** | Newer releases exist, and every one of them is too new | `upgrade plan` lists the package under *Held for cooldown* or *Held by uv exclude-newer* |
 | **Bumped in range** | The pick satisfies the declared range | `recommended_from_rung` is `in_range` |
 | **Widened within the major** | The pick is outside the declared range and keeps the installed major version | `recommended_from_rung` is `in_major`, and `requires_constraint_widening` is true |
 | **Crossed the major** | The pick is outside the declared range, in a newer major version | `recommended_from_rung` is `latest`, and `requires_constraint_widening` is true |
 
-`apply` always writes a pick inside the declared range. It writes a pick outside the range in two
-cases. Either the tier is `latest` or `cutting-edge`, or a CVE or end-of-life motive carried the
-pick there (`strategy.widening_authorized`). Both times, `apply` asks for a second confirmation
-first, which `--yes` skips. See [The two prompts](the-cycle.md#the-two-prompts).
+`ossiq upgrade` always writes a pick inside the declared range. It writes a pick outside the range
+in two cases. Either the tier is `latest` or `cutting-edge`, or a CVE or end-of-life motive carried
+the pick there (`strategy.widening_authorized`). Both times, the step marks the move with `⚠`, and
+`upgrade all` names it in the question it asks before it starts, which `--yes` skips. See
+[What `upgrade all` asks](the-cycle.md#what-upgrade-all-asks).
 
-In every other case, `plan` lists the pick under *Requires constraint widening* and `apply` leaves
-the package alone.
+In every other case, `upgrade plan` lists the pick under *Requires constraint widening* and
+`ossiq upgrade` leaves the package alone.
 
 (cve-fixes-past-the-release-cutoff)=
 ## CVE fixes past the release cutoff
@@ -242,7 +243,7 @@ Two rows deserve a second look:
 - **A CVE with no fix in range takes the newest CVE-clear release, not the nearest.** The
   `testdata/regression/update-strategies/npm` fixture installs `minimist` 0.0.8 and declares
   `~0.0.8`, a range with no fix. `security` picks 0.2.4, and `standard` picks 1.2.8.
-- **`standard` reports a drift-only pick outside the range, and `apply` does not write it.**
+- **`standard` reports a drift-only pick outside the range, and `ossiq upgrade` does not write it.**
   `--rewrite-versions` lifts that hold for an exact `==x.y.z` pin, because the flag exists to
   rewrite pins.
 
@@ -286,7 +287,7 @@ flowchart TD
 (target-selection-latest)=
 ## `latest` and `cutting-edge`: the newest release anywhere
 
-`latest` and `cutting-edge` take the newest release on the whole ladder, and `apply` writes it.
+`latest` and `cutting-edge` take the newest release on the whole ladder, and `ossiq upgrade` writes it.
 Neither tier withholds a package. The selector applies the same rules to both tiers.
 `cutting-edge` differs in one input: prereleases are among the candidates. To add one package's
 prereleases at any tier, pass `--allow-prerelease-package <name>`.

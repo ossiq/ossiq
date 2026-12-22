@@ -1,6 +1,6 @@
 ---
 title: Reference
-description: "Look up a command, a setting, a report column, an export field or an update rule. Nine pages, grouped by what you have in front of you."
+description: "Look up a command, a setting, a report column, an export field or an update rule. Nine pages and a private registries section, grouped by what you have in front of you."
 ---
 
 # Reference
@@ -16,7 +16,8 @@ see [Explanation](explanation/index.md).
 | Page | Look here for |
 |---|---|
 | [Commands](reference/commands.md) | Every command, with its arguments, options and exit codes |
-| [Configuration](reference/configuration.md) | Global flags, `OSSIQ_*` environment variables, the config file, and the hosts a scan calls. Private registries have [their own section](private-registries/index.md) |
+| [Configuration](reference/configuration.md) | Global flags, `OSSIQ_*` environment variables, the config file, and the hosts a scan calls |
+| [Private registries](private-registries/index.md) | How a scan follows Artifactory, Nexus, GitHub Packages, GitLab or another mirror: npm, pnpm, uv and pip rules, logins and limits |
 
 ```{toctree}
 :hidden:
@@ -24,6 +25,7 @@ see [Explanation](explanation/index.md).
 
 reference/commands
 reference/configuration
+private-registries/index
 ```
 
 ## What you get back
@@ -47,7 +49,7 @@ reference/export-and-agent-format
 |---|---|
 | [Update rules](reference/update-rules.md) | The five update strategy tiers, the version ladder, and the solver's cooldown, CVE, peer and override rules |
 | [Constraints, overrides and aliases](reference/constraints.md) | The five constraint types, pip and uv constraint settings, npm and pnpm `overrides` and package aliases |
-| [npm and pnpm projects](reference/npm-and-pnpm.md) | How OSS IQ tells npm from pnpm, the files and registry it reads, and what `apply` and `add` write and run |
+| [npm and pnpm projects](reference/npm-and-pnpm.md) | How OSS IQ tells npm from pnpm, the files and registry it reads, and what `upgrade` and `add` write and run |
 
 ```{toctree}
 :hidden:

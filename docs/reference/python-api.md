@@ -70,7 +70,7 @@ Aggregated output of a single scan run. Returned by `scan()`.
 | `manifest_lock_divergent` | `list[str]` | Package names where the manifest and lockfile disagree |
 | `upgrade_paths` | `list[UpgradePath]` | Cross-constraint widening opportunities (library projects only) |
 | `ignored_packages` | `list[IgnoredDependency]` | Packages excluded from the scan (git/URL-hosted, or via `--ignore`) |
-| `peer_repairs` | `list[PeerRepair]` | Peers installed only out of their requirers' reach, and how `apply` puts them back (npm only; see [Unresolved peers](#unresolved-peers)) |
+| `peer_repairs` | `list[PeerRepair]` | Peers installed only out of their requirers' reach, and how `ossiq upgrade` puts them back (npm only; see [Unresolved peers](#unresolved-peers)) |
 | `project_epss` | `ProjectEpss \| None` | Project-level EPSS summary |
 | `project_stability` | `ProjectStability \| None` | Project-level maintenance summary |
 | `data_completeness` | `DataCompleteness` | Status of each external source for this scan. See [Partial data](../recommendations/partial-data.md) |

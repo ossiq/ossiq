@@ -44,7 +44,7 @@ explains why.
    - **Force the version.** `--override` bypasses the solver for one package:
 
      ```bash
-     ossiq apply --override <package>==<version>
+     ossiq upgrade all --override <package>==<version>
      ```
 
      You take on the compatibility risk the constraint protected against. The override persists
@@ -53,7 +53,7 @@ explains why.
    - **Stay on the installed version.** It keeps resolving, and the report keeps showing the
      lag.
 
-3. Run `ossiq plan` again. The update is unblocked when the package appears in the plan without
+3. Run `ossiq upgrade plan` again. The update is unblocked when the package appears in the plan without
    a `↳ ⚠` row.
 
 ## Fix a peer violation
@@ -95,19 +95,20 @@ hoisted copy.
 1. Preview the repair:
 
    ```bash
-   ossiq plan
+   ossiq upgrade plan
    ```
 
    Look for the *Repairs unresolved peers* section. It lists the peer that OSS IQ adds to your
    manifest and the range it writes.
 
-2. Apply it:
+2. Run the steps. The repair is a step of its own, so `upgrade all` installs it with the rest. To
+   take only the repair, step through with `ossiq upgrade start` and skip the other steps.
 
    ```bash
-   ossiq apply
+   ossiq upgrade all --test-command "npm test"
    ```
 
-3. Run `ossiq plan` again. The repair worked when the plan reports nothing for that peer.
+3. Run `ossiq upgrade plan` again. The repair worked when the plan reports nothing for that peer.
 
 To make the same repair by hand, install the peer as a direct dependency, for example:
 
@@ -122,5 +123,5 @@ When the plan has no *Repairs unresolved peers* section, no installed copy satis
 the package declares, and OSS IQ has nothing to repair. Update the package that declares the
 peer, or the peer itself.
 
-[Unresolved peers](../reference/reports.md#unresolved-peers) describes exactly what `apply`
-writes.
+[Unresolved peers](../reference/reports.md#unresolved-peers) describes exactly what the repair
+step writes.

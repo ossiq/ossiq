@@ -5,7 +5,7 @@ description: "Commit a .ossiq.yaml with your cooldown, build and source rules an
 
 # Set a supply-chain policy
 
-Commit a `.ossiq.yaml` to your project. Then `plan`, `status`, `add` and the MCP tools stop
+Commit a `.ossiq.yaml` to your project. Then `upgrade`, `status`, `add` and the MCP tools stop
 recommending versions that are too new, or that lack the build or source evidence you require.
 This holds on every machine and in CI.
 
@@ -88,7 +88,7 @@ A version that breaks a rule is never recommended. What you see depends on the c
 
 | Where | What changes |
 |---|---|
-| `plan` | The version is left out, and the plan lists it under *Held by your supply-chain policy* with the reason. |
+| `upgrade plan` and every `upgrade` step | The version is left out, and the plan lists it under *Held by your supply-chain policy* with the reason. |
 | `status` | When the installed version breaks a rule, a `↳ policy:` line gives the reason and *What's Next* reads **Review provenance**. With `--full`, the column for the rule that failed also turns red: `✗L0` in *Bld* for a build rule, `✗L1` in *Src* for the source rule. The HTML report flags the same two columns. |
 | `add`, `info` for a package you haven't installed, and the MCP `ossiq_evaluate_dependency` tool | The `POLICY_VIOLATION` warning is critical. `add` stops unless you pass `--force`, and the MCP tool answers `do not install`. If an older version passes, OSS IQ recommends that one instead. |
 | JSON export (schema `1.7`) and agent format | `policy_violations` lists the reasons, and `next_action` reads `Review provenance`. The full export also carries `build_provenance` and `source_level`. |
@@ -186,7 +186,7 @@ gate:
 - **`deny`** blocks the name, even when `allow` matches it too.
 
 A missing name, a quarantine and a registry deprecation block whatever `block` and `warn` say. The gate
-decides installs only. It doesn't change what `plan` and `upgrade` recommend.
+decides installs only. It doesn't change what `upgrade plan` and the `upgrade` steps recommend.
 
 ## What a policy does not do
 
@@ -199,12 +199,12 @@ decides installs only. It doesn't change what `plan` and `upgrade` recommend.
   protected today, not how it was when a version was built. changelog IQ counts classic GitHub branch
   protection as blocking force-pushes, because GitHub shows that setting only to repository
   admins.
-- **The solver still prefers older transitive releases.** A cooldown exception stops `plan` from
-  holding a release. It doesn't change which transitive release the solver picks.
+- **The solver still prefers older transitive releases.** A cooldown exception stops `upgrade plan`
+  from holding a release. It doesn't change which transitive release the solver picks.
 - **It governs OSS IQ, not your package manager.** `npm install` and `uv add` still install
   whatever you tell them to. The policy changes what OSS IQ recommends and writes.
 - **It judges transitive dependencies by build evidence only.** The source rule covers direct
-  dependencies. OSS IQ skips a transitive version the policy rules out, but `plan` doesn't name it.
+  dependencies. OSS IQ skips a transitive version the policy rules out, but `upgrade plan` doesn't name it.
 - **It can't see a dependency an update would add.** A new transitive package that the update
   introduces is not checked before you apply it.
 

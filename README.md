@@ -89,9 +89,18 @@ ossiq install skills claude     # or one: claude, codex, copilot
 npx skills add ossiq/ossiq      # only the skills, for any agent that skills.sh supports
 ```
 
-Ask for a skill by name to be sure the agent uses it: `/ossiq-add` in Claude Code, or "use the ossiq-add skill"
-in another agent. OSS IQ tests each skill that way, in Claude Code and Codex. Whether an agent picks a skill up on its own depends
-on its model. Skills from `npx skills add` run a bare `ossiq`, so it must be on your `PATH`.
+Then ask for a skill by name, and give your test command:
+
+```text
+/ossiq-add Add the `request` package to this project.
+/ossiq-upgrade Update this project's dependencies. Its tests run with `npm test`.
+```
+
+That is `/ossiq-upgrade` in Claude Code, or "Use the ossiq-upgrade skill." in another agent. OSS IQ tests
+each skill that way, in Claude Code and Codex. Whether an agent picks a skill up on its own depends on its
+model. Skills from `npx skills add` run a bare `ossiq`, so it must be on your `PATH`. What each skill runs,
+and what the agent asks you back, are in
+[Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html).
 
 The skills only advise. To make the agent use OSS IQ, install the hook in your project. It denies raw
 package-manager commands and manifest edits in Claude Code, Codex and Copilot, for npm, pnpm and uv:
@@ -106,8 +115,8 @@ with four read-only tools:
 | Tool | Answers |
 |---|---|
 | `ossiq_check` | May I add this package? Allow, warn or block, without scanning the project. |
-| `ossiq_evaluate_dependency` | Should I add this package, and at which version? |
-| `ossiq_evaluate_updates` | Which existing dependencies should I update, and in what order? |
+| `ossiq_evaluate_dependency` | How healthy is this package, installed or not, and at which version should I add it? |
+| `ossiq_evaluate_updates` | Which direct dependencies should I update, and what is the `next_action` of each? |
 | `ossiq_update_context` | What breaks if I move this package to a specific version, and is there a better one? |
 
 ## Supported ecosystems
@@ -140,6 +149,7 @@ See [Private registries](https://ossiq.dev/private-registries/index.html), and w
 ## Documentation
 
 - [Getting started](https://ossiq.dev/getting-started.html)
+- [Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html)
 - [Set a supply-chain policy](https://ossiq.dev/how-to/set-a-supply-chain-policy.html)
 - [Upgrade one package at a time](https://ossiq.dev/how-to/upgrade-step-by-step.html)
 - [Private registries](https://ossiq.dev/private-registries/index.html): Artifactory, Nexus, GitHub Packages,

@@ -110,11 +110,11 @@ The `scope_path` matters for remediation: a scoped override targeting `dot-prop`
 
 ### Overrides decide whether an update is possible
 
-npm nests a further copy of a package when a dependent's range cannot share the installed one, so an ordinary requirement never stops an update. An override does: it forces one version whatever the dependent declares. When a candidate needs a version an override *you* wrote rules out, the release is rejected and the override is named (`@vue/shared is held by an override in package.json`), and `plan` lists it under *Held by overrides you wrote*. OSS IQ never rewrites those; update or remove them to let the release through. An override OSS IQ wrote itself (recorded under `ossiq:metadata`) moves with the candidate instead, together with every other override that candidate's packages pin to each other.
+npm nests a further copy of a package when a dependent's range cannot share the installed one, so an ordinary requirement never stops an update. An override does: it forces one version whatever the dependent declares. When a candidate needs a version an override *you* wrote rules out, the release is rejected and the override is named (`@vue/shared is held by an override in package.json`), and `upgrade plan` lists it under *Held by overrides you wrote*. OSS IQ never rewrites those; update or remove them to let the release through. An override OSS IQ wrote itself (recorded under `ossiq:metadata`) moves with the candidate instead, together with every other override that candidate's packages pin to each other.
 
 ### An override OSS IQ wrote is not flagged
 
-OSS IQ records the rules it writes under `ossiq:metadata` in `package.json` (npm and pnpm) or `[tool.ossiq.metadata]` (uv). While a rule still holds the recorded value, it is OSS IQ's to move: on npm and pnpm, `ossiq apply` retires it and writes a fresh rule for the new version. So `status` shows no `⚑ override` marker for it, the Peer Constraint Status table reads `✓ satisfied` instead of `✓ via override`, and the HTML report draws the package as a plain dependency. `ossiq info` still names the rule, as `OVERRIDE (written by OSS IQ, from package.json)`. A rule you wrote, or edited since OSS IQ did, is yours and stays flagged. The JSON export keeps `constraint_type` at `OVERRIDE` and adds `constraint_ossiq_authored`.
+OSS IQ records the rules it writes under `ossiq:metadata` in `package.json` (npm and pnpm) or `[tool.ossiq.metadata]` (uv). While a rule still holds the recorded value, it is OSS IQ's to move: on npm and pnpm, `ossiq upgrade` retires it and writes a fresh rule for the new version. So `status` shows no `⚑ override` marker for it, the Peer Constraint Status table reads `✓ satisfied` instead of `✓ via override`, and the HTML report draws the package as a plain dependency. `ossiq info` still names the rule, as `OVERRIDE (written by OSS IQ, from package.json)`. A rule you wrote, or edited since OSS IQ did, is yours and stays flagged. The JSON export keeps `constraint_type` at `OVERRIDE` and adds `constraint_ossiq_authored`.
 
 ### Peers are held to what the package declares, overrides or not
 
@@ -155,12 +155,12 @@ That per-alias fitting also applies to the solver's [cooldown](#cooldown-rule). 
 
 ### Console output names the alias
 
-The `status` and `plan` tables and the `apply` acknowledgement prompt all print the *Package* column as `chalk-legacy (chalk)` — the manifest key, with the canonical name after it — so two occurrences of one package are never two identical rows. `ossiq info <alias-name>` matches on the alias name directly and opens that one occurrence; `ossiq info <real-name>` matches every occurrence — aliased or not — and lists each as a separate `Occurrence n of m` block. In machine-readable output the two names stay separate fields: `package_name` is always canonical, and `dependency_name` carries the manifest key (in the JSON export always, in `--format agent` and the MCP tools only when it differs).
+The `status` table and the `upgrade plan` tables print the *Package* column as `chalk-legacy (chalk)` — the manifest key, with the canonical name after it — so two occurrences of one package are never two identical rows. `ossiq info <alias-name>` matches on the alias name directly and opens that one occurrence; `ossiq info <real-name>` matches every occurrence — aliased or not — and lists each as a separate `Occurrence n of m` block. In machine-readable output the two names stay separate fields: `package_name` is always canonical, and `dependency_name` carries the manifest key (in the JSON export always, in `--format agent` and the MCP tools only when it differs).
 
 ### `--override` accepts either spelling
 
 `--override chalk-legacy==4.2.0` forces that one alias and leaves its siblings on their own recommendations. `--override chalk==4.2.0` names every occurrence at once, so on a project with several aliases of one package OSS IQ says which manifest keys it found and forces none of them — name the key to pick one. `--strategy-override` is canonical-only: `--strategy-override chalk=latest` retiers every occurrence, and an alias key is reported as not found rather than silently ignored.
 
-### `plan` / `apply` cannot rewrite an alias's inner range
+### `ossiq upgrade` cannot rewrite an alias's inner range
 
-The update solver still computes a recommendation for each alias, but `apply` cannot write it back to `package.json` for an `npm:pkg@range` specifier. It leaves the alias entry untouched. Use the recommendation as a manual target and edit the alias range yourself.
+The update solver still computes a recommendation for each alias, but `ossiq upgrade` cannot write it back to `package.json` for an `npm:pkg@range` specifier. It leaves the alias entry untouched. Use the recommendation as a manual target and edit the alias range yourself.

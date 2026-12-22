@@ -34,7 +34,7 @@ the one npm installs from.
 
 The registry setting covers package metadata only. Download counts come from `api.npmjs.org`, and
 CVE data from OSV. To move those, see [Data sources](../reference/configuration.md#data-sources).
-`apply` and `add` run npm or pnpm, which install from their own `registry` setting; OSS IQ passes
+`ossiq upgrade` and `ossiq add` run npm or pnpm, which install from their own `registry` setting; OSS IQ passes
 them none.
 
 (npm-scoped-registries)=

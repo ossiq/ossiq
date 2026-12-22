@@ -5,7 +5,7 @@ description: Step through your updates with ossiq upgrade. Preview each one, ins
 
 # Upgrade one package at a time
 
-Run `ossiq upgrade start`, and OSS IQ queues the updates `plan` lists as steps. Each step shows what
+Run `ossiq upgrade start`, and OSS IQ queues the updates `ossiq upgrade plan` lists as steps. Each step shows what
 changes, installs it and runs your tests. You then keep it, roll it back or skip it before the next
 step begins. A failing step stops one package, not the whole batch.
 
@@ -55,7 +55,7 @@ OSS IQ orders the steps by:
 3. Smaller version bumps before larger ones.
 4. Name.
 
-`start` accepts the options of [`plan`](../reference/commands.md#plan-and-apply), such as
+`start` accepts the options of [`upgrade plan`](../reference/commands.md#plan-and-apply), such as
 `--update-strategy latest`, and four of its own:
 
 | Option | Effect |
@@ -68,7 +68,7 @@ OSS IQ orders the steps by:
 ## Upgrade one package to a version
 
 When you need a feature from a newer release, aim `--to` at the range. The package can be one you
-declare or one that another package pulls in. `plan` shows the path first and changes nothing:
+declare or one that another package pulls in. `upgrade plan` shows the path first and changes nothing:
 
 ```bash
 ossiq upgrade plan --to 'semver@^7'
@@ -329,7 +329,7 @@ upgrade:
       reason: the new major breaks our parser
 ```
 
-Every `plan`, `upgrade` and `apply` then lists it under *Held by .ossiq.yaml* and leaves it where it is.
+Every `upgrade plan`, `upgrade start` and `upgrade all` then lists it under *Held by .ossiq.yaml* and leaves it where it is.
 Delete the entry to release it. `--hold` needs `--reason`. Commit the file so your team gets the hold.
 
 ## Work from a menu
@@ -378,11 +378,8 @@ whole changelog (`changelogs[].markdown`).
 
 Every document starts with `schema_version`, which is `1`. `steps` lists the whole queue only in
 the output of `plan` and `status`; elsewhere it is `null`, and `session.pending` counts the steps
-left. The `ossiq-upgrade` and `ossiq-security` skills ([`ossiq install skills`](../reference/commands.md#install-skills))
-teach Claude Code, Codex and Copilot this loop. After each step that passes, the agent commits the manifest, the
-lockfile and its code changes with one `deps: <package> <from> → <to>` line per package the step moved. When a
-step fails, it makes one attempt to fix the code. If that fails too, it skips the step with a reason and reverts its
-own edits with git, since `skip` restores only the manifest and the lockfile.
+left. The `ossiq-upgrade` and `ossiq-security` skills teach Claude Code, Codex and Copilot this loop,
+with a commit per step: see [Work with a coding agent](work-with-a-coding-agent.md#the-session-loop).
 
 ## Set defaults for the project
 
