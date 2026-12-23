@@ -265,6 +265,10 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
     def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
         """Apply manifest changes, then npm install. Restores package.json and the lockfile on failure.
 
+        npm takes the newest release a range admits, which can be one OSS IQ refused, so the install runs with
+        every direct pick pinned exactly. The relaxed specifiers are then written and locked without moving
+        anything, since each locked pick still satisfies its range.
+
         Args:
             plan: The plan to apply.
             lock_only: Write package.json and the lockfile only; node_modules is left alone.
@@ -278,19 +282,29 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         original_lock = lock_path.read_bytes() if lock_path.exists() else None
 
         try:
-            pkg = json.loads(original_content)
+            json.loads(original_content)
         except json.JSONDecodeError as exc:
             raise PackageManagerExecutionError(f"package.json is not valid JSON: {exc}") from exc
 
-        apply_direct_specs(pkg, plan)
-        add_peer_repairs(pkg, plan)
-        write_transitive_overrides(pkg, plan)
+        def manifest_for(written: UpdatePlan) -> str:
+            pkg = json.loads(original_content)
+            apply_direct_specs(pkg, written)
+            add_peer_repairs(pkg, written)
+            write_transitive_overrides(pkg, written)
+            return json.dumps(pkg, indent=2) + "\n"
+
+        pinned, relaxed = manifest_for(dataclasses.replace(plan, pin_all=True)), manifest_for(plan)
         exclude = self.release_age_exclude_flags(plan)
-        manifest_path.write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
+        manifest_path.write_text(pinned, encoding="utf-8")
         try:
             self.run_npm_install(
                 plan.project_path, [], original_content, lock_only=lock_only, extra_flags=exclude, quiet=lock_only
             )
+            if relaxed != pinned:
+                manifest_path.write_text(relaxed, encoding="utf-8")
+                self.run_npm_install(
+                    plan.project_path, [], original_content, lock_only=True, extra_flags=exclude, quiet=True
+                )
         except PackageManagerExecutionError:
             # run_npm_install put package.json back; npm may have rewritten the lockfile before it failed.
             if original_lock is None:

@@ -6,6 +6,7 @@ a pnpm project.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -226,8 +227,7 @@ def check_targets_landed(root: Path, plan: UpdatePlan) -> None:
     """Raise when the lockfile pnpm just wrote holds a package below the version the plan targets.
 
     pnpm exits 0 when an override the user wrote, or its release-age fallback, keeps a package below
-    the planned version, so a clean exit alone does not mean the plan landed. A newer release is not a
-    miss: pnpm installs the newest one the rewritten range admits, as npm does.
+    the planned version, so a clean exit alone does not mean the plan landed.
     shortcut: a target counts as landed when any copy of it is installed, so a nested copy that
     stayed put beside a moved one goes unreported; check per edge if that hides real misses.
 
@@ -428,8 +428,10 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
 
         Direct ranges go to package.json, or to the catalog entry for a `catalog:` dependency;
         transitive picks go to `overrides` in pnpm-workspace.yaml, with the record of what OSS IQ
-        wrote kept in package.json. A failure restores package.json, pnpm-lock.yaml and
-        pnpm-workspace.yaml.
+        wrote kept in package.json. pnpm takes the newest release a range admits, which can be one
+        OSS IQ refused, so the install runs with every direct pick pinned exactly; the relaxed ranges
+        are then written and locked without moving anything. A failure restores package.json,
+        pnpm-lock.yaml and pnpm-workspace.yaml.
 
         Args:
             plan: The plan to apply.
@@ -442,8 +444,9 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
                 project files keep what was written.
         """
         root = Path(plan.project_path)
+        original_manifest = (root / MANIFEST_FILE).read_text(encoding="utf-8")
         try:
-            pkg = json.loads((root / MANIFEST_FILE).read_text(encoding="utf-8"))
+            json.loads(original_manifest)
         except json.JSONDecodeError as exc:
             raise PackageManagerExecutionError(f"package.json is not valid JSON: {exc}") from exc
 
@@ -452,18 +455,32 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
         load_workspace(original_workspace)  # a file that cannot be edited fails here, before any write
 
         with restore_on_failure(root):
-            apply_direct_specs(pkg, plan)
-            add_peer_repairs(pkg, plan)
             picks = {(entry.package_name, entry.recommended_version) for entry in plan.all_entries}
             forced = {(e.package_name, e.recommended_version) for e in plan.all_entries if e.is_forced}
             cooldown = self.cooldown_for_install(plan.cooldown_period, picks, forced)
-            workspace_text = edit_workspace(original_workspace, pkg, plan, cooldown.exclusions if cooldown else ())
-            if workspace_text is not None:
-                workspace_path.write_text(workspace_text, encoding="utf-8")
-            (root / MANIFEST_FILE).write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
-            flags = ["--no-frozen-lockfile", *(["--lockfile-only"] if lock_only else [])]
+            exclusions = cooldown.exclusions if cooldown else ()
             env = cooldown.environ if cooldown else None
-            run_pnpm(plan.project_path, "install", *flags, env=env, quiet=lock_only)
+
+            def files_for(written: UpdatePlan) -> tuple[str, str | None]:
+                pkg = json.loads(original_manifest)
+                apply_direct_specs(pkg, written)
+                add_peer_repairs(pkg, written)
+                workspace_text = edit_workspace(original_workspace, pkg, written, exclusions)
+                return json.dumps(pkg, indent=2) + "\n", workspace_text
+
+            def write(files: tuple[str, str | None]) -> None:
+                manifest_text, workspace_text = files
+                if workspace_text is not None:
+                    workspace_path.write_text(workspace_text, encoding="utf-8")
+                (root / MANIFEST_FILE).write_text(manifest_text, encoding="utf-8")
+
+            pinned, relaxed = files_for(dataclasses.replace(plan, pin_all=True)), files_for(plan)
+            write(pinned)
+            lock_flag = ["--lockfile-only"] if lock_only else []
+            run_pnpm(plan.project_path, "install", "--no-frozen-lockfile", *lock_flag, env=env, quiet=lock_only)
+            if relaxed != pinned:
+                write(relaxed)
+                run_pnpm(plan.project_path, "install", "--no-frozen-lockfile", "--lockfile-only", env=env, quiet=True)
         # Outside the restore: the install succeeded, so what did land stays.
         check_targets_landed(root, plan)
 

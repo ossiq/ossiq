@@ -437,9 +437,32 @@ class TestExecuteUpdate:
         write_package_json(temp_project_dir, SIMPLE_PACKAGE)
         with patch(PNPM_RUN, side_effect=pnpm_installs(temp_project_dir, "express@4.19.0")) as mock_run:
             pnpm.execute_update(express_plan(temp_project_dir))
-        mock_run.assert_called_once()
-        assert mock_run.call_args.args[0] == ["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile"]
+        assert [call.args[0] for call in mock_run.call_args_list] == [
+            ["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile"],
+            ["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile", "--lockfile-only"],
+        ]
         assert mock_run.call_args.kwargs["cwd"] == temp_project_dir
+
+    def test_installs_the_pick_pinned_then_locks_the_relaxed_range(self, pnpm, temp_project_dir):
+        """pnpm takes the newest release a range admits, so only an exact spec lands the planned version."""
+        write_package_json(temp_project_dir, SIMPLE_PACKAGE)
+        installs = pnpm_installs(temp_project_dir, "express@4.19.0")
+        seen = []
+
+        def record_manifest(command, **kwargs):
+            seen.append((command[-1], read_package_json(temp_project_dir)["dependencies"]["express"]))
+            installs(command, **kwargs)
+
+        with patch(PNPM_RUN, side_effect=record_manifest):
+            pnpm.execute_update(express_plan(temp_project_dir))
+
+        assert seen == [("--no-frozen-lockfile", "4.19.0"), ("--lockfile-only", "^4.19.0")]
+
+    def test_an_exact_spec_needs_no_second_run(self, pnpm, temp_project_dir):
+        write_package_json(temp_project_dir, SIMPLE_PACKAGE)
+        with patch(PNPM_RUN, side_effect=pnpm_installs(temp_project_dir, "express@4.19.0")) as mock_run:
+            pnpm.execute_update(express_plan(temp_project_dir, pin_all=True))
+        mock_run.assert_called_once()
 
     def test_direct_dependency_is_relaxed_in_package_json(self, pnpm, temp_project_dir):
         write_package_json(temp_project_dir, SIMPLE_PACKAGE)
@@ -521,6 +544,24 @@ class TestExecuteUpdate:
         workspace = (Path(workspace_project) / "pnpm-workspace.yaml").read_text()
         assert "  react: ^18.4.0\n" in workspace
         assert "# Versions shared by `catalog:` specifiers in package.json." in workspace
+
+    def test_a_catalog_pick_is_installed_pinned_then_locked_at_its_range(self, pnpm, workspace_project):
+        plan = make_npm_update_plan(
+            direct=[make_npm_update_entry("react", "18.3.1", "18.4.0", version_defined="catalog:")],
+            project_path=workspace_project,
+        )
+        installs = pnpm_installs(workspace_project, "react@18.4.0")
+        seen = []
+
+        def record_catalog(command, **kwargs):
+            workspace = (Path(workspace_project) / "pnpm-workspace.yaml").read_text()
+            seen.append(next(line.strip() for line in workspace.splitlines() if line.strip().startswith("react:")))
+            installs(command, **kwargs)
+
+        with patch(PNPM_RUN, side_effect=record_catalog):
+            pnpm.execute_update(plan)
+
+        assert seen == ["react: 18.4.0", "react: ^18.4.0"]
 
     @staticmethod
     def two_move_plan(root: str):

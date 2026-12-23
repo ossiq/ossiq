@@ -212,8 +212,8 @@ class NpmEcosystem(Ecosystem):
         }
 
     def apply_landed(self, locked: str, target: str) -> bool:
-        # npm installs the newest release the rewritten range admits, which may postdate the cutoff.
-        return not self.is_older(locked, target)
+        # apply installs with every pick pinned exactly, then only relaxes the written range.
+        return self.same_version(locked, target)
 
 
 class PypiEcosystem(Ecosystem):

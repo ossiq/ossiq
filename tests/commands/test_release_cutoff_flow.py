@@ -313,5 +313,7 @@ class TestAcceptingTheExemption:
         assert (root / ".npmrc").read_text(encoding="utf-8") == "min-release-age=7\nmin-release-age-exclude[]=lodash\n"
 
     def check_npm_not_exempted(self, root: Path, toolchain: FakeToolchain) -> None:
-        (install,) = toolchain.runs("npm", "install")
+        # The pick installs pinned, then its relaxed range is locked without moving it.
+        install, lock = toolchain.runs("npm", "install")
         assert install.argv == ["npm", "install", "--ignore-scripts"]
+        assert lock.argv == ["npm", "install", "--ignore-scripts", "--package-lock-only"]
