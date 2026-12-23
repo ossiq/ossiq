@@ -1,5 +1,6 @@
-// Landing page behavior: the theme switch and the tab groups. The copy is all in the HTML, so
-// the page reads fine when this script is blocked; the first tab of each group then stays shown.
+// Landing page behavior: the theme switch, the tab groups and the copy buttons. The text is all in
+// the HTML, so the page reads fine when this script is blocked; the first tab of each group then
+// stays shown.
 
 const THEME_KEY = "ossiq-theme";
 // Browser chrome color, <meta name="theme-color">.
@@ -72,4 +73,23 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
     target.focus();
     selectTab(target);
   });
+}
+
+// ---------- copy ----------
+
+// The buttons start hidden: without this script, or on plain HTTP where browsers withhold the
+// clipboard, they would do nothing.
+if (navigator.clipboard) {
+  for (const button of document.querySelectorAll("[data-copy]")) {
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Failed";
+      }
+      setTimeout(() => (button.textContent = "Copy"), 1500);
+    });
+  }
 }

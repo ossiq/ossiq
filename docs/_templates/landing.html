@@ -157,9 +157,9 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #f5f2eb; --band: #e8e4dc; --card: #ffffff; --term: #f5f2eb;
-  --ink: #1c1b18; --tt: #3a3935; --text: #4a4843; --muted: #706d66;
-  --green: #008f50; --pink: #c4305a; --yellow: #a07200; --vt: #6d28d9;
-  --border: #e0dcd4; --line: rgba(0, 0, 0, 0.1); --seg: #e0dcd4;
+  --ink: #1c1b18; --tt: #3a3935; --text: #4a4843; --muted: #5f5c56;
+  --green: #007a44; --pink: #c4305a; --yellow: #8a6200; --vt: #6d28d9;
+  --border: #dcd7cd; --line: rgba(0, 0, 0, 0.1); --seg: #e0dcd4;
 }
 
 @layer base {
@@ -186,17 +186,22 @@
   document.documentElement.dataset.theme=t;}catch(e){}})();
 </script>
 </head>
-<body class="m-0 min-h-screen bg-bg font-sans text-body transition-colors duration-200 motion-reduce:transition-none">
+<body class="m-0 max-md:has-[#mobileMenu:popover-open]:overflow-hidden min-h-screen bg-bg font-sans text-body transition-colors duration-200 motion-reduce:transition-none">
 
-<header>
-  <nav aria-label="Primary" class="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-8 py-5">
+<header class="sticky top-0 z-10 border-b border-edge bg-bg transition-colors duration-200 motion-reduce:transition-none md:static md:border-transparent">
+  <nav aria-label="Primary" class="mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-4 py-2 md:px-8 md:py-4">
     <a href="./" aria-label="OSS IQ home" class="flex items-center">
       <img class="h-14 w-auto light:hidden" src="_static/images/ossiq-logo-dark-1.svg" width="197" height="83" alt="">
       <img class="hidden h-14 w-auto light:block" src="_static/images/ossiq-logo-light-1.svg" width="197" height="83" alt="">
     </a>
-    <div class="flex flex-wrap items-center gap-6 font-mono text-[12px] tracking-[0.05em]">
+    <button type="button" popovertarget="mobileMenu" aria-label="Open menu" class="flex cursor-pointer flex-col gap-1.5 rounded-md p-3 text-ink hover:bg-seg md:hidden">
+      <span class="block h-0.75 w-7 rounded bg-current"></span>
+      <span class="block h-0.75 w-7 rounded bg-current"></span>
+      <span class="block h-0.75 w-7 rounded bg-current"></span>
+    </button>
+    <div class="hidden items-center gap-4 font-mono text-[12px] tracking-[0.05em] whitespace-nowrap md:flex lg:gap-6">
       <a href="getting-started.html" class="text-body">DOCS</a>
-      <a href="journal/" class="text-body">BLOG</a>
+      <a href="journal/" class="mr-4 text-body">BLOG</a>
       <a href="https://github.com/ossiq/ossiq" aria-label="ossiq/ossiq on GitHub" class="flex items-center gap-2.5 leading-[1.15] tracking-normal text-ink">
         <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5" transform="rotate(45 12 12)" fill="currentColor"/><g fill="none" class="stroke-bg" stroke-width="1.6" stroke-linecap="round"><path d="M9.5 7.5v9"/><path d="M9.5 9.5c0 2.5 5 1.5 5 4"/></g><circle cx="9.5" cy="7.5" r="1.3" class="fill-bg"/><circle cx="9.5" cy="16.5" r="1.3" class="fill-bg"/><circle cx="14.5" cy="14" r="1.3" class="fill-bg"/></svg>
         <span class="flex flex-col gap-[3px]">
@@ -213,14 +218,34 @@
   </nav>
 </header>
 
+{# The blog's mobile menu as a native popover: opening, Esc and focus return need no script. #}
+<div id="mobileMenu" popover role="dialog" aria-label="Navigation menu" class="h-full max-h-none w-full max-w-none bg-bg text-ink md:hidden">
+  <div class="flex justify-end border-b border-edge px-4 py-3">
+    <button type="button" popovertarget="mobileMenu" popovertargetaction="hide" aria-label="Close menu" class="cursor-pointer rounded-md p-3 hover:bg-seg">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <div class="flex justify-center border-b border-edge py-4">
+    <div role="group" aria-label="Colour theme" class="flex gap-0.5 rounded-full bg-seg p-[3px]">
+      <button type="button" data-theme-set="dark" aria-pressed="true" class="seg">Dark</button>
+      <button type="button" data-theme-set="light" aria-pressed="false" class="seg">Light</button>
+    </div>
+  </div>
+  <nav aria-label="Mobile" class="border-b border-edge py-2">
+    <a href="getting-started.html" class="block px-4 py-3 text-ink hover:bg-seg">Docs</a>
+    <a href="https://github.com/ossiq/ossiq" class="block px-4 py-3 text-ink hover:bg-seg">GitHub</a>
+    <a href="journal/" class="block px-4 py-3 text-ink hover:bg-seg">Blog</a>
+  </nav>
+</div>
+
 <main id="top">
 
-  <section class="mx-auto flex max-w-[1280px] flex-col items-center gap-7 px-8 pt-24 pb-[104px] text-center">
+  <section class="mx-auto flex max-w-[1280px] flex-col items-center gap-5 px-4 pt-8 pb-10 md:gap-6 md:px-8 md:pt-16 md:pb-20 text-center">
     <a href="https://ossiq.pro/scan/" class="inline-flex min-h-10 items-center gap-3 rounded-full border border-yellow bg-card py-1.5 pr-[18px] pl-1.5 font-mono text-[12px] font-bold tracking-[0.08em] text-ink transition-transform duration-200 hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0">
-      <span class="rounded-full bg-yellow px-2.5 py-[5px] text-black">NEW</span>Try OSS IQ online - scan a repo, no install<span class="text-sm text-yellow">→</span>
+      <span class="rounded-full bg-[#ffb800] px-2.5 py-[5px] text-black">NEW</span>Try OSS IQ online - scan a repo, no install<span class="text-sm text-yellow">→</span>
     </a>
-    <h1 class="m-0 max-w-[900px] text-[length:clamp(34px,5.4vw,72px)] leading-[1.06] font-extrabold tracking-[-0.035em] text-ink">Gate What Comes In.<br><span class="text-green">Upgrade What's There.</span></h1>
-    <p class="m-0 max-w-[560px] font-mono text-[length:clamp(14px,1.3vw,16px)] leading-[1.6] text-body">Dependency intelligence for your terminal and your coding agent.</p>
+    <h1 class="m-0 max-w-[900px] text-[length:clamp(34px,5.4vw,72px)] leading-[1.06] font-extrabold tracking-[-0.035em] text-ink">Dependency upgrades<br><span class="text-green">shouldn’t eat your week.</span></h1>
+    <p class="m-0 max-w-[680px] font-mono text-[length:clamp(14px,1.3vw,16px)] leading-[1.6] text-body">Packages inflow gatekeeping, safe and conflict-free versions combination, built-in changelogs review, and test runs at every step.</p>
 
     <div class="w-full max-w-[520px] overflow-hidden rounded-xl border border-edge bg-band text-left">
       <div role="tablist" aria-label="How to run" class="flex gap-5 border-b border-line px-5">
@@ -243,20 +268,20 @@
     </div>
 
     <div class="flex flex-wrap justify-center gap-3">
-      <a href="getting-started.html" class="min-h-11 rounded-full bg-green px-[26px] py-[13px] text-[15px] font-bold text-black hover:text-black hover:opacity-90">Begin Here →</a>
+      <a href="getting-started.html" class="min-h-11 rounded-full bg-green px-[26px] py-[13px] text-[15px] font-bold text-black hover:text-black hover:opacity-90 light:text-white light:hover:text-white">Begin Here →</a>
       <a href="https://github.com/ossiq/ossiq" class="min-h-11 rounded-full border border-line px-[26px] py-[13px] text-[15px] font-medium text-ink">GitHub</a>
     </div>
   </section>
 
-  <section aria-label="What OSS IQ does" class="bg-band py-24">
-    <div class="mx-auto grid max-w-[1120px] grid-cols-[repeat(auto-fit,minmax(min(100%,420px),1fr))] gap-6 px-8">
+  <section aria-label="What OSS IQ does" class="bg-band py-8 md:py-16">
+    <div class="mx-auto grid max-w-[1120px] grid-cols-[repeat(auto-fit,minmax(min(100%,420px),1fr))] gap-4 px-4 md:gap-6 md:px-8">
 
-      <article class="flex flex-col gap-4 rounded-2xl border border-edge bg-card p-8">
+      <article class="flex flex-col gap-3 rounded-2xl border border-edge bg-card p-4 md:gap-4 md:p-7">
         <div class="flex items-center gap-2.5 font-mono text-[12px] font-bold tracking-[0.1em] text-pink"><span class="size-1.5 rounded-full bg-pink"></span>01 · GATE</div>
         <h2 class="m-0 text-[length:clamp(22px,2.2vw,28px)] leading-[1.2] font-bold tracking-[-0.02em] text-ink">Only Good Packages Get In.</h2>
         <p class="m-0 text-[15px] leading-6 text-body">Maintainability and stability signals, typosquatting and release-age checks, plus your own policies - before anything reaches the lockfile.</p>
         <div class="mt-auto overflow-hidden rounded-xl border border-line bg-term">
-          <div role="tablist" aria-label="Gate options" class="flex flex-wrap gap-x-[18px] border-b border-line px-[18px]">
+          <div role="tablist" aria-label="Gate options" class="flex flex-wrap gap-x-3 border-b border-line px-[18px] md:gap-x-[18px]">
             <button type="button" role="tab" id="t-gate-add" aria-controls="p-gate-add" aria-selected="true" class="tab tab-sm">ADD</button>
             <button type="button" role="tab" id="t-gate-info" aria-controls="p-gate-info" aria-selected="false" tabindex="-1" class="tab tab-sm">INFO</button>
             <button type="button" role="tab" id="t-gate-agent" aria-controls="p-gate-agent" aria-selected="false" tabindex="-1" class="tab tab-sm">CODING AGENT</button>
@@ -282,12 +307,12 @@
         <div class="font-mono text-[11px] tracking-[0.1em] text-muted">CLI · INTERACTIVE · AGENT SKILLS · MCP</div>
       </article>
 
-      <article class="flex flex-col gap-4 rounded-2xl border border-edge bg-card p-8">
+      <article class="flex flex-col gap-3 rounded-2xl border border-edge bg-card p-4 md:gap-4 md:p-7">
         <div class="flex items-center gap-2.5 font-mono text-[12px] font-bold tracking-[0.1em] text-green"><span class="size-1.5 rounded-full bg-green"></span>02 · UPGRADE</div>
         <h2 class="m-0 text-[length:clamp(22px,2.2vw,28px)] leading-[1.2] font-bold tracking-[-0.02em] text-ink">Upgrades That Don't Break.</h2>
         <p class="m-0 text-[15px] leading-6 text-body">A solved upgrade path, applied step by step - or all at once in YOLO mode. Changelogs reviewed and your tests run on every step.</p>
         <div class="mt-auto overflow-hidden rounded-xl border border-line bg-term">
-          <div role="tablist" aria-label="Upgrade options" class="flex flex-wrap gap-x-[18px] border-b border-line px-[18px]">
+          <div role="tablist" aria-label="Upgrade options" class="flex flex-wrap gap-x-3 border-b border-line px-[18px] md:gap-x-[18px]">
             <button type="button" role="tab" id="t-up-step" aria-controls="p-up-step" aria-selected="true" class="tab tab-sm">STEP-BY-STEP</button>
             <button type="button" role="tab" id="t-up-yolo" aria-controls="p-up-yolo" aria-selected="false" tabindex="-1" class="tab tab-sm">YOLO</button>
             <button type="button" role="tab" id="t-up-sec" aria-controls="p-up-sec" aria-selected="false" tabindex="-1" class="tab tab-sm">SECURITY ONLY</button>
@@ -317,28 +342,60 @@
     </div>
   </section>
 
-  <section aria-labelledby="results" class="mx-auto flex max-w-[1280px] flex-col items-center gap-10 px-8 py-24 text-center">
+  <section aria-labelledby="results" class="mx-auto flex max-w-[1280px] flex-col items-center gap-5 px-4 py-10 md:gap-8 md:px-8 md:py-16 text-center">
     <h2 id="results" class="m-0 text-[length:clamp(26px,3.2vw,40px)] leading-[1.15] font-bold tracking-[-0.02em] text-ink">Your Agent Stops Guessing.<br><span class="text-muted">You Stop Waiting.</span></h2>
-    <div class="grid w-full max-w-[900px] grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
-      <div class="flex flex-col gap-2.5 rounded-xl border border-line px-5 py-6">
-        <div class="font-mono text-[length:clamp(32px,3.6vw,46px)] leading-none font-bold tracking-[-0.05em] text-green">−60%</div>
+    <div class="grid w-full max-w-[900px] gap-2 md:grid-cols-3 md:gap-4">
+      <div class="flex items-center justify-between gap-4 rounded-xl border border-line px-4 py-3 max-md:text-right md:flex-col md:justify-start md:gap-2.5 md:px-5 md:py-5">
+        <div class="font-mono text-[length:clamp(32px,3.6vw,46px)] leading-none font-bold tracking-[-0.05em] whitespace-nowrap text-green">−60%</div>
         <div class="text-sm text-body">time per update · 96s → 38s</div>
       </div>
-      <div class="flex flex-col gap-2.5 rounded-xl border border-line px-5 py-6">
-        <div class="font-mono text-[length:clamp(32px,3.6vw,46px)] leading-none font-bold tracking-[-0.05em] text-yellow">22 → 8</div>
+      <div class="flex items-center justify-between gap-4 rounded-xl border border-line px-4 py-3 max-md:text-right md:flex-col md:justify-start md:gap-2.5 md:px-5 md:py-5">
+        <div class="font-mono text-[length:clamp(32px,3.6vw,46px)] leading-none font-bold tracking-[-0.05em] whitespace-nowrap text-yellow">22 → 8</div>
         <div class="text-sm text-body">agent turns per update</div>
       </div>
-      <div class="flex flex-col gap-2.5 rounded-xl border border-line px-5 py-6">
-        <div class="font-mono text-[length:clamp(32px,3.6vw,46px)] leading-none font-bold tracking-[-0.05em] text-violet">0</div>
+      <div class="flex items-center justify-between gap-4 rounded-xl border border-line px-4 py-3 max-md:text-right md:flex-col md:justify-start md:gap-2.5 md:px-5 md:py-5">
+        <div class="font-mono text-[length:clamp(32px,3.6vw,46px)] leading-none font-bold tracking-[-0.05em] whitespace-nowrap text-violet">0</div>
         <div class="text-sm text-body">registry lookups by the agent</div>
       </div>
     </div>
     <p class="m-0 max-w-[760px] text-[10px] leading-[1.8] font-bold tracking-[0.2em] text-muted">ROUND 3 BENCHMARK · 28 SEP 2026 · 60 SESSIONS · MEDIANS · <a href="https://github.com/ossiq/ossiq#readme" class="text-body underline">METHOD</a></p>
   </section>
 
+  <section aria-labelledby="start" class="border-t border-line bg-band py-10 md:py-16">
+    <div class="mx-auto flex max-w-[1280px] flex-col items-center gap-4 px-4 md:gap-6 md:px-8 text-center">
+      <h2 id="start" class="m-0 text-[length:clamp(26px,3.2vw,40px)] leading-[1.15] font-bold tracking-[-0.02em] text-ink">Check your project in one command.</h2>
+      <p class="m-0 text-[17px] leading-[1.6] text-body">Free and open source under AGPLv3. Nothing to sign up for.</p>
+      <div class="w-full max-w-[560px] overflow-hidden rounded-xl border border-edge bg-term text-left">
+        <div role="tablist" aria-label="Ways to run OSS IQ" class="flex gap-5 border-b border-line px-5">
+          <button type="button" role="tab" id="t-end-uv" aria-controls="p-end-uv" aria-selected="true" class="tab">UV</button>
+          <button type="button" role="tab" id="t-end-npm" aria-controls="p-end-npm" aria-selected="false" tabindex="-1" class="tab">NPM</button>
+          <button type="button" role="tab" id="t-end-pipx" aria-controls="p-end-pipx" aria-selected="false" tabindex="-1" class="tab">PIPX</button>
+          <button type="button" role="tab" id="t-end-skill" aria-controls="p-end-skill" aria-selected="false" tabindex="-1" class="tab">AGENT SKILL</button>
+        </div>
+        <div role="tabpanel" id="p-end-uv" aria-labelledby="t-end-uv" class="flex items-center justify-between gap-4 px-5 py-3.5">
+          <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>uvx ossiq status</div>
+          <button type="button" data-copy="uvx ossiq status" hidden aria-live="polite" class="min-h-9 shrink-0 cursor-pointer rounded-full border border-line px-3.5 text-[13px] font-bold text-ink hover:border-green">Copy</button>
+        </div>
+        <div role="tabpanel" id="p-end-npm" aria-labelledby="t-end-npm" hidden class="flex items-center justify-between gap-4 px-5 py-3.5">
+          <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>npx @ossiq/cli status</div>
+          <button type="button" data-copy="npx @ossiq/cli status" hidden aria-live="polite" class="min-h-9 shrink-0 cursor-pointer rounded-full border border-line px-3.5 text-[13px] font-bold text-ink hover:border-green">Copy</button>
+        </div>
+        <div role="tabpanel" id="p-end-pipx" aria-labelledby="t-end-pipx" hidden class="flex items-center justify-between gap-4 px-5 py-3.5">
+          <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>pipx run ossiq status</div>
+          <button type="button" data-copy="pipx run ossiq status" hidden aria-live="polite" class="min-h-9 shrink-0 cursor-pointer rounded-full border border-line px-3.5 text-[13px] font-bold text-ink hover:border-green">Copy</button>
+        </div>
+        <div role="tabpanel" id="p-end-skill" aria-labelledby="t-end-skill" hidden class="flex items-center justify-between gap-4 px-5 py-3.5">
+          <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>ossiq install skills</div>
+          <button type="button" data-copy="ossiq install skills" hidden aria-live="polite" class="min-h-9 shrink-0 cursor-pointer rounded-full border border-line px-3.5 text-[13px] font-bold text-ink hover:border-green">Copy</button>
+        </div>
+      </div>
+      <a href="getting-started.html" class="min-h-11 rounded-full bg-green px-[26px] py-[13px] text-[15px] font-bold text-black hover:text-black hover:opacity-90 light:text-white light:hover:text-white">Start here</a>
+    </div>
+  </section>
+
 </main>
 
-<footer class="mx-auto flex max-w-[1120px] flex-wrap justify-between gap-4 px-8 pt-[72px] pb-10 font-mono text-[11px] tracking-[0.05em] text-muted">
+<footer class="mx-auto flex max-w-[1120px] flex-wrap justify-between gap-4 px-4 py-6 md:px-8 md:pt-12 md:pb-8 font-mono text-[11px] tracking-[0.05em] text-muted">
   <span>© 2026 OSS IQ DEV SL · FREE UNDER AGPLv3</span>
   <nav aria-label="Footer" class="flex flex-wrap gap-6">
     <a href="getting-started.html" class="text-body">DOCS</a>
@@ -348,28 +405,7 @@
   </nav>
 </footer>
 
-<script>
-/* Latest release tag for the nav repo link — the same endpoint the docs theme calls. Failure
-   (offline, GitHub's unauthenticated rate limit) just leaves the version hidden. */
-(function(){
-  var row=document.getElementById('repoVersionRow');
-  var el=document.getElementById('repoVersion');
-  if(!row || !el)return;
-  var show=function(v){
-    el.textContent=v;
-    row.hidden=false;
-  };
-  try{var c=sessionStorage.getItem('ossiq-latest');if(c){show(c);return}}catch(e){}
-  fetch('https://api.github.com/repos/ossiq/ossiq/releases/latest')
-    .then(function(r){return r.ok?r.json():null})
-    .then(function(j){
-      if(!j||!j.tag_name)return;
-      show(j.tag_name);
-      try{sessionStorage.setItem('ossiq-latest',j.tag_name)}catch(e){}
-    })
-    .catch(function(){});
-})();
-</script>
+{% include "partials/repo_version.html" %}
 <script type="module" src="/_static/landing/landing.js?v={{ landing_js_version }}"></script>
 </body>
 </html>
