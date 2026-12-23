@@ -14,17 +14,19 @@
 
 /* The file names say which mode the logo is for, not which background it suits: "light" is the
    dark-ink logo for the white header, "dark" is the white logo for the black one. The site's own
-   scheme picks the file, not the OS preference, because the palette in conf.py does not follow it. */
+   scheme picks the file, not the OS preference, because the palette in conf.py does not follow it.
+   The artwork fills x 13-184, y 16-73 of the 197x83 canvas; the box is that area at 0.5254 px per
+   unit (90x30), and the offset and size crop the padding away. Re-measure both if the files change. */
 .md-header__inner .md-logo::after {
     content: '';
     display: block;
-    width: 120px;
-    height: 22px;
-    background: url('/_static/images/oss-iq-logo-light.svg') no-repeat left center / contain;
+    width: 90px;
+    height: 30px;
+    background: url('/_static/images/ossiq-logo-light-1.svg') no-repeat -6.83px -8.41px / 103.5px 43.6px;
 }
 
 [data-md-color-scheme="slate"] .md-header__inner .md-logo::after {
-    background-image: url('/_static/images/oss-iq-logo-dark.svg');
+    background-image: url('/_static/images/ossiq-logo-dark-1.svg');
 }
 /* Subtitle: inject "Dependencies Intelligence" after the logo text */
 

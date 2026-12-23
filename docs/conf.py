@@ -64,7 +64,7 @@ pygments_style = "sphinx"
 
 html_theme = "sphinx_immaterial"
 html_title = "OSS IQ"
-html_logo = "img/oss-iq-logo-light.svg"
+html_logo = "_static/images/ossiq-logo-light-1.svg"
 html_favicon = "_static/images/favicon/favicon.svg"
 
 html_theme_options = {
