@@ -14,6 +14,7 @@ from typing import Any
 
 import requests
 import requests_cache
+from requests.utils import to_native_string
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,7 @@ COMPRESSION_LEVEL = 6
 """Registry metadata dominates the cache (one npm packument can run to tens of MB) and, being JSON,
 stores at about a fifth of its size at this level."""
 
-CACHE_FORMAT_VERSION = 2
+CACHE_FORMAT_VERSION = 3
 """Kept in the sqlite `user_version`, which requests-cache leaves alone. Raise it when the key or the
 serializer changes. Rows in a file below it were written under other ones, so none can be read again -
 and one written before `login_scoped_key` holds a private response any login would be handed."""
@@ -55,6 +56,12 @@ UPKEEP_LOCK_TIMEOUT_SECONDS = 1.0
 
 LEGACY_CACHE_SIDECARS = ("-wal", "-shm", "-journal")
 """Files sqlite may keep next to a database, removed along with it."""
+
+LOGIN_DIGEST_HEADER = "X-Ossiq-Login"
+"""Put on the stored copy of a request only, after it was sent, so it never goes over the wire.
+requests-cache stores `Authorization` as `REDACTED`, and its `Vary` check rebuilds the stored request's key:
+without this digest that key names no login, never matches the live one, and every response that varies
+is downloaded again."""
 
 
 def trim_vary_header(response: requests.Response) -> bool:
@@ -88,10 +95,31 @@ def login_scoped_key(request: requests.PreparedRequest, **kwargs: Any) -> str:
         The key under which the response is stored and looked up.
     """
     key = requests_cache.create_key(request, **kwargs)
-    login = request.headers.get("Authorization")
+    login = login_digest(request)
     if not login:
         return key
     return hashlib.sha256(f"{key}\n{login}".encode()).hexdigest()
+
+
+def login_digest(request: requests.PreparedRequest) -> str | None:
+    """The login a request was made with, as a digest that survives requests-cache's redaction.
+
+    Returns:
+        The stored request's LOGIN_DIGEST_HEADER, else a digest of the live `Authorization` header; None
+        for a request made without a login.
+    """
+    if digest := request.headers.get(LOGIN_DIGEST_HEADER):
+        return to_native_string(digest)
+    login = request.headers.get("Authorization")
+    if not login:
+        return None
+    return hashlib.sha256(login.encode() if isinstance(login, str) else login).hexdigest()
+
+
+def record_login(request: requests.PreparedRequest) -> None:
+    """Mark a sent request with its login digest, before its `Authorization` header is redacted or dropped."""
+    if digest := login_digest(request):
+        request.headers[LOGIN_DIGEST_HEADER] = digest
 
 
 def redact_redirect_hops(response: requests.Response) -> None:
@@ -102,6 +130,8 @@ def redact_redirect_hops(response: requests.Response) -> None:
     its token written to disk with the hop.
     """
     for hop in response.history:
+        # The Vary check keys the last hop's request, so it must still name its login.
+        record_login(hop.request)
         for name in requests_cache.DEFAULT_IGNORED_PARAMS:
             hop.request.headers.pop(name, None)
 
@@ -113,6 +143,7 @@ def prepare_for_cache(response: requests.Response) -> bool:
         False for a bulk answer that still leaves a name pending; otherwise True, and the method, status and
         URL rules decide.
     """
+    record_login(response.request)
     redact_redirect_hops(response)
     return trim_vary_header(response) and not bulk_answer_pending(response)
 
