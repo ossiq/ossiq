@@ -249,7 +249,7 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `pip-constrained` | `requirements.txt` with `-c constraints.txt` and `idna>=3.4`; `constraints.txt` caps `idna<3.8` | pip intersects a `-c` range with every requirement: the scan takes 3.7 as installed and recommends nothing past the cap |
 | `pylock` | `pyproject.toml` and `pylock.toml` with `idna>=3.0`, `urllib3~=1.26.5` | a project OSS IQ can scan but not change |
 | `npm-upgrade`, `pnpm-upgrade` | `semver ^5.7.1` (CVE), `escape-string-regexp ^4.0.0`; `test.js` and `fix/test.js` | two upgrade steps: one that passes, one that breaks the test at the latest tier |
-| `uv-upgrade` | `idna~=3.4` (CVE), `packaging~=21.3`; `check.py` and `fix/check.py` | the same two steps for uv |
+| `uv-upgrade` | `idna~=3.4` (CVE), `packaging~=21.3`; `[tool.uv] constraint-dependencies` caps `pyparsing<=3.3.3`, which packaging 21 brings; `check.py` and `fix/check.py` | the same two steps for uv; the cap keeps a new pyparsing release from adding a third |
 | `mixed` | an npm and a uv project in one directory | `--registry-type` |
 | `empty` | nothing | "Unable to identify Package Manager", and the `install` commands |
 
@@ -299,6 +299,9 @@ the new range), then check each claim against the registry before writing it int
 docker run --rm -v "$PWD/qa/smoke/projects/NAME":/work -w /work ossiq-qa \
   sh -c 'npm install --package-lock-only --ignore-scripts'   # or: uv lock
 ```
+
+If a case counts upgrade steps, cap the project's transitive packages (`uv-upgrade` does it with
+`constraint-dependencies`): otherwise their next release adds a step once its cooldown is over.
 
 Don't use uv's `--exclude-newer`: it ends up in `uv.lock`, where OSS IQ reads it as a release
 cutoff. `tests/test_smoke_matrix.py` checks that every project's lockfile still satisfies its
