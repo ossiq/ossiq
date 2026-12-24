@@ -9,7 +9,8 @@
 OSS IQ maps the blast radius of a dependency upgrade before you make it: everything the new
 version moves across your dependency graph. It checks each package's version drift, CVEs and
 maintenance health, then gives you or your coding agent a deterministic, solver-backed update
-plan. `ossiq apply` writes the plan and rolls back if the install fails.
+plan. `ossiq upgrade all` installs it one step at a time, runs your tests after each step, and
+rolls back a step that fails.
 
 Audit tools such as `npm audit` list the CVEs already in your tree, and Dependabot opens a pull
 request for every update. OSS IQ answers what neither does: can you move this dependency, and
@@ -57,7 +58,7 @@ installs from PyPI and sits outside that chain.
 | What state is my project in? | `ossiq status` | Version drift, CVEs and maintenance health for every direct and transitive dependency |
 | Is this package worth depending on? | `ossiq info requests` | One package inside your project: drift, CVEs, tree path, peer requirements |
 | Is it safe to add right now? | `ossiq add requests` | A quality gate in front of `npm install`, `pnpm add` and `uv add`. It installs the recommended version after you confirm (or with `--yes`), and critical warnings block the add. `ossiq check requests` gives the verdict alone |
-| What can I upgrade without breaking the tree? | `ossiq plan`, then `ossiq apply` | `plan` previews what the solver would update and writes nothing. `apply` writes it after you confirm, and rolls back if the install fails |
+| What can I upgrade without breaking the tree? | `ossiq upgrade plan`, then `ossiq upgrade all` | `upgrade plan` lists the steps the solver would take and writes nothing. `upgrade all` asks once, then installs one step at a time, runs your tests after each, and rolls back a step that fails |
 | Can my coding agent do all of this? | `ossiq install skills` | The same checks for Claude Code, OpenAI Codex and GitHub Copilot: see [Use with coding agents](#use-with-coding-agents) |
 
 To share a scan or gate CI on it, write a report:
@@ -67,7 +68,7 @@ ossiq html --output report.html # a self-contained HTML report to share
 ossiq export --output scan.json # versioned JSON for CI gates
 ```
 
-Every command except `install skills` takes an optional project path (default: `.`). Every
+Every command except `install skills` and `uninstall skills` takes an optional project path (default: `.`). Every
 option is in the [reference](https://ossiq.dev/reference.html).
 
 ## Use with coding agents
@@ -88,9 +89,18 @@ ossiq install skills claude     # or one: claude, codex, copilot
 npx skills add ossiq/ossiq      # only the skills, for any agent that skills.sh supports
 ```
 
-Ask for a skill by name to be sure the agent uses it: `/ossiq-add` in Claude Code, or "use the ossiq-add skill"
-in another agent. OSS IQ tests each skill that way, in Claude Code and Codex. Whether an agent picks a skill up on its own depends
-on its model. Skills from `npx skills add` run a bare `ossiq`, so it must be on your `PATH`.
+Then ask for a skill by name, and give your test command:
+
+```text
+/ossiq-add Add the `request` package to this project.
+/ossiq-upgrade Update this project's dependencies. Its tests run with `npm test`.
+```
+
+That is `/ossiq-upgrade` in Claude Code, or "Use the ossiq-upgrade skill." in another agent. OSS IQ tests
+each skill that way, in Claude Code and Codex. Whether an agent picks a skill up on its own depends on its
+model. Skills from `npx skills add` run a bare `ossiq`, so it must be on your `PATH`. What each skill runs,
+and what the agent asks you back, are in
+[Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html).
 
 The skills only advise. To make the agent use OSS IQ, install the hook in your project. It denies raw
 package-manager commands and manifest edits in Claude Code, Codex and Copilot, for npm, pnpm and uv:
@@ -99,14 +109,16 @@ package-manager commands and manifest edits in Claude Code, Codex and Copilot, f
 ossiq install hooks             # in the project directory
 ```
 
+To remove it all, run `ossiq uninstall skills`, and `ossiq uninstall hooks` in each project.
+
 All three tools get the skills. Claude Code and Codex also get a local MCP server (`ossiq mcp`)
 with four read-only tools:
 
 | Tool | Answers |
 |---|---|
 | `ossiq_check` | May I add this package? Allow, warn or block, without scanning the project. |
-| `ossiq_evaluate_dependency` | Should I add this package, and at which version? |
-| `ossiq_evaluate_updates` | Which existing dependencies should I update, and in what order? |
+| `ossiq_evaluate_dependency` | How healthy is this package, installed or not, and at which version should I add it? |
+| `ossiq_evaluate_updates` | Which direct dependencies should I update, and what is the `next_action` of each? |
 | `ossiq_update_context` | What breaks if I move this package to a specific version, and is there a better one? |
 
 ## Supported ecosystems
@@ -139,6 +151,7 @@ See [Private registries](https://ossiq.dev/private-registries/index.html), and w
 ## Documentation
 
 - [Getting started](https://ossiq.dev/getting-started.html)
+- [Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html)
 - [Set a supply-chain policy](https://ossiq.dev/how-to/set-a-supply-chain-policy.html)
 - [Upgrade one package at a time](https://ossiq.dev/how-to/upgrade-step-by-step.html)
 - [Private registries](https://ossiq.dev/private-registries/index.html): Artifactory, Nexus, GitHub Packages,

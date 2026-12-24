@@ -7,7 +7,7 @@ description: "Why OSS IQ reports what it reports, in the order of a run: what st
 
 These pages explain why OSS IQ reports what it reports. Read them before you trust a
 recommendation in CI or hand it to a coding agent. They follow the order of a run: what `status`
-measures, how `plan` picks an update, and what `apply` writes.
+measures, how `upgrade plan` picks an update, and what `ossiq upgrade` writes.
 
 Start with [The update pyramid](../recommendations/update-pyramid.md), which shows the five update
 strategy tiers in one diagram. For flags and fields, see the [reference](../reference.md). For
@@ -34,7 +34,7 @@ constraint-provenance
 
 ## How OSS IQ picks an update
 
-OSS IQ picks at most one target version for each direct dependency, and `plan` lists the result.
+OSS IQ picks at most one target version for each direct dependency, and `upgrade plan` lists the result.
 
 | Page | What it answers |
 |---|---|
@@ -61,11 +61,11 @@ cooldown
 
 ## What OSS IQ writes
 
-`apply` is the only command that changes your manifest and lockfile.
+`ossiq upgrade` and `ossiq add` are the only commands that change your manifest and lockfile.
 
 | Page | What it answers |
 |---|---|
-| [The cycle: `status` → `plan` → `apply`](../recommendations/the-cycle.md) | What each command reads and writes, how `apply` writes, the two prompts, and convergence |
+| [The cycle: `status` → `upgrade plan` → `upgrade`](../recommendations/the-cycle.md) | What each command reads and writes, how a step is written, what `upgrade all` asks, and convergence |
 
 ```{toctree}
 :hidden:

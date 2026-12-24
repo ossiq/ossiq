@@ -97,7 +97,7 @@ two tiers, verified output:
 | `pydantic` | `>=2.0.0` | 2.12.5 | no target | **2.13.5** |
 | `scikit-learn` | `<2.0.0` | 1.8.0 | no target | **1.9.1** |
 
-`ossiq plan` at `security` closes with `4 more updates available under --update-strategy
+`ossiq upgrade plan` at `security` closes with `4 more updates available under --update-strategy
 standard.` — the tier reports what it withheld and names the cheapest tier that would move it. In
 `status --full` the same fact arrives per package, as the `↳` row under `Withheld by strategy`.
 
@@ -107,8 +107,8 @@ standard.` — the tier reports what it withheld and names the cheapest tier tha
 |---|---|---|
 | `security` | Drift and maintenance debt accumulate invisibly; a package with only low-EPSS CVEs is never moved at all. At `security` and `deprecation` alike, the transitive solver also skips transitive packages that have no CVE. A `--strategy-override` on a direct package doesn't change that, and one on a transitive package exempts only that package. | "N more updates available under…" footer; packages sit at `Withheld by strategy`, whose `↳` row names the lowest tier that would move them |
 | `deprecation` | The same minimal-diff risk, now resting on maintenance evidence that may never have been gathered — see [Partial data](partial-data.md). | Silent: an unassessed package simply carries no `end_of_life` motive |
-| `standard` | Packages whose only newer releases sit outside the declared range are recommended but **not written** — the default tier proposes changes it will not apply. | *Requires constraint widening* block in `plan` |
-| `latest` | Authorizes rewriting declared ranges. That range was a decision someone made, possibly encoding an incompatibility OSS IQ cannot see. | Second confirmation prompt in `apply` |
+| `standard` | Packages whose only newer releases sit outside the declared range are recommended but **not written** — the default tier proposes changes it will not apply. | *Requires constraint widening* block in `upgrade plan` |
+| `latest` | Authorizes rewriting declared ranges. That range was a decision someone made, possibly encoding an incompatibility OSS IQ cannot see. | A `⚠` on the step, named in the question `upgrade all` asks before it starts |
 | `cutting-edge` | Prereleases enter the candidate set. Cooldown still applies, but a prerelease is by definition unproven. | The picked version itself |
 
 ```{note}

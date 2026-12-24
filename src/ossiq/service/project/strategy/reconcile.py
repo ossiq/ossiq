@@ -17,8 +17,6 @@ from ossiq.strategy.motive import PackageFacts
 from ossiq.strategy.pyramid import UpdateStrategy, withholds_widening
 from ossiq.strategy.targeting import Candidate, StrategySelection
 
-MAX_PEER_ROUNDS = 10
-
 
 @dataclass(frozen=True)
 class TargetDecision:
@@ -152,7 +150,14 @@ def reconcile_peer_targets(
 
     finals = landed()
 
-    for _ in range(MAX_PEER_ROUNDS):
+    def clash(name: str, version: str) -> PeerConflict | None:
+        conflict = find_peer_conflict(name, version, finals, installed, registry, peers_of)
+        if conflict is None and requirement_conflict is not None:
+            conflict = requirement_conflict(name, version, finals, installed)
+        return conflict
+
+    # Each demotion refuses a version not refused before, so the pass always settles within this many rounds.
+    for _ in range(1 + sum(len(d.built.candidates) + 1 for d in decisions)):
         demoted = False
         for decision in decisions:
             record = decision.record
@@ -160,16 +165,14 @@ def reconcile_peer_targets(
             # A pick the plan holds back never lands, so nothing it requires can break.
             if pick is None or landing_version(decision) != pick:
                 continue
-            conflict = find_peer_conflict(record.package_name, pick, finals, installed, registry, peers_of)
-            if conflict is None and requirement_conflict is not None:
-                conflict = requirement_conflict(record.package_name, pick, finals, installed)
+            conflict = clash(record.package_name, pick)
             if conflict is None:
                 continue
             decision.refused[pick] = conflict
-            if requirement_conflict is not None and conflict.requirer != record.package_name:
+            if conflict.requirer != record.package_name:
                 # A sibling that stays put rules out every release past its range at once, not one per round.
                 for candidate in decision.built.candidates:
-                    other = requirement_conflict(record.package_name, candidate.version, finals, installed)
+                    other = clash(record.package_name, candidate.version)
                     if other is not None and other.requirer != record.package_name:
                         decision.refused[candidate.version] = other
             remaining = tuple(c for c in decision.built.candidates if c.version not in decision.refused)

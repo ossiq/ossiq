@@ -23,9 +23,9 @@ while.
 The wait applies to both kinds of dependency:
 
 - **Direct.** OSS IQ recommends the newest release that is at least as old as the cooldown. When
-  every newer release is younger, OSS IQ recommends none, and `plan` lists the package under
+  every newer release is younger, OSS IQ recommends none, and `upgrade plan` lists the package under
   *Held for cooldown*.
-- **Transitive.** The solver penalizes fresh releases, and `plan` withholds any pick that is still
+- **Transitive.** The solver penalizes fresh releases, and `upgrade plan` withholds any pick that is still
   younger than the cooldown.
 
 ## A CVE or end-of-life outranks the wait
@@ -59,7 +59,7 @@ cooldown with `⚠`. pnpm is the exception, as the next section explains.
 
 ## pnpm holds new dependencies to the cooldown
 
-`apply` and `add` run pnpm with the cooldown period as its `minimumReleaseAge`. For each new
+`ossiq upgrade` and `ossiq add` run pnpm with the cooldown period as its `minimumReleaseAge`. For each new
 package, pnpm then picks a release at least that old, where the version range allows one. The plan
 says so in a note after the new-dependencies table, in place of the warning that the package sits
 outside the cooldown. `--cooldown-period 0` turns this off.
@@ -72,8 +72,8 @@ How pnpm treats a package with no old-enough release depends on your own setting
   cooldown if yours is shorter, and pnpm refuses a package with no old-enough release.
 - **A longer `minimumReleaseAge` of your own.** Yours applies.
 
-When pnpm refuses, `apply` or `add` stops and restores `package.json`, `pnpm-lock.yaml` and
-`pnpm-workspace.yaml`. The error points at `--cooldown-period 0`.
+When pnpm refuses, `ossiq add` stops, and `ossiq upgrade` treats the step as a refused install. Both
+restore `package.json`, `pnpm-lock.yaml` and `pnpm-workspace.yaml`. The error points at `--cooldown-period 0`.
 
 The releases the plan installs are exempt from the cooldown age, and so are the releases already
 in your lockfile. OSS IQ adds a `name@version` entry to `minimumReleaseAgeExclude` in
@@ -88,4 +88,4 @@ locked release against the age. pnpm 10 reads the exclude list only from this fi
 
 A strict `minimumReleaseAge` of your own still applies to all of these, because OSS IQ only lifts
 the age it added. The one exception is an `--override` version: OSS IQ exempts it even when your
-rule refuses it, including under `--cooldown-period 0`, and `plan` says so when you pass it.
+rule refuses it, including under `--cooldown-period 0`, and `upgrade plan` says so when you pass it.

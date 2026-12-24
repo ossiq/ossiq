@@ -220,10 +220,10 @@ steps = [
 [[cases]]
 id = "npm-declined"
 project = "npm-semver"
-why = "answering no at the apply prompt changes nothing"
+why = "apply asks before it starts, so with no terminal to answer at and no --yes it stops and changes nothing"
 covers = ["TC-U18"]
 steps = [
-  { run = ["ossiq", "apply", "."], stdin = "n\n", output = { has = ["Proceed with"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" } } },
+  { run = ["ossiq", "apply", "."], rc = "nonzero", output = { has = ["Add --yes"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" } } },
 ]
 
 [[cases]]
@@ -505,13 +505,13 @@ steps = [
 [[cases]]
 id = "skills-claude"
 project = "empty"
-why = "the skill and MCP entry are written to HOME without a token, and installing twice changes nothing"
+why = "the skills are written to HOME, the MCP server goes through the agent's CLI without a token, and installing twice changes nothing"
 covers = ["TC-L01", "TC-L02", "TC-L03", "TC-L11"]
 steps = [
   { run = ["ossiq", "install", "skills", "bogus-tool"], rc = "nonzero", output = { has = ["Unknown tool 'bogus-tool'", "claude, codex, copilot, all"] } },
-  { run = ["ossiq", "install", "skills", "claude"], stdout = { has = ["installed ossiq skills for claude", "uvx ossiq"] }, files = { "home/.claude/skills/ossiq-add/SKILL.md" = { has = ["name: ossiq-add", "uvx ossiq check"], lacks = ["{{"] }, "home/.claude/skills/ossiq-upgrade/SKILL.md" = { has = ["name: ossiq-upgrade", "uvx ossiq upgrade start"], lacks = ["{{"] }, "home/.claude/mcp.json" = { has = ['"ossiq"'], lacks = ["OSSIQ_GITHUB_TOKEN"] } } },
-  { run = ["ossiq", "install", "skills", "claude"], files = { "home/.claude/mcp.json" = { once = ['"ossiq": {'] } } },
-  { run = ["ossiq", "install", "skills", "claude", "--dev", "/opt/ossiq-src"], stdout = { has = ["uvx --from /opt/ossiq-src --no-cache ossiq"] }, files = { "home/.claude/mcp.json" = { has = ['"command": "uv"'] } } },
+  { run = ["ossiq", "install", "skills", "claude"], stdout = { has = ["installed ossiq skills for claude", "uvx ossiq", "claude is not on PATH", "claude mcp add --scope user ossiq -- "], lacks = ["OSSIQ_GITHUB_TOKEN"] }, files = { "home/.claude/skills/ossiq-add/SKILL.md" = { has = ["name: ossiq-add", "uvx ossiq check"], lacks = ["{{"] }, "home/.claude/skills/ossiq-upgrade/SKILL.md" = { has = ["name: ossiq-upgrade", "uvx ossiq upgrade start"], lacks = ["{{"] } } },
+  { run = ["ossiq", "install", "skills", "claude"], files = { "home/.claude/skills/ossiq-add/SKILL.md" = { once = ["name: ossiq-add"] } } },
+  { run = ["ossiq", "install", "skills", "claude", "--dev", "/opt/ossiq-src"], stdout = { has = ["uvx --from /opt/ossiq-src --no-cache ossiq", "-- uv run --project /opt/ossiq-src ossiq mcp"] } },
   { run = ["ossiq", "install", "skills", "claude", "--via", "npx"], stdout = { has = ["npx --yes @ossiq/cli"] } },
   { run = ["ossiq", "install", "skills", "claude", "--dev", "/opt/ossiq-src", "--via", "npx"], rc = "nonzero", output = { has = ["cannot be combined"] } },
 ]
@@ -626,10 +626,10 @@ steps = [
 [[cases]]
 id = "pnpm-declined"
 project = "pnpm-semver"
-why = "answering no at the apply prompt changes nothing"
+why = "apply asks before it starts, so with no terminal to answer at and no --yes it stops and changes nothing"
 covers = ["TC-U18"]
 steps = [
-  { run = ["ossiq", "apply", "."], stdin = "n\n", output = { has = ["Proceed with"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" } } },
+  { run = ["ossiq", "apply", "."], rc = "nonzero", output = { has = ["Add --yes"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" } } },
 ]
 
 [[cases]]
@@ -709,7 +709,7 @@ covers = ["TC-G03", "TC-C01", "TC-L08"]
 steps = [
   { run = ["ossiq", "status", "."], stdout = { has = ["Registry: PYPI", "idna", "urllib3"] } },
   { run = ["ossiq", "status", "--format", "agent", "."], stdout = { json = true, has = ['"registry": "pypi"'] } },
-  { run = ["ossiq", "plan", "."], stdout = { has = ["pip-classic", "idna", "urllib3"] } },
+  { run = ["ossiq", "plan", "."], stdout = { has = ["idna 3.4 →", "urllib3 1.26.5 →"] }, stderr = { has = ["`ossiq plan` is deprecated; use `ossiq upgrade plan`"] } },
   { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { idna = { installed_version = { equals = "3.4" }, recommended_version = { at_least = "3.7" } }, urllib3 = { installed_version = { equals = "1.26.5" }, recommended_version = { at_least = "1.26.20" } } } },
 ]
 
@@ -725,12 +725,12 @@ steps = [
 [[cases]]
 id = "pip-declined"
 project = "pip-pinned"
-why = "answering no at the apply prompt installs nothing and leaves requirements.txt alone"
+why = "apply asks before it starts, so with no terminal to answer at and no --yes it installs nothing and leaves requirements.txt alone"
 covers = ["TC-U18"]
 steps = [
   { run = ["python", "-m", "venv", ".venv"] },
   { run = [".venv/bin/pip", "install", "--quiet", "idna==3.4", "urllib3==1.26.5"] },
-  { run = ["ossiq", "apply", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, stdin = "n\n", output = { has = ["Proceed with"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } }, declared = { idna = { equals = "==3.4" } } },
+  { run = ["ossiq", "apply", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, rc = "nonzero", output = { has = ["Add --yes"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } }, declared = { idna = { equals = "==3.4" } } },
 ]
 
 [[cases]]
@@ -777,25 +777,29 @@ steps = [
 ]
 
 [[cases]]
-id = "pip-upgrade-refused"
+id = "pip-upgrade-happy"
 project = "pip-pinned"
-why = "upgrade start says pip projects are not supported yet and leaves no session behind"
-covers = ["GH-179"]
+why = "a pip project takes part in an upgrade session: start queues both pins, apply installs the first into the venv and requirements.txt, and abort puts the venv and the file back"
+covers = ["GH-179", "GH-196"]
 steps = [
-  { run = ["ossiq", "upgrade", "start", "."], rc = "nonzero", output = { has = ["does not support pip-classic projects"] } },
+  { run = ["python", "-m", "venv", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "idna==3.4", "urllib3==1.26.5"] },
+  { run = ["ossiq", "upgrade", "start", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, stdout = { has = ["Upgrade: step 1 of 2", "PENDING"] } },
+  { run = ["ossiq", "upgrade", "apply", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, stdout = { has = ["AWAITING_REVIEW"] } },
+  { run = ["ossiq", "upgrade", "abort", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } }, declared = { idna = { equals = "==3.4" }, urllib3 = { equals = "==1.26.5" } } },
   { run = ["ossiq", "upgrade", "status", "."], rc = "nonzero", output = { has = ["No upgrade session in this project"] } },
 ]
 
 [[cases]]
 id = "pylock-scan"
 project = "pylock"
-why = "a pyproject.toml with a pylock.toml is scanned and exported, but apply, add and upgrade refuse and change nothing"
+why = "a pyproject.toml with a pylock.toml is scanned and exported, but plan, apply, add and upgrade refuse and change nothing"
 covers = ["TC-G03", "GH-179"]
 steps = [
   { run = ["ossiq", "status", "."], stdout = { has = ["Registry: PYPI", "idna", "urllib3"] } },
-  { run = ["ossiq", "plan", "."], stdout = { has = ["idna", "urllib3"] } },
+  { run = ["ossiq", "plan", "."], rc = "nonzero", output = { has = ["does not support pylock projects"] } },
   { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { idna = { installed_version = { equals = "3.4" }, recommended_version = { at_least = "3.7" } } } },
-  { run = ["ossiq", "apply", "--yes", "."], rc = "nonzero", output = { has = ["not yet supported for pylock"] } },
+  { run = ["ossiq", "apply", "--yes", "."], rc = "nonzero", output = { has = ["does not support pylock projects"] } },
   { run = ["ossiq", "add", "attrs", "."], stdin = "y\n", rc = "nonzero", output = { has = ["not yet supported for pylock"] } },
   { run = ["ossiq", "upgrade", "start", "."], rc = "nonzero", output = { has = ["does not support pylock projects"] } },
 ]
@@ -812,28 +816,34 @@ steps = [
 [[cases]]
 id = "npm-apply-fails"
 project = "npm-semver"
-why = "when npm cannot install, apply says so and puts the manifest and lockfile back"
+why = "when npm cannot install, apply stops at the first step and says so (exit 3) and puts the manifest and lockfile back"
 covers = ["TC-U21"]
 steps = [
-  { run = ["ossiq", "apply", "--yes", "."], env = { npm_config_registry = "http://127.0.0.1:9", npm_config_fetch_retries = "0", OSSIQ_NPM_REGISTRY_URL = "https://registry.npmjs.org" }, rc = 1, output = { has = ["Update Failed"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" }, ms = { equals = "^2.0.0" } } },
+  { run = ["ossiq", "apply", "--yes", "."], env = { npm_config_registry = "http://127.0.0.1:9", npm_config_fetch_retries = "0", OSSIQ_NPM_REGISTRY_URL = "https://registry.npmjs.org" }, rc = 3, output = { has = ["stopped at step 1", "Update Failed"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" }, ms = { equals = "^2.0.0" } } },
+  { run = ["ossiq", "upgrade", "abort", "."] },
+  { run = ["ossiq", "upgrade", "status", "."], rc = "nonzero", output = { has = ["No upgrade session in this project"] } },
 ]
 
 [[cases]]
 id = "pnpm-apply-fails"
 project = "pnpm-semver"
-why = "when pnpm cannot install, apply says so and leaves the manifest and lockfile as they were"
+why = "when pnpm cannot install, apply stops at the first step and says so (exit 3) and leaves the manifest and lockfile as they were"
 covers = ["TC-U21"]
 steps = [
-  { run = ["ossiq", "apply", "--yes", "."], env = { npm_config_registry = "http://127.0.0.1:9", npm_config_fetch_retries = "0", OSSIQ_NPM_REGISTRY_URL = "https://registry.npmjs.org" }, rc = 1, output = { has = ["Update Failed"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" }, ms = { equals = "^2.0.0" } } },
+  { run = ["ossiq", "apply", "--yes", "."], env = { npm_config_registry = "http://127.0.0.1:9", npm_config_fetch_retries = "0", OSSIQ_NPM_REGISTRY_URL = "https://registry.npmjs.org" }, rc = 3, output = { has = ["stopped at step 1", "Update Failed"] }, locked = { semver = { equals = "5.7.1" }, ms = { equals = "2.0.0" } }, declared = { semver = { equals = "^5.7.1" }, ms = { equals = "^2.0.0" } } },
+  { run = ["ossiq", "upgrade", "abort", "."] },
+  { run = ["ossiq", "upgrade", "status", "."], rc = "nonzero", output = { has = ["No upgrade session in this project"] } },
 ]
 
 [[cases]]
 id = "uv-apply-fails"
 project = "uv-ranges"
-why = "when uv cannot lock, apply says so and restores pyproject.toml and uv.lock"
+why = "when uv cannot lock, apply stops at the first step and says so (exit 3) and restores pyproject.toml and uv.lock"
 covers = ["TC-U21"]
 steps = [
-  { run = ["ossiq", "apply", "--yes", "."], env = { UV_OFFLINE = "1" }, rc = 1, output = { has = ["Update Failed"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } }, declared = { idna = { equals = ">=3.0" }, urllib3 = { equals = "~=1.26.5" } } },
+  { run = ["ossiq", "apply", "--yes", "."], env = { UV_OFFLINE = "1" }, rc = 3, output = { has = ["stopped at step 1", "Update Failed"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } }, declared = { idna = { equals = ">=3.0" }, urllib3 = { equals = "~=1.26.5" } } },
+  { run = ["ossiq", "upgrade", "abort", "."] },
+  { run = ["ossiq", "upgrade", "status", "."], rc = "nonzero", output = { has = ["No upgrade session in this project"] } },
 ]
 
 # ---------------------------------------------------------------------------
@@ -852,10 +862,10 @@ steps = [
 [[cases]]
 id = "uv-declined"
 project = "uv-ranges"
-why = "answering no at the apply prompt changes nothing"
+why = "apply asks before it starts, so with no terminal to answer at and no --yes it stops and changes nothing"
 covers = ["TC-U18"]
 steps = [
-  { run = ["ossiq", "apply", "."], stdin = "n\n", output = { has = ["Proceed with"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } }, declared = { urllib3 = { equals = "~=1.26.5" } } },
+  { run = ["ossiq", "apply", "."], rc = "nonzero", output = { has = ["Add --yes"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } }, declared = { urllib3 = { equals = "~=1.26.5" } } },
 ]
 
 # ---------------------------------------------------------------------------
@@ -1258,6 +1268,95 @@ steps = [
   { run = ["ossiq", "upgrade", "changelog", "--format", "agent", "."], stdout = { json = true, has = ['"changelogs"'] } },
 ]
 
+[[cases]]
+id = "npm-upgrade-all"
+project = "npm-upgrade"
+why = "upgrade all --yes runs both steps without stopping: the first is kept, the second fails the tests and is rolled back and skipped with its reason, the session is gone, and the exit is 3"
+covers = ["GH-183", "GH-196"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--update-strategy", "latest", "--test-command", "node test.js", "."], rc = 3, stdout = { has = ["Upgrade: finished", "1 of 2 steps kept, 1 skipped", "tests failed (exit 1); rolled back"] }, locked = { semver = { at_least = "7.0.0" }, escape-string-regexp = { equals = "4.0.0" } }, declared = { escape-string-regexp = { equals = "^4.0.0" } } },
+  { run = ["ossiq", "upgrade", "status", "."], rc = "nonzero", output = { has = ["No upgrade session in this project"] } },
+]
+
+[[cases]]
+id = "npm-upgrade-all-clean"
+project = "npm-upgrade"
+why = "a run in which every step is kept exits 0, and the old name for it still works and says it is the old name"
+covers = ["GH-183", "GH-196"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq", "apply", "--yes", "--test-command", "node test.js", "."], stdout = { has = ["1 of 1 steps kept."] }, stderr = { has = ["`ossiq apply` is deprecated; use `ossiq upgrade all`"] }, locked = { semver = { at_least = "5.7.2", below = "6.0.0" }, escape-string-regexp = { equals = "4.0.0" } } },
+]
+
+[[cases]]
+id = "pnpm-upgrade-all"
+project = "pnpm-upgrade"
+why = "upgrade all --yes --format agent prints one JSON document: the kept step, the skipped one with its note, and exit 3"
+covers = ["GH-183", "GH-196"]
+steps = [
+  { run = ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"] },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--format", "agent", "--update-strategy", "latest", "--test-command", "node test.js", "."], rc = 3, stdout = { json = true, has = ['"outcome": "FINISHED"', '"needs_attention": true', '"completed": 1', '"skipped": 1', '"status": "SKIPPED"', '"note": "tests failed (exit 1); rolled back"'] }, locked = { semver = { at_least = "7.0.0" }, escape-string-regexp = { equals = "4.0.0" } }, declared = { escape-string-regexp = { equals = "^4.0.0" } } },
+]
+
+[[cases]]
+id = "uv-upgrade-all"
+project = "uv-upgrade"
+why = "upgrade all --yes keeps idna, rolls packaging back when check.py fails, and leaves uv.lock with the kept move only"
+covers = ["GH-183", "GH-196"]
+steps = [
+  { run = ["uv", "sync", "--frozen"] },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--update-strategy", "latest", "--test-command", "uv run --frozen python check.py", "."], rc = 3, stdout = { has = ["1 of 2 steps kept, 1 skipped", "tests failed (exit 1); rolled back"] }, locked = { idna = { at_least = "3.7" }, packaging = { equals = "21.3" } }, declared = { packaging = { equals = "~=21.3" } } },
+]
+
+[[cases]]
+id = "pip-upgrade-all"
+project = "pip-pinned"
+why = "upgrade all --yes on a pip project: the step whose tests fail is put back in the venv and in requirements.txt (idna), the other is kept (urllib3)"
+covers = ["GH-183", "GH-196"]
+steps = [
+  { run = ["python", "-m", "venv", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "idna==3.4", "urllib3==1.26.5"] },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--test-command", "pip list --format=freeze | grep -qx idna==3.4", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, rc = 3, stdout = { has = ["1 of 2 steps kept, 1 skipped", "tests failed (exit 1); rolled back"] }, locked = { idna = { equals = "3.4" }, urllib3 = { at_least = "1.26.20" } }, declared = { idna = { equals = "==3.4" }, urllib3 = { pinned = true, changed = true } } },
+]
+
+[[cases]]
+id = "npm-upgrade-rollback-retry"
+project = "npm-upgrade"
+why = "a rollback that npm could not finish (no registry, an empty cache) can run again: the second one still has the step's snapshot, so package.json is there and node_modules is back at 4.0.0"
+covers = ["GH-196"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq", "upgrade", "start", "--package", "escape-string-regexp", "--update-strategy", "latest", "--test-command", "node test.js", "."] },
+  { run = ["ossiq", "upgrade", "apply", "."], rc = 3, stdout = { has = ["AWAITING_REFACTOR"] }, locked = { escape-string-regexp = { at_least = "5.0.0" } } },
+  { run = ["ossiq", "upgrade", "rollback", "."], env = { npm_config_registry = "http://127.0.0.1:9", npm_config_fetch_retries = "0", npm_config_cache = "/tmp/empty-cache" }, rc = "nonzero", output = { has = ["Update Failed"] }, declared = { escape-string-regexp = { equals = "^4.0.0" } } },
+  { run = ["ossiq", "upgrade", "rollback", "."], stdout = { has = ["PENDING"] }, locked = { escape-string-regexp = { equals = "4.0.0" } }, declared = { escape-string-regexp = { equals = "^4.0.0" } }, files = { "workspace/node_modules/escape-string-regexp/package.json" = { has = ['"version": "4.0.0"'] } } },
+]
+
+[[cases]]
+id = "npm-upgrade-all-stopped-abort"
+project = "npm-upgrade"
+why = "upgrade all stops at step 1 when npm cannot put it back (the test command cuts npm off as it fails), and once npm works again abort reinstalls what was there, though no step was kept"
+covers = ["GH-196"]
+steps = [
+  { run = ["npm", "ci", "--ignore-scripts"] },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--package", "escape-string-regexp", "--update-strategy", "latest", "--test-command", "node test.js || { printf 'registry=http://127.0.0.1:9\nfetch-retries=0\ncache=/tmp/empty-cache\n' > ~/.npmrc; exit 1; }", "."], rc = 3, stdout = { has = ["stopped at step 1", "ossiq upgrade abort"] }, declared = { escape-string-regexp = { equals = "^4.0.0" } }, files = { "workspace/node_modules/escape-string-regexp/package.json" = { lacks = ['"version": "4.0.0"'] } } },
+  { run = ["rm", "/home/qarunner/.npmrc"] },
+  { run = ["ossiq", "upgrade", "abort", "."], locked = { escape-string-regexp = { equals = "4.0.0" } }, files = { "workspace/node_modules/escape-string-regexp/package.json" = { has = ['"version": "4.0.0"'] } } },
+]
+
+[[cases]]
+id = "pip-upgrade-to"
+project = "pip-pinned"
+why = "--to works on a pip project: the trial of each step (pip install --dry-run) installs and writes nothing, and the session moves the one package it aimed at"
+covers = ["GH-196"]
+steps = [
+  { run = ["python", "-m", "venv", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "idna==3.4", "urllib3==1.26.5"] },
+  { run = ["ossiq", "upgrade", "plan", "--to", "idna@>=3.7", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, stdout = { has = ["idna 3.4 →"], lacks = ["urllib3 1.26.5 →"] }, locked = { idna = { equals = "3.4" } } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--to", "idna@>=3.7", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, stdout = { has = ["1 of 1 steps kept"] }, locked = { idna = { at_least = "3.7" }, urllib3 = { equals = "1.26.5" } }, declared = { idna = { pinned = true, changed = true }, urllib3 = { changed = false } } },
+]
+
 # ---------------------------------------------------------------------------
 # Release cutoff: the only fix of a CVE is newer than the package manager allows
 # ---------------------------------------------------------------------------
@@ -1516,6 +1615,19 @@ steps = [
   { run = ["ossiq", "status", "."], rc = "nonzero", output = { has = ["Registry Refused Access", "acme-pypi", "ACME_USER"] } },
   { run = ["ossiq", "status", "."], rc = "nonzero", env = { ACME_USER = "ci", ACME_PASSWORD = "not-the-password" }, output = { has = ["Registry Refused Access", "refused the login from the userinfo of `--extra-index-url` in requirements.txt"] } },
   { run = ["sh", "-c", 'ACME_USER=ci ACME_PASSWORD=acme-pypi-pass ossiq --debug status . > "$HOME/debug.log" 2>&1; grep -qF "[DEBUG]" "$HOME/debug.log" && ! grep -qF acme-pypi-pass "$HOME/debug.log"'] },
+]
+
+[[cases]]
+id = "private-pip-rollback"
+project = "private-pip"
+scenario = "private-pypi"
+why = "a rolled back pip step is put back from the index requirements.txt names, login and trusted host included: the default index has never heard of the package"
+covers = ["GH-196"]
+add_files = { "requirements.txt" = "--extra-index-url http://${ACME_USER}:${ACME_PASSWORD}@acme-pypi:8080/simple\n--trusted-host acme-pypi\nacme-moves==1.0.0\n" }
+steps = [
+  { run = ["python", "-m", "venv", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "-r", "requirements.txt"], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", ACME_USER = "ci", ACME_PASSWORD = "acme-pypi-pass" }, locked = { acme-moves = { equals = "1.0.0" } } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--override", "acme-moves==1.1.0", "--test-command", "pip list --format=freeze | grep -qx acme-moves==1.0.0", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", ACME_USER = "ci", ACME_PASSWORD = "acme-pypi-pass" }, rc = 3, stdout = { has = ["0 of 1 steps kept, 1 skipped", "tests failed (exit 1); rolled back"] }, locked = { acme-moves = { equals = "1.0.0" } }, declared = { acme-moves = { equals = "==1.0.0" } } },
 ]
 
 # GH-124: one Nexus Repository group serves every package, the "company registry" layout. Nexus needs a

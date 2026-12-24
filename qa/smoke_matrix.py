@@ -17,7 +17,7 @@ last release is the one in the project, or a version the step itself forces.
 Every step also gets four checks no case has to ask for: the exit code, no Python traceback,
 `status` / `plan` / `export` / `info` and the `upgrade` subcommands that only read leave the manifest
 and lockfile byte-identical, and after a command that writes (`apply`, `add`, `upgrade apply`,
-`rollback`, `skip`, `abort`) every direct dependency is locked at a version its declared spec admits.
+`upgrade all`, `rollback`, `skip`, `abort`) every direct dependency is locked at a version its declared spec admits.
 
 Usage:
 
@@ -97,11 +97,23 @@ GUARDED_FILES = (
     "requirements.txt",
     ".ossiq.yaml",
 )
-# `upgrade apply` is `apply`; the others write the manifest and lockfile too (rollback, skip and abort
-# restore them, the menu can do any of it). `start`, `status`, `test`, `continue` and `finish` only read.
+# `upgrade apply` is `apply`, and `upgrade all` runs it for every step; the others write the manifest and
+# lockfile too (rollback, skip and abort restore them, the menu can do any of it). `start`, `status`,
+# `test`, `continue` and `finish` only read.
 # The three skill names are the scripted agents of qa/skill_policy.py: they install and upgrade.
 MUTATING_COMMANDS = frozenset(
-    {"apply", "add", "rollback", "skip", "abort", "--interactive", "ossiq-add", "ossiq-security", "ossiq-upgrade"}
+    {
+        "apply",
+        "all",
+        "add",
+        "rollback",
+        "skip",
+        "abort",
+        "--interactive",
+        "ossiq-add",
+        "ossiq-security",
+        "ossiq-upgrade",
+    }
 )
 TRACEBACK = "Traceback (most recent call last)"
 NONZERO = "nonzero"

@@ -58,16 +58,22 @@
 - [ ] TC-T03: `status` (no flags) shows all packages including up-to-date ones with no CVEs; table is non-empty on a fully-current project
 - [ ] TC-T07: `plan` renders without crash and shows transitive impact sub-rows (`↳ also updates:` / `✗ no actionable update found`)
 
-## 07 — Plan Command: --pin-all, --rewrite-versions, --override, --ignore ([details](07-plan-apply-command.md))
+## 07 — Upgrade Plan and Upgrade All: --pin-all, --rewrite-versions, --override, --ignore ([details](07-plan-apply-command.md))
 
 - [ ] TC-U01: `--ignore` on status — ignored package has no recommendation; still visible in table
-- [ ] TC-U02: `--ignore` on plan — ignored package absent from plan output
-- [ ] TC-U05: UV NARROWED (`~=`) — `apply` rewrites the `pyproject.toml` specifier to `~=<new_version>`, preserving the operator
-- [ ] TC-U06: UV DECLARED (`>=`) — `apply` leaves the `pyproject.toml` specifier untouched; `uv.lock` still resolves to the recommended version via `uv lock --upgrade-package`
-- [ ] TC-U07: UV `--pin-all` — `apply --pin-all` rewrites every updated direct dependency's specifier to `==<ver>` regardless of original operator
-- [ ] TC-U08: NPM `apply` — rewrites direct dependency specifiers in `package.json`, adds transitive-only changes to `overrides`, and runs `npm install --ignore-scripts`
-- [ ] TC-U14: `ossiq plan --script` rejected with "No such option" (flag removed in GH-94; script generation and `ossiq helpers` were dropped — `apply` executes updates in-process)
-- [ ] TC-U15: `--override pkg==version` on `plan`/`apply` — direct dependency gets its specifier rewritten to the exact forced version; a transitive dependency gets a persistent `override-dependencies` (uv) / `overrides` (npm) entry that survives future scans
+- [ ] TC-U02: `--ignore` on `upgrade plan` — ignored package is in no step
+- [ ] TC-U05: UV NARROWED (`~=`) — `upgrade all` rewrites the `pyproject.toml` specifier to `~=<new_version>`, preserving the operator
+- [ ] TC-U06: UV DECLARED (`>=`) — `upgrade all` leaves the `pyproject.toml` specifier untouched; `uv.lock` still resolves to the recommended version via `uv lock --upgrade-package`
+- [ ] TC-U07: UV `--pin-all` — `upgrade all --pin-all` rewrites every updated direct dependency's specifier to `==<ver>` regardless of original operator
+- [ ] TC-U08: NPM `upgrade all` — one step per move: rewrites direct dependency specifiers in `package.json`, adds transitive-only changes to `overrides`, and runs `npm install --ignore-scripts` once per step
+- [ ] TC-U14: `ossiq upgrade plan --script` and `ossiq plan --script` rejected with "No such option" (flag removed in GH-94; script generation and `ossiq helpers` were dropped)
+- [ ] TC-U15: `--override pkg==version` on `upgrade plan` / `upgrade all` — direct dependency gets its specifier rewritten to the exact forced version; a transitive dependency gets a persistent `override-dependencies` (uv) / `overrides` (npm) entry that survives future scans
+- [ ] TC-U18: `upgrade all` lists the steps, asks once, runs every step, then asks to keep or roll everything back; answering `n` at the first question changes nothing
+- [ ] TC-U19: `upgrade all --yes` asks nothing and ends the session; without `--yes` and without a terminal it refuses; exit code 0 when every step was kept, 3 when one was skipped
+- [ ] TC-U21: a step whose tests fail (or whose install is refused) is put back and skipped with a note, and the run goes on
+- [ ] TC-U22: `ossiq plan` and `ossiq apply` print one deprecation line on stderr and behave as `upgrade plan` / `upgrade all`
+- [ ] TC-U23: `upgrade abort` after a run (or `n` at "Keep what was installed?") restores the project as it was at the start; an interrupted run leaves a session `status` and `abort` can use
+- [ ] TC-U24: pip project — a failed step is rolled back in the venv and in `requirements.txt`; pylock is refused
 
 ## 08 — Gated Package Add
 
@@ -86,17 +92,18 @@
 ## 10 — LLM Integration: `install skills` & MCP Server ([details](10-llm-integration.md))
 
 - [ ] TC-L01: `install skills --help` lists `--dev` and `--via` (no `--github-token`); unknown tool shows clean error, non-zero exit
-- [ ] TC-L02: `install skills claude --dev $(pwd)` writes the four `~/.claude/skills/ossiq-*/SKILL.md` (dev path substituted) and upserts `ossiq` into `~/.claude/mcp.json` preserving other server entries; re-run is idempotent
-- [ ] TC-L03: `install skills` asks for no token, writes none to `mcp.json` or `~/.config/ossiq/config`, and removes one an earlier install stored in `mcp.json`
+- [ ] TC-L02: `install skills claude --dev $(pwd)` writes the four `~/.claude/skills/ossiq-*/SKILL.md` (dev path substituted) and registers `ossiq` with `claude mcp add --scope user` (shown by `claude mcp get ossiq`) keeping other servers; the `codex` run shows it in `codex mcp list`; an old `ossiq` entry in `~/.claude/mcp.json` is removed; re-run is idempotent
+- [ ] TC-L03: `install skills` asks for no token, registers none with the agent or writes one to `~/.config/ossiq/config`, and removes one an earlier install stored in `~/.claude/mcp.json`
 - [ ] TC-L04: copilot install idempotent — two runs leave the four skills once and no `ossiq-skill:start` block; user content preserved
-- [ ] TC-L05: MCP stdio handshake — `initialize` + `tools/list` return valid JSON-RPC listing `ossiq_check`, `ossiq_evaluate_dependency` and `ossiq_evaluate_updates`; notifications get no reply; stdout is JSON-only
+- [ ] TC-L05: MCP stdio handshake — `initialize` + `tools/list` return valid JSON-RPC listing the four tools `ossiq_check`, `ossiq_evaluate_dependency`, `ossiq_evaluate_updates` and `ossiq_update_context`; notifications get no reply; stdout is JSON-only
 - [ ] TC-L05b: MCP `tools/call ossiq_check` on a deprecated package (`request`) returns `verdict: block`
 - [ ] TC-L06: MCP `tools/call ossiq_evaluate_dependency` returns add-decision JSON; unknown package → `isError`, server stays alive
 - [ ] TC-L07: MCP `tools/call ossiq_evaluate_updates` returns `updates` list; unknown tool name → `isError`, no crash
 - [ ] TC-L08: `info <pkg> <path> --format agent` and `status <path> --format agent` emit pure valid JSON matching the agent format the skills read
-- [ ] TC-L09: (live) after install, Claude Code `/mcp` shows ossiq connected; `just skill-intent` prints PASS for all four skills
+- [ ] TC-L09: (live) after install, Claude Code `/mcp` shows ossiq connected with its four tools; `just skill-intent` prints PASS for all four skills
 - [ ] TC-L11: `install skills` writes `uvx ossiq` commands and a uvx MCP entry by default; `--via npx` / `--via ossiq` switch both; `--via` with `--dev` exits 1
 - [ ] TC-L12: `npx --yes @ossiq/cli@X.Y.Z install skills claude` writes `npx --yes @ossiq/cli` commands, no `uvx`, and an npx MCP entry (not an `_npx` cache path)
+- [ ] TC-L13: `uninstall skills` removes the four skills and both MCP registrations, and a second run exits 0; `uninstall hooks` removes the hook files
 
 ## 12 — Private Registries ([details](12-private-registries.md))
 

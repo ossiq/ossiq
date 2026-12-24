@@ -15,8 +15,8 @@ releases out. For the dependencies you already have, it shows when and how to up
 verifies the upgrade is compatible with the rest of your tree, and supplies agents such as
 **Claude** and **Codex** with the **validated context** they need to make the change safely.
 
-This page takes you from nothing to a first scan, then through each way of working:
-[coding agents](#coding-agents), [the CLI](#the-cli-workflow), and
+This page takes you from nothing to a first scan. Then pick a way of working:
+[the coding agent workflow](#the-coding-agent-workflow), [the CLI workflow](#the-cli-workflow), or
 [reports and exports](#reports-and-exports).
 
 ## Install OSS IQ
@@ -81,85 +81,99 @@ Every table, column, and status marker in this report, including the *Transitive
 *Peer Constraint Status* and the unresolved-peer rows, is documented in
 [Reference → Console and HTML reports](reference/reports.md).
 
-## Coding agents
+(coding-agents)=
+## The coding agent workflow
 
-Give Claude Code, OpenAI Codex, or GitHub Copilot four skills, one per intent. They tell the agent to
-change dependencies only through OSS IQ:
-
-| Skill | Use it to |
-|---|---|
-| `ossiq-add` | Judge a new package before it is installed: `ossiq check`, then `ossiq add --yes` |
-| `ossiq-status` | Review what is outdated or risky, without changing a file |
-| `ossiq-security` | Fix known vulnerabilities only: one [upgrade step](how-to/upgrade-step-by-step.md) at a time, tested and committed |
-| `ossiq-upgrade` | Update the whole project, or one direct package, one tested and committed step at a time |
-
-`ossiq install skills` writes the skills and registers a local stdio MCP server (`ossiq mcp`):
+Give Claude Code, OpenAI Codex or GitHub Copilot four skills, one per intent. They tell the agent to
+change dependencies only through OSS IQ, so it gets a solved plan instead of researching versions
+itself. Set them up once, add the hook to each project, then ask for a skill by name:
 
 ```bash
-# Install for all three tools
-ossiq install skills
-
-# Or target a single tool
-ossiq install skills claude
-ossiq install skills codex
-ossiq install skills copilot
+ossiq install skills     # once: the skills, and an MCP server for Claude Code and Codex
+ossiq install hooks      # in each project: deny raw installs and manifest edits
 ```
 
-| Tool | Skill location | MCP server |
-|---|---|---|
-| Claude Code | `~/.claude/skills/ossiq-*/SKILL.md` | registered in `~/.claude/mcp.json` |
-| OpenAI Codex | `~/.codex/skills/ossiq-*/SKILL.md` | registered in `~/.codex/mcp.json` |
-| GitHub Copilot | `~/.copilot/skills/ossiq-*/SKILL.md` | - |
+```text
+/ossiq-status What is outdated in this project?
+/ossiq-add Add the `request` package to this project.
+/ossiq-security Fix the known vulnerabilities in this project. Its tests run with `npm test`.
+/ossiq-upgrade Update this project's dependencies. Its tests run with `npm test`.
+/ossiq-upgrade This project needs semver 7 or later. Use the standard update tier. Its tests run with `npm test`.
+```
+
+OSS IQ tests these prompts in Claude Code and Codex. In Codex, start with "Use the ossiq-upgrade
+skill." instead of `/ossiq-upgrade`. Give your test command, as these prompts do. For one package,
+name the tier too, or the agent stops to ask for it.
+
+### Set up your agent
+
+`ossiq install skills` writes the four skills for all three tools. It registers a local stdio MCP
+server (`ossiq mcp`) with Claude Code and Codex through their own CLIs. Copilot gets the skills only.
+To install for one tool, name it:
+
+```bash
+ossiq install skills claude      # or codex, copilot
+```
+
+`claude mcp get ossiq` and `codex mcp list` show the server. If `claude` or `codex` is not on your
+`PATH`, OSS IQ still writes the skills and prints the `mcp add` command to run once it is. The skills
+run OSS IQ the way you ran `install skills` (`uvx`, `npx` or a bare `ossiq`), and re-running it is
+safe. Which files it writes, and `--via` and `--dev`, are in
+[Reference → `install skills`](reference/commands.md#install-skills).
+
+To remove them, run `ossiq uninstall skills`, and `ossiq uninstall hooks` in each project. See
+[Reference → `uninstall`](#uninstall).
 
 To get only the skills, for any agent that [skills.sh](https://skills.sh) supports, run
 `npx skills add ossiq/ossiq`. Those copies run a bare `ossiq`, so it must be on your `PATH`.
 
-### What to expect from a skill
+### Add a package
+
+`ossiq-add` runs [`ossiq check`](reference/commands.md#check) before anything is installed, and
+follows its verdict:
+
+| Verdict | What the agent does |
+|---|---|
+| `allow` | Installs the package with `ossiq add --yes` |
+| `warn` | Tells you the reason, and installs only after you agree |
+| `block` | Installs nothing, tells you why, and asks what you want. It never passes `--force` |
+
+`request`, in the `/ossiq-add` prompt, is deprecated on npm, so the agent stops and quotes npm's note.
+
+### Review, fix and upgrade
+
+`ossiq-status` only reads. It runs `ossiq status` and `ossiq upgrade plan`, then summarizes by
+`next_action`, CVEs first. `ossiq-security` moves only what clears a CVE, and `ossiq-upgrade` updates
+the whole project or the one package you name. Both show you the plan, then run an
+[upgrade session](how-to/upgrade-step-by-step.md) one step at a time:
+
+1. If `git status` is not clean, the agent asks you to commit or stash first. OSS IQ runs your test
+   command once and refuses to start if it already fails.
+2. The agent installs a step and runs the tests. When they pass, it commits the step with one
+   `deps: <package> <from> → <to>` line per package.
+3. When the tests fail, the agent makes one attempt to fix your code. If they still fail, it skips the
+   step with a reason and reverts its own edits.
+
+The agent asks you before it exempts a CVE fix from your own release cutoff (uv `exclude-newer`, pnpm
+`minimumReleaseAge`, npm `min-release-age`). To run every step without an agent, as in CI, use
+[`ossiq upgrade all --yes`](#plan-and-apply-updates).
+
+### Keep the agent on OSS IQ
 
 | When | What happens |
 |---|---|
-| You ask for a skill by name: `/ossiq-add` in Claude Code, or "use the ossiq-add skill" | The agent follows it. OSS IQ tests each skill this way, in Claude Code and Codex. |
+| You ask for a skill by name | The agent follows it. OSS IQ tests each skill this way, in Claude Code and Codex. |
 | The agent picks a skill from its description | Best effort. Whether an agent loads a skill unprompted depends on its model, not on OSS IQ. |
-| You install the hook | Raw package-manager commands and manifest edits are denied, whether or not a skill loaded. |
+| You installed the hook | Raw package-manager commands and manifest edits are denied, whether or not a skill loaded. |
 
-The skills only advise: nothing stops an agent that ignores them from running `npm install`. To block
-that, run `ossiq install hooks` in your project. It covers npm, pnpm and uv projects in Claude Code,
-Codex and Copilot; see [Reference → `install hooks`](reference/commands.md#install-hooks).
+The skills only advise: nothing stops an agent that ignores them from running `npm install`. The hook
+from `ossiq install hooks` does, for npm, pnpm and uv projects in Claude Code, Codex and Copilot. See
+[Reference → `install hooks`](reference/commands.md#install-hooks).
 
-The skills and the MCP server run OSS IQ the way you ran `install skills`:
-`npx @ossiq/cli install skills` gives `npx` commands, and `uvx ossiq install skills` gives `uvx`
-ones. To choose yourself, pass `--via uvx`, `--via npx` or `--via ossiq`; see
-[How the skill runs OSS IQ](reference/commands.md#how-the-skill-runs-oss-iq).
-
-Re-running `install skills` is safe: it merges into existing config rather than overwriting it.
-
-Once installed, the agent has four read-only tools:
-
-| Tool | Answers |
-|---|---|
-| `ossiq_check` | May I add this package? Allow, warn or block, without scanning the project |
-| `ossiq_evaluate_dependency` | Is this package healthy, installed or not, and at which version? |
-| `ossiq_evaluate_updates` | Which existing dependencies should I bump, and in what order? |
-| `ossiq_update_context` | What breaks if I move this package to a specific version, and is there a better one? |
-
-`ossiq_check` returns the decision `ossiq check --format agent` prints: a `verdict` (`allow`, `warn` or
-`block`), a `status` and a one-line `reason`. It reads only the package's own data, so it is fast.
-
-`ossiq_evaluate_dependency` and `ossiq_evaluate_updates` return the same compact decision the CLI produces
-with `--format agent`: a `next_action` per
-package (`install`, `install with caution`, `do not install` when adding; `Update Immediately`,
-`Check Release Notes`, `Check for the Fix`, `Consider alternative`, `Find alternative` when
-updating), the recommended version, CVEs, and supply-chain warnings.
-
-```bash
-ossiq info requests --format agent
-```
-
-`ossiq_update_context` returns the `ossiq update-context` result instead: breaking changes, engine
-compatibility, and a `comparison.verdict` that judges the target version against the recommended one.
-
-For exactly which files are written, and how to run the integration from a local checkout with
-`--dev`, see [Reference → `install skills`](reference/commands.md#install-skills).
+The MCP server gives Claude Code and Codex four read-only tools, such as `ossiq_check` for an allow,
+warn or block verdict; see [MCP tools](reference/export-and-agent-format.md#mcp-tools). What each
+skill runs, and what the agent asks you back, are in
+[Work with a coding agent](how-to/work-with-a-coding-agent.md).
 
 ## The CLI workflow
 
@@ -169,8 +183,8 @@ ossiq status --full       # every package, every field
 ossiq status --update-strategy security   # CVE-affected packages only
 ossiq info sphinx         # one package: drift, CVEs, tree path, peer requirements
 ossiq add requests        # quality-gated install of the recommended version
-ossiq plan                # what the solver would change - read-only
-ossiq apply               # execute the plan, with rollback on failure
+ossiq upgrade plan        # the steps the solver would take - read-only
+ossiq upgrade all         # run every step, tested, with rollback on failure
 ```
 
 Each takes an optional project path (default: `.`) and `--registry-type npm|pypi` to
@@ -202,7 +216,7 @@ The same holds for a package PyPI marks `deprecated`, `archived` or `quarantined
 deprecated release you request with `--version`. When you add a package that is otherwise live,
 `ossiq add` never recommends one of its deprecated releases.
 
-On npm and pnpm projects the install runs with `--ignore-scripts`, the same as `ossiq apply`, so
+On npm and pnpm projects the install runs with `--ignore-scripts`, the same as `ossiq upgrade`, so
 the new package cannot run code during the install. A package that needs a postinstall step (a
 native build or a downloaded binary, as with esbuild, sharp or prisma) needs `npm rebuild <name>`
 or `pnpm rebuild <name>` afterwards.
@@ -220,15 +234,19 @@ ossiq add requests --force
 
 ### Plan and apply updates
 
-`ossiq plan` shows what the solver recommends without touching any files; `ossiq apply`
-executes those changes and rolls them back if the install fails. Every flag is accepted by both,
-so a `plan` is a faithful preview of the matching `apply`.
+`ossiq upgrade plan` lists the steps the solver recommends without touching any files.
+`ossiq upgrade all` queues the same steps, asks once, then installs them one at a time. After each
+step it runs your test command, and it rolls back a step whose tests fail or that the package
+manager refuses to install.
 
 ```bash
-ossiq plan                    # read-only preview
-ossiq apply                   # prompts for confirmation
-ossiq apply --update-strategy security --yes  # patch CVE-affected packages only, unattended
+ossiq upgrade plan                                  # read-only preview
+ossiq upgrade all --test-command "npm test"         # asks once, then tests each step
+ossiq upgrade all --update-strategy security --yes  # CVE fixes only, unattended
 ```
+
+Without a test command, every step that installs is kept. To decide each step yourself, see
+[Upgrade one package at a time](how-to/upgrade-step-by-step.md).
 
 <script src="https://asciinema.org/a/1268391.js" id="asciicast-1268391" async="true"></script>
 
@@ -238,11 +256,12 @@ CVEs only) through the default `standard` up to `cutting-edge`.
 
 Before recommending a version, the solver simulates its full transitive cascade, falls back to the
 next-best candidate when the top one would conflict, and holds back releases younger than
-`--cooldown-period` (default: 7 days) unless they fix a CVE in an installed version. The solver
-resolves in one round against your current lockfile, so re-running `plan` after `apply` can
-surface further updates; repeat until it reports none. Full rules are in
+`--cooldown-period` (default: 7 days) unless they fix a CVE in an installed version.
+`upgrade all` plans again before each step, but it queues its steps once, at the start. An update
+that the finished steps make possible shows up on the next run, so run `ossiq upgrade plan` again
+until it reports nothing to upgrade. Full rules are in
 [Reference → Update rules](reference/update-rules.md#solver-rules), and every flag is in
-[Reference → `plan` and `apply`](reference/commands.md#plan-and-apply).
+[Reference → `upgrade`](reference/commands.md#upgrade).
 
 ## Reports and exports
 

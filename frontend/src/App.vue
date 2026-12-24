@@ -28,7 +28,7 @@ const isFullscreen = computed(() => route.meta.layout === 'fullscreen')
         </nav>
 
         <a
-          href="https://github.com/nickstenning/ossiq/"
+          href="https://github.com/ossiq/ossiq/"
           target="_blank"
           class="flex items-center gap-1 text-slate-600 hover:text-black transition font-medium text-sm py-4"
         >

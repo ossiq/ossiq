@@ -611,7 +611,7 @@ class TestHeldForWideningUnderRewriteVersions:
         plan = build_update_plan(make_scan_result(production=[record]), "uv", rewrite_versions=True)
         assert [e.package_name for e in plan.direct_entries] == ["black"]
         assert not plan.held_for_widening
-        # Still flagged as widening so command_apply's second confirmation keeps firing.
+        # Still flagged as widening so `upgrade all` keeps asking about it.
         assert plan.direct_entries[0].widens_constraint is True
 
     def test_npm_alias_pin_stays_held_with_the_flag(self):

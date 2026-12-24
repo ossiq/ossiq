@@ -5,7 +5,7 @@ description: "The rules that decide which version OSS IQ recommends: the five up
 
 # Update rules
 
-`plan` picks at most one target version for each direct dependency. Three sets of rules decide
+`ossiq upgrade plan` picks at most one target version for each direct dependency. Three sets of rules decide
 it, in this order: the update strategy tier, the version ladder, and the solver. Part of the
 [reference](../reference.md).
 
@@ -47,11 +47,11 @@ major. The design and a worked example across all five tiers are in
 
 | Output | Where |
 |---|---|
-| `status`, `plan`, `html` | The report header |
+| `status`, `upgrade plan`, `html` | The report header |
 | `export` | `metadata.update_strategy`, plus a `strategy` object on each `PackageMetrics` entry: `motives`, `withheld_reason`, `requires_widening`, `escalation`, `widening_authorized`. `null` when the selector never ran for the package |
 | `--format agent`, MCP tools | `update_strategy`, plus `motives` on each entry |
 
-When a tier withholds a package, `plan` and `status` name the lowest tier that would move it:
+When a tier withholds a package, `upgrade plan` and `status` name the lowest tier that would move it:
 `N more updates available under --update-strategy X`.
 
 ### Incomplete security data
@@ -60,7 +60,7 @@ When a tier withholds a package, `plan` and `status` name the lowest tier that w
 the vulnerability data did not arrive, a run at either tier would print "nothing to do", exactly
 as a clean project does.
 
-`status`, `plan` and `export` refuse that answer. They exit non-zero with a "Security Data
+`status`, `upgrade plan` and `export` refuse that answer. They exit non-zero with a "Security Data
 Incomplete" error, and the MCP tools return the same error, unless you pass `--allow-partial`
 (MCP: `allow_partial`).
 
@@ -70,9 +70,9 @@ thins `deprecation`'s coverage. See [Partial data](../recommendations/partial-da
 
 ### Widening confirmation
 
-At `latest` and `cutting-edge`, `apply` can rewrite a package's declared range to reach the
-target. It asks for a second confirmation before it does, after the usual "proceed with N
-updates?" prompt. `--yes` skips both.
+At `latest` and `cutting-edge`, `ossiq upgrade` can rewrite a package's declared range to reach
+the target. The step marks that move with `⚠`, and `upgrade all` names it in the question it asks
+before it starts. `--yes` skips the question.
 
 (version-ladder)=
 ## Version ladder
@@ -101,7 +101,7 @@ The [update strategy](#update-strategy) selector sets `recommended_version` by p
 `latest_in_range`, then `latest_in_major`, then `latest_version`. It takes the first rung the
 tier reaches, or the newest for the freshness tiers. `recommended_from_rung` records the result:
 
-| `recommended_from_rung` | Where the target sits | What `plan` and `apply` do |
+| `recommended_from_rung` | Where the target sits | What `ossiq upgrade` does |
 |---|---|---|
 | `SOLVER`, `IN_RANGE` | Inside `version_constraint` | Write it |
 | `IN_MAJOR`, `LATEST` | Outside `version_constraint`; the range must be widened first | Hold it under *Requires constraint widening*, unless the tier is `latest` or `cutting-edge`, or a CVE or end-of-life motive carried the pick past its tier |
@@ -112,12 +112,12 @@ tier reaches, or the newest for the freshness tiers. `recommended_from_rung` rec
 ## Solver rules
 
 The solver recommends a version only when the whole dependency tree still resolves with it.
-These rules apply to `plan` and `apply`, and to the *Recommended* column of `status`.
+These rules apply to `upgrade plan` and every `upgrade` step, and to the *Recommended* column of `status`.
 
 ### Single pass
 
 The solver recommends versions against the *current* lockfile. Applying a plan re-resolves the
-tree, which can surface further recommendations. Re-run `plan` until it reports no updates; most
+tree, which can surface further recommendations. Re-run `upgrade plan` until it reports no updates; most
 projects converge in one or two passes.
 
 (cooldown-rule)=
@@ -128,7 +128,7 @@ old (default 7). A settled `0.9.0` is preferred over a two-day-old `0.10.0`.
 
 | Case | Result |
 |---|---|
-| Every reachable version is younger than the cooldown | No version is recommended. `status` shows a blank *Recommended* cell and **Wait for cooldown**; `plan` lists the package under *Held for cooldown* |
+| Every reachable version is younger than the cooldown | No version is recommended. `status` shows a blank *Recommended* cell and **Wait for cooldown**; `upgrade plan` lists the package under *Held for cooldown* |
 | A transitive candidate is younger than the cooldown | The solver penalizes it heavily. If it is still the pick after solving, it is withheld the same way |
 | A version has no publish date in the registry | The cooldown never withholds it. A uv `exclude-newer` or pip `uploaded-prior-to` still does, because both refuse a file with no upload time |
 
@@ -180,7 +180,7 @@ A [supply-chain policy](../how-to/set-a-supply-chain-policy.md) in the config fi
 versions from consideration before any other rule runs. A version that breaks it is not a
 candidate at any tier, and a CVE or end-of-life motive doesn't lift that: a version that may have
 been published by someone else is not a fix. The refused version appears in `rejected_candidates`
-with the policy's reason, and `plan` lists the package under *Held by your supply-chain policy*.
+with the policy's reason, and `upgrade plan` lists the package under *Held by your supply-chain policy*.
 The version you have installed is never removed. It is flagged instead.
 
 ### Lockstep families (npm)
@@ -211,7 +211,7 @@ persists depends on the package manager:
 | uv | Specifier rewritten to `==version` | Persistent `override-dependencies` entry under `[tool.uv]` |
 | pip | Constraints-file pin for the run | Constraints-file pin for the run (not persistent) |
 
-On uv, pnpm and npm, a forced version published after the release cutoff still installs. `apply`
+On uv, pnpm and npm, a forced version published after the release cutoff still installs. `ossiq upgrade`
 writes an exception for that release in `[tool.uv] exclude-newer-package` or
 `minimumReleaseAgeExclude`, or passes `--min-release-age-exclude` to that `npm install`. On uv,
 once your `exclude-newer` covers the release, the next update removes the exception; the pin stays

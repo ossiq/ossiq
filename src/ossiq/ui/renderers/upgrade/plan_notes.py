@@ -1,6 +1,6 @@
 """What an update plan says besides its steps: what it holds back, what it forces and what it adds.
 
-Shared by the upgrade console renderer and, until it goes, the plan renderer. Each function prints to
+Shared by `upgrade plan`, `upgrade all` and `upgrade start`. Each function prints to
 the console it is given, so a caller keeps control of where the output lands.
 """
 

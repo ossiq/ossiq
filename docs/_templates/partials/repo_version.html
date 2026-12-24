@@ -1,0 +1,22 @@
+<script>
+/* Latest release tag for the nav repo link — the same endpoint the docs theme calls. Failure
+   (offline, GitHub's unauthenticated rate limit) just leaves the version hidden. */
+(function(){
+  var row=document.getElementById('repoVersionRow');
+  var el=document.getElementById('repoVersion');
+  if(!row || !el)return;
+  var show=function(v){
+    el.textContent=v;
+    row.hidden=false;
+  };
+  try{var c=sessionStorage.getItem('ossiq-latest');if(c){show(c);return}}catch(e){}
+  fetch('https://api.github.com/repos/ossiq/ossiq/releases/latest')
+    .then(function(r){return r.ok?r.json():null})
+    .then(function(j){
+      if(!j||!j.tag_name)return;
+      show(j.tag_name);
+      try{sessionStorage.setItem('ossiq-latest',j.tag_name)}catch(e){}
+    })
+    .catch(function(){});
+})();
+</script>

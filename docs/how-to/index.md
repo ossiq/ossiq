@@ -7,6 +7,7 @@ resolve-blocked-updates
 set-a-supply-chain-policy
 upgrade-step-by-step
 verifying-a-release
+work-with-a-coding-agent
 ```
 
 Task-oriented guides for people already using OSS IQ. For a guided introduction, start

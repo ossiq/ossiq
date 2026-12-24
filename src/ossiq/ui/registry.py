@@ -15,7 +15,6 @@ from ossiq.ui.renderers.agent.console import AgentInfoRenderer, AgentPayloadRend
 from ossiq.ui.renderers.export.json import JsonExportRenderer
 from ossiq.ui.renderers.html.html import HtmlStatusRenderer
 from ossiq.ui.renderers.info.console import ConsoleInfoRenderer
-from ossiq.ui.renderers.plan.console import ConsolePlanRenderer
 from ossiq.ui.renderers.status.console import ConsoleStatusRenderer
 from ossiq.ui.renderers.upgrade.agent import AgentUpgradeRenderer
 from ossiq.ui.renderers.upgrade.console import ConsoleUpgradeRenderer
@@ -27,7 +26,6 @@ RENDERERS: tuple[type[AbstractUserInterfaceRenderer], ...] = (
     HtmlStatusRenderer,
     JsonExportRenderer,
     ConsoleInfoRenderer,
-    ConsolePlanRenderer,
     AgentInfoRenderer,
     AgentStatusRenderer,
     AgentPayloadRenderer,

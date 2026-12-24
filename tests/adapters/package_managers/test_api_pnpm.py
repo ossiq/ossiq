@@ -437,9 +437,32 @@ class TestExecuteUpdate:
         write_package_json(temp_project_dir, SIMPLE_PACKAGE)
         with patch(PNPM_RUN, side_effect=pnpm_installs(temp_project_dir, "express@4.19.0")) as mock_run:
             pnpm.execute_update(express_plan(temp_project_dir))
-        mock_run.assert_called_once()
-        assert mock_run.call_args.args[0] == ["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile"]
+        assert [call.args[0] for call in mock_run.call_args_list] == [
+            ["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile"],
+            ["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile", "--lockfile-only"],
+        ]
         assert mock_run.call_args.kwargs["cwd"] == temp_project_dir
+
+    def test_installs_the_pick_pinned_then_locks_the_relaxed_range(self, pnpm, temp_project_dir):
+        """pnpm takes the newest release a range admits, so only an exact spec lands the planned version."""
+        write_package_json(temp_project_dir, SIMPLE_PACKAGE)
+        installs = pnpm_installs(temp_project_dir, "express@4.19.0")
+        seen = []
+
+        def record_manifest(command, **kwargs):
+            seen.append((command[-1], read_package_json(temp_project_dir)["dependencies"]["express"]))
+            installs(command, **kwargs)
+
+        with patch(PNPM_RUN, side_effect=record_manifest):
+            pnpm.execute_update(express_plan(temp_project_dir))
+
+        assert seen == [("--no-frozen-lockfile", "4.19.0"), ("--lockfile-only", "^4.19.0")]
+
+    def test_an_exact_spec_needs_no_second_run(self, pnpm, temp_project_dir):
+        write_package_json(temp_project_dir, SIMPLE_PACKAGE)
+        with patch(PNPM_RUN, side_effect=pnpm_installs(temp_project_dir, "express@4.19.0")) as mock_run:
+            pnpm.execute_update(express_plan(temp_project_dir, pin_all=True))
+        mock_run.assert_called_once()
 
     def test_direct_dependency_is_relaxed_in_package_json(self, pnpm, temp_project_dir):
         write_package_json(temp_project_dir, SIMPLE_PACKAGE)
@@ -522,43 +545,40 @@ class TestExecuteUpdate:
         assert "  react: ^18.4.0\n" in workspace
         assert "# Versions shared by `catalog:` specifiers in package.json." in workspace
 
+    def test_a_catalog_pick_is_installed_pinned_then_locked_at_its_range(self, pnpm, workspace_project):
+        plan = make_npm_update_plan(
+            direct=[make_npm_update_entry("react", "18.3.1", "18.4.0", version_defined="catalog:")],
+            project_path=workspace_project,
+        )
+        installs = pnpm_installs(workspace_project, "react@18.4.0")
+        seen = []
+
+        def record_catalog(command, **kwargs):
+            workspace = (Path(workspace_project) / "pnpm-workspace.yaml").read_text()
+            seen.append(next(line.strip() for line in workspace.splitlines() if line.strip().startswith("react:")))
+            installs(command, **kwargs)
+
+        with patch(PNPM_RUN, side_effect=record_catalog):
+            pnpm.execute_update(plan)
+
+        assert seen == ["react: 18.4.0", "react: ^18.4.0"]
+
     @staticmethod
-    def two_pass_plan(root: str):
+    def two_move_plan(root: str):
         write_package_json(
             root,
             {"name": "app", "version": "1.0.0", "dependencies": {"vue-router": "^5.1.0", "pinia": "^3.0.4"}},
         )
         return make_npm_update_plan(
             direct=[
-                make_npm_update_entry("vue-router", "5.1.0", "5.4.0", version_defined="^5.1.0", install_pass=1),
-                make_npm_update_entry("pinia", "3.0.4", "4.1.0", version_defined="^3.0.4", install_pass=2),
+                make_npm_update_entry("vue-router", "5.1.0", "5.4.0", version_defined="^5.1.0"),
+                make_npm_update_entry("pinia", "3.0.4", "4.1.0", version_defined="^3.0.4"),
             ],
             project_path=root,
         )
 
-    def test_a_multi_pass_plan_only_locks_until_the_last_pass(self, pnpm, temp_project_dir):
-        plan = self.two_pass_plan(temp_project_dir)
-        manifests, announced = [], []
-
-        def fake_run(command, **kwargs):
-            manifests.append(read_package_json(temp_project_dir)["dependencies"])
-            pnpm_installs(temp_project_dir, "vue-router@5.4.0", "pinia@4.1.0")(command)
-
-        with patch(PNPM_RUN, side_effect=fake_run) as mock_run:
-            pnpm.execute_update(plan, on_pass=lambda number, total: announced.append((number, total)))
-
-        assert [call.args[0] for call in mock_run.call_args_list] == [
-            ["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile", "--lockfile-only"],
-            ["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile"],
-        ]
-        assert manifests == [
-            {"vue-router": "^5.4.0", "pinia": "^3.0.4"},
-            {"vue-router": "^5.4.0", "pinia": "^4.1.0"},
-        ]
-        assert announced == [(1, 2), (2, 2)]
-
-    def test_lock_only_keeps_every_pass_off_node_modules(self, pnpm, temp_project_dir):
-        plan = self.two_pass_plan(temp_project_dir)
+    def test_lock_only_leaves_node_modules_alone(self, pnpm, temp_project_dir):
+        plan = self.two_move_plan(temp_project_dir)
 
         def fake_run(command, **kwargs):
             pnpm_installs(temp_project_dir, "vue-router@5.4.0", "pinia@4.1.0")(command)
@@ -566,16 +586,7 @@ class TestExecuteUpdate:
         with patch(PNPM_RUN, side_effect=fake_run) as mock_run:
             pnpm.execute_update(plan, lock_only=True)
 
-        assert all("--lockfile-only" in call.args[0] for call in mock_run.call_args_list)
-
-    def test_a_one_pass_plan_never_announces_a_pass(self, pnpm, temp_project_dir):
-        write_package_json(temp_project_dir, SIMPLE_PACKAGE)
-        announced = []
-        with patch(PNPM_RUN, side_effect=pnpm_installs(temp_project_dir, "express@4.19.0")):
-            pnpm.execute_update(
-                express_plan(temp_project_dir), on_pass=lambda number, total: announced.append((number, total))
-            )
-        assert announced == []
+        assert "--lockfile-only" in mock_run.call_args.args[0]
 
     def test_targets_pnpm_did_not_install_are_reported_and_what_landed_is_kept(self, pnpm, workspace_project):
         """The fixture's own `lodash: 4.17.21` override wins over the bumped spec, and pnpm still exits 0."""
@@ -614,11 +625,11 @@ class TestExecuteUpdate:
         with patch(PNPM_RUN, side_effect=pnpm_installs(workspace_project, "debug@4.4.4", "ms@2.1.3")):
             pnpm.execute_update(plan)
 
-    def test_a_failure_in_a_later_pass_restores_all_three_files(self, pnpm, workspace_project):
+    def test_a_failed_run_that_rewrote_the_lockfile_restores_all_three_files(self, pnpm, workspace_project):
         plan = make_npm_update_plan(
             direct=[
-                make_npm_update_entry("lodash", "4.17.21", "4.17.22", version_defined="^4.17.21", install_pass=1),
-                make_npm_update_entry("debug", "4.3.4", "4.4.0", version_defined="^4.3.4", install_pass=2),
+                make_npm_update_entry("lodash", "4.17.21", "4.17.22", version_defined="^4.17.21"),
+                make_npm_update_entry("debug", "4.3.4", "4.4.0", version_defined="^4.3.4"),
             ],
             transitive=[make_npm_update_entry("semver", "7.0.0", "7.5.2", is_direct=False)],
             project_path=workspace_project,
@@ -627,12 +638,11 @@ class TestExecuteUpdate:
         root = Path(workspace_project)
 
         def fake_run(command, **kwargs):
-            if "--lockfile-only" not in command:
-                raise subprocess.CalledProcessError(1, command)
-            (root / "pnpm-lock.yaml").write_text("rewritten by pass 1")
+            (root / "pnpm-lock.yaml").write_text("rewritten by pnpm")
+            raise subprocess.CalledProcessError(1, command)
 
         with patch(PNPM_RUN, side_effect=fake_run):
-            with pytest.raises(PackageManagerExecutionError, match="pass 2 of 2"):
+            with pytest.raises(PackageManagerExecutionError, match="pnpm install failed"):
                 pnpm.execute_update(plan)
 
         assert snapshot(workspace_project) == before
@@ -672,23 +682,6 @@ class TestExecuteUpdate:
 
         assert raised.value.hint and "Install pnpm" in raised.value.hint
         assert snapshot(workspace_project) == before
-
-    def test_a_missing_binary_in_a_later_pass_keeps_its_hint(self, pnpm, temp_project_dir):
-        plan = self.two_pass_plan(temp_project_dir)
-        before = snapshot(temp_project_dir)
-        calls = []
-
-        def fake_run(command, **kwargs):
-            calls.append(command)
-            if len(calls) == 2:
-                raise FileNotFoundError("pnpm")
-
-        with patch(PNPM_RUN, side_effect=fake_run):
-            with pytest.raises(PackageManagerExecutionError, match="pass 2 of 2") as raised:
-                pnpm.execute_update(plan)
-
-        assert raised.value.hint and "Install pnpm" in raised.value.hint
-        assert snapshot(temp_project_dir) == before
 
     def test_an_interrupted_install_restores_the_project_and_keeps_interrupting(self, pnpm, temp_project_dir):
         write_package_json(temp_project_dir, SIMPLE_PACKAGE)
@@ -823,24 +816,6 @@ class TestExecuteUpdateCooldown:
 
         assert exclude_list(mock_run.call_args.kwargs["env"]) == ["lodash@4.17.21"]
         assert not (Path(temp_project_dir) / "pnpm-workspace.yaml").exists()
-
-    def test_a_later_pass_exempts_what_an_earlier_pass_locked(self, pnpm, temp_project_dir, registry_dates):
-        plan = dataclasses.replace(TestExecuteUpdate.two_pass_plan(temp_project_dir), cooldown_period=7)
-        # pnpm fell back to a young release of a new package in pass 1, and pass 2 re-checks it.
-        registry_dates[("fresh-dep", "1.0.0")] = ago(0.2)
-        envs = []
-
-        def fake_run(command, **kwargs):
-            envs.append(kwargs["env"])
-            pnpm_installs(temp_project_dir, "vue-router@5.4.0", "pinia@4.1.0", "fresh-dep@1.0.0")(command)
-
-        with patch(PNPM_RUN, side_effect=fake_run):
-            pnpm.execute_update(plan)
-
-        assert "pnpm_config_minimum_release_age_exclude" not in envs[0]
-        assert exclude_list(envs[1]) == ["fresh-dep@1.0.0"]
-        # Younger than the project's own age too, so it stays: a plain `pnpm install` re-checks it.
-        assert "fresh-dep@1.0.0" in (Path(temp_project_dir) / "pnpm-workspace.yaml").read_text()
 
     def test_a_release_the_registry_cannot_date_is_held_to_the_age_like_any_other(self, pnpm, temp_project_dir):
         # Nothing is dated, so nothing is exempt: pnpm refuses an unchecked release instead of skipping the check.

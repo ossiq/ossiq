@@ -7,7 +7,7 @@ from __future__ import annotations
 import abc
 import copy
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from ossiq.clients.batch import BatchRunSummary
 from ossiq.domain.common import (
@@ -210,18 +210,14 @@ class AbstractPackageManagerApi(abc.ABC):
         """
         return {}
 
-    def execute_update(
-        self, plan: UpdatePlan, on_pass: Callable[[int, int], None] | None = None, lock_only: bool = False
-    ) -> None:
+    def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
         """Execute the update plan in-process.
 
         Supported package managers override this. Default raises PackageManagerOperationUnsupported.
 
         Args:
             plan: The plan to apply.
-            on_pass: Called as `(number, total)` before each install pass of a multi-pass plan, so the
-                caller can say where it is. A package manager that installs in one go never calls it.
-            lock_only: Resolve and write the manifest and lockfile, without touching the installed packages.
+            lock_only: Resolve and write the project files, without touching the installed packages.
         """
         raise PackageManagerOperationUnsupported(
             f"In-process execution is not yet supported for {self.package_manager_type.name}."
@@ -232,8 +228,21 @@ class AbstractPackageManagerApi(abc.ABC):
         pm = self.package_manager_type
         return (pm.primary_manifest.name, *([pm.lockfile.name] if pm.lockfile else []))
 
-    def sync_environment(self) -> None:
+    def installed_set(self) -> str | None:
+        """Describe what is installed now, for a package manager whose files do not say it; None when they do.
+
+        npm, pnpm and uv rebuild the installed packages from the lockfile `snapshot_files` restores. pip
+        has no lockfile, so `upgrade` keeps this text with each snapshot and hands it back to
+        `sync_environment`.
+        """
+        return None
+
+    def sync_environment(self, installed_set: str | None = None) -> None:
         """Make the installed packages match the manifest and lockfile on disk, e.g. after a rollback.
+
+        Args:
+            installed_set: What `installed_set()` returned when the files being restored were snapshotted;
+                None for a package manager that rebuilds from its lockfile.
 
         Raises:
             PackageManagerExecutionError: The package manager failed or is not installed.

@@ -2,12 +2,20 @@
 #
 # `acme-pypi` is a GitLab-style index (qa/services/serve.py): every request needs the login `ci` /
 # `acme-pypi-pass`, its Simple page is HTML with no upload times, its wheels sit outside the index path
-# and are read by Range request, and it has no JSON API. `acme-lib` exists there only. The public index
-# (`pypi`) has `ossiq-fx-open`, which the private one does not.
+# and are read by Range request, and it has no JSON API. The `acme-*` packages exist there only. The
+# public index (`pypi`) has `ossiq-fx-open`, which the private one does not.
 
 [[packages]]
 name = "acme-lib"
 releases = [{ version = "1.0.0", age = "-30d" }]
+
+# Has a release to move to, and to roll back from.
+[[packages]]
+name = "acme-moves"
+releases = [
+  { version = "1.0.0", age = "-200d" },
+  { version = "1.1.0", age = "-30d" },
+]
 
 [[packages]]
 name = "ossiq-fx-open"

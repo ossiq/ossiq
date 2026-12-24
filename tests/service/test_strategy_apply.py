@@ -1590,6 +1590,44 @@ class TestPeerReconciliation:
 
         assert (vue.recommended_version, renderer.recommended_version) == ("3.5.44", "3.5.44")
 
+    def test_a_sibling_range_that_rules_out_many_releases_holds_the_pick_in_place(self) -> None:
+        """quasar-cdk: eslint-plugin-import rules out all 25 eslint 10 releases; ten rounds once let 10.8.1 through."""
+        eslint_10 = (
+            *("10.0.0", "10.0.1", "10.0.2", "10.0.3", "10.1.0", "10.2.0", "10.2.1", "10.3.0", "10.4.0", "10.4.1"),
+            *("10.5.0", "10.6.0", "10.7.0", "10.8.0", "10.8.1", "10.9.0", "10.9.1"),
+            *(f"10.{minor}.0" for minor in range(10, 18)),
+        )
+        import_peer = PeerDependency("^2 || ^3 || ^4 || ^5 || ^6 || ^7.2.0 || ^8 || ^9")
+        registry = make_npm_registry(
+            {
+                "eslint": [pv("9.39.5"), *map(pv, eslint_10)],
+                "eslint-plugin-import": [pv("2.32.0", peers={"eslint": import_peer})],
+            }
+        )
+        eslint, plugin = make_record("eslint", "9.39.5"), make_record("eslint-plugin-import", "2.32.0")
+
+        self.apply([eslint, plugin], registry)
+
+        assert eslint.recommended_version is None
+        assert [r.reason for r in eslint.rejected_candidates] == ["eslint-plugin-import peer-requires eslint"]
+
+    def test_a_pick_whose_own_peers_clash_release_after_release_settles_past_ten_rounds(self) -> None:
+        """Its own peer range refuses one release per round, so twelve rounds must all run."""
+        registry = make_npm_registry(
+            {
+                "host": [pv("1.0.0")],
+                "plugin": [
+                    pv("1.0.0", peers={"host": PeerDependency("^1")}),
+                    *(pv(f"1.{minor}.0", peers={"host": PeerDependency("^2")}) for minor in range(1, 13)),
+                ],
+            }
+        )
+        host, plugin = make_record("host", "1.0.0"), make_record("plugin", "1.0.0")
+
+        self.apply([host, plugin], registry)
+
+        assert plugin.recommended_version is None
+
     def test_a_package_the_plan_never_moves_is_held_in_place(self) -> None:
         """An ignored package is not a record here, but its installed peers still bind."""
         registry = make_npm_registry(

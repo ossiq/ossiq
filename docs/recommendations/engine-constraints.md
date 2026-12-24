@@ -20,7 +20,7 @@ Two things can speak for an engine, and an engine requirement has to hold for **
 Each engine is held to whichever of the two is **lower**, because that is the one a requirement
 fails against first. A project declaring `requires-python = ">=3.11"` on a machine running 3.13 is
 held to 3.11: a release needing 3.12 breaks that project's own 3.11 users, and `uv` — which
-resolves every Python version in the declared range — will refuse it at `apply` time even though
+resolves every Python version in the declared range — will refuse it when `ossiq upgrade` installs the step, even though
 it runs fine here.
 
 `engine_context_source` then says which side is binding:

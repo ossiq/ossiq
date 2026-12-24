@@ -4,7 +4,8 @@ HELP_TEXT = """
 Dependency health and update tool for NPM and PyPI projects.
 
 Run `ossiq` (or `ossiq status`) from your project directory for an overview.
-Use `ossiq plan` to see what would change, `ossiq apply` to execute updates.
+Use `ossiq upgrade plan` to see what would change, `ossiq upgrade all` to run every update, or
+`ossiq upgrade start` to go one step at a time.
 """
 
 HELP_LAG_THRESHOULD = """
@@ -175,22 +176,6 @@ ERROR_PACKAGE_NOT_FOUND = """
 Package `{package_name}` not found in the project dependency tree.
 """
 
-HELP_PLAN_COMMAND = """
-Show solver-recommended package version changes without making any changes.
-
-Use `--pin-all` to write exact ==version specifiers for updated deps.
-Use `--rewrite-versions` to also include PINNED (==x.y.z) deps that are otherwise frozen.
-Use `--override pkg==version` to force an exact version, bypassing the solver and cooldown.
-Use `--update-strategy` to pick which tier of the update pyramid to target (default: standard).
-"""
-
-HELP_APPLY_COMMAND = """
-Apply solver-recommended updates in-process with rollback on failure.
-
-Shows the plan first and prompts for confirmation (use `--yes` for CI). A second confirmation
-covers any update that widens the declared version constraint or carries a known API break.
-"""
-
 HELP_PLAN_NO_RECOMMENDATIONS = "No updates recommended — the solver found all packages are already at optimal versions."
 
 HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER = "No packages need updates under --update-strategy {tier} — nothing to do."
@@ -218,11 +203,6 @@ WARNING_STRATEGY_OVERRIDE_SHADOWED_BY_OVERRIDE = (
 )
 
 HELP_PLAN_HIGHER_TIER_FOOTER = "{count} more update{plural} available under --update-strategy {tier}."
-
-HELP_PLAN_ACKNOWLEDGE_CONFIRM_HEADER = (
-    "The following updates need explicit acknowledgement - they widen the declared version "
-    "constraint (authorized by --update-strategy {tier}), or carry a known API/module-system break:"
-)
 
 HELP_OVERRIDE_PACKAGE = (
     "Force a package to an exact version, bypassing the solver and the cooldown: --override pkg==1.2.3 "
@@ -276,26 +256,6 @@ HELP_PLAN_NEW_DEP_HELD_BY_MANAGER = (
     "version range allows one."
 )
 
-HELP_PLAN_CONVERGENCE_NOTICE = (
-    "Applying this plan re-resolves the dependency tree, which can surface further updates. "
-    "Re-run `ossiq plan` after `ossiq apply` to evaluate the updated tree."
-)
-
-HELP_PLAN_PASSES_NOTICE = (
-    "Installs in {total} passes: an installed package's peer range would otherwise clash with the tree "
-    "while it is half updated."
-)
-
-HELP_PLAN_PASS_HEADER = "Pass {number} of {total}"
-
-HELP_PLAN_PASS_ORDER = "before {peer} {peer_version}: {requirer} {requirer_version} peer-requires {spec}"
-
-HELP_PLAN_PASS_UNRESOLVED = (
-    "⚠ {requirer} and {peer} cannot be told apart in time; they share a pass, and the install may fail."
-)
-
-HELP_APPLY_PASS = "Pass {number} of {total}"
-
 HELP_PLAN_HELD_FOR_COOLDOWN_HEADER = (
     "Held for cooldown — newer versions exist but are younger than the {days}-day cooldown:"
 )
@@ -314,10 +274,6 @@ HELP_PLAN_HELD_BY_POLICY_HEADER = (
     "Held by your supply-chain policy — newer versions exist, but the policy in .ossiq.yaml rules them out:"
 )
 HELP_PLAN_HELD_BY_CONFIG_HEADER = "Held by .ossiq.yaml — delete the entry under upgrade.holds to release it:"
-
-HELP_PLAN_PEER_REPAIRS_HEADER = (
-    "Repairs unresolved peers — installed only out of their requirers' reach; added where their requirers resolve them:"
-)
 
 HELP_STATUS_PEER_MISSING = "↳ missing peer {package} {spec}: nothing installed where this package looks for it"
 
@@ -386,10 +342,6 @@ HELP_STATUS_COVERAGE_REPOSITORY_UNAVAILABLE = "Repository unreachable"
 HELP_STATUS_COVERAGE_ACTIVITY_UNAVAILABLE = "No commit statistics"
 HELP_STATUS_COVERAGE_WITHHELD = "Private, not sent to changelog IQ"
 
-HELP_PLAN_CVE_BYPASS_NOTE = "↳ cooldown bypassed — installed version has a known CVE or is end-of-life"
-
-HELP_PLAN_KNOWN_BREAK_NOTE = "↳ known API/module-system break — every newer release carries it, so none was held back"
-
 HELP_ADD_COMMAND = """
 Inspect a package's health metrics and warnings before adding it to your project.
 
@@ -414,11 +366,6 @@ HELP_ADD_FORMAT = "Output format: console (human) or agent (one JSON object: the
 HELP_ADD_VERSION = "Pin to a specific version (e.g. 1.2.3). Default: latest recommended."
 
 HELP_ADD_FORCE = "Proceed even if critical health warnings are present."
-
-HELP_APPLY_RERUN_HINT = (
-    "Updates are resolved in one round; applying them re-resolves the dependency tree and can surface "
-    "further recommendations. Re-run `ossiq plan` to check whether a follow-up round is needed."
-)
 
 HELP_UPDATE_CONTEXT_COMMAND = """
 Diff a package's installed (or prospective) version against an arbitrary target version.
@@ -477,3 +424,19 @@ HELP_UPGRADE_SKIP_REASON = "Why the step is skipped; kept in the session."
 HELP_UPGRADE_SKIP_HOLD = "Also keep the step's package out of later runs, in .ossiq.yaml. Needs --reason."
 ERROR_UPGRADE_HOLD_NEEDS_REASON = "--hold needs a --reason: it is what later runs show for the held package."
 ERROR_UPGRADE_HOLD_NOTHING = "This step only adds or removes what another package needs, so there is nothing to hold."
+HELP_UPGRADE_ALL = (
+    "Upgrade every step in turn without stopping: install it, run the test command, keep it when the tests "
+    "pass, and roll it back and skip it when they fail or the install is refused. Asks once before it starts."
+)
+HELP_UPGRADE_ALL_YES = (
+    "Do not ask before starting, and end the session when the run is over, keeping what was upgraded."
+)
+ERROR_UPGRADE_ALL_NEEDS_YES = "`upgrade all` asks before it starts, and nobody can answer here."
+HINT_UPGRADE_ALL_NEEDS_YES = "Add --yes to run without asking."
+HELP_UPGRADE_ALL_CONFIRM = "Install {count} step{plural}, each tested and put back if it fails?"
+HELP_UPGRADE_ALL_ACK_HEADER = (
+    "These moves widen a declared range or carry a known break; going on agrees to them, at these versions only:"
+)
+HELP_UPGRADE_ALL_NO_TESTS = "No test command is set: nothing will be tested, and every step that installs is kept."
+HELP_UPGRADE_ALL_KEEP = "Keep what was installed? Answering no puts every file back as it was at the start."
+HELP_DEPRECATED_ALIAS = "`{old}` is deprecated; use `{new}`, which takes the same options."

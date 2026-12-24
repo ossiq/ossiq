@@ -128,13 +128,20 @@ def cached_payloads(cache_file) -> bytes:
     return b"".join(decompress_payload(value) for (value,) in rows)
 
 
-def test_redirect_hops_are_stored_without_the_authorization_header(install_cache, httpserver):
+VARY = [None, "Accept-Encoding, Accept"]
+"""No `Vary`, and the one registry.npmjs.org sends: requests-cache re-keys the stored request to check it."""
+
+
+@pytest.mark.parametrize("vary", VARY)
+def test_redirect_hops_are_stored_without_the_authorization_header(install_cache, httpserver, vary):
     cache_file = install_cache()
     # A renamed resource answers 301; requests follows it with the same Authorization header.
     httpserver.expect_request("/repos/a/old").respond_with_data(
         "", status=301, headers={"Location": httpserver.url_for("/repositories/1")}
     )
-    httpserver.expect_request("/repositories/1").respond_with_json({"full_name": "a/new"})
+    httpserver.expect_request("/repositories/1").respond_with_json(
+        {"full_name": "a/new"}, headers={"Vary": vary} if vary else None
+    )
     headers = {"Authorization": "Bearer ghp_REDIRECTSECRET"}
 
     first = requests.get(httpserver.url_for("/repos/a/old"), headers=headers, timeout=5)
@@ -169,11 +176,13 @@ def test_a_registry_token_never_reaches_the_cache_file_even_on_a_redirect_hop(in
     assert b"npm_REGISTRYSECRET" not in stored
 
 
-def test_a_response_is_replayed_only_to_the_login_it_was_fetched_with(install_cache, httpserver):
+@pytest.mark.parametrize("vary", VARY)
+def test_a_response_is_replayed_only_to_the_login_it_was_fetched_with(install_cache, httpserver, vary):
     install_cache()
-    httpserver.expect_ordered_request("/repo/pkg").respond_with_json({"name": "alice-sees-this"})
-    httpserver.expect_ordered_request("/repo/pkg").respond_with_json({"name": "bob-sees-this"})
-    httpserver.expect_ordered_request("/repo/pkg").respond_with_json({"name": "anonymous-sees-this"})
+    headers = {"Vary": vary} if vary else None
+    httpserver.expect_ordered_request("/repo/pkg").respond_with_json({"name": "alice-sees-this"}, headers=headers)
+    httpserver.expect_ordered_request("/repo/pkg").respond_with_json({"name": "bob-sees-this"}, headers=headers)
+    httpserver.expect_ordered_request("/repo/pkg").respond_with_json({"name": "anonymous-sees-this"}, headers=headers)
     url = httpserver.url_for("/repo/pkg")
 
     alice = requests.get(url, headers={"Authorization": "Bearer alice"}, timeout=5)

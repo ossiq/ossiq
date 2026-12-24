@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: "Every ossiq command with its arguments, options and exit codes: status, info, check, add, update-context, plan, apply, upgrade, export, html, install skills and mcp."
+description: "Every ossiq command with its arguments, options and exit codes: status, info, check, add, update-context, plan, apply, upgrade, export, html, install, uninstall and mcp."
 ---
 
 # Commands
@@ -15,12 +15,15 @@ Every `ossiq` command, with its arguments, options and exit codes. Part of the
 | [`check`](#check) | Judges one package before you install it: allow, warn or block | Nothing |
 | [`add`](#add) | Checks a package's health, then installs it after you confirm, or with `--yes` | Manifest and lockfile |
 | [`update-context`](#update-context) | Compares a package's installed version with a target you name | Nothing |
-| [`plan`](#plan-and-apply) | Previews the updates `apply` would make | Nothing |
-| [`apply`](#plan-and-apply) | Shows the plan, then writes it after you confirm | Manifest and lockfile |
-| [`upgrade`](#upgrade) | Steps through the updates one at a time: preview, install, test, then keep, roll back or skip | Manifest and lockfile, and a `.ossiq/` directory while a session lasts |
+| [`plan`](#plan-and-apply) | Deprecated alias of [`upgrade plan`](#upgrade): previews the steps an upgrade would take | Nothing |
+| [`apply`](#plan-and-apply) | Deprecated alias of [`upgrade all`](#upgrade-all): runs every step, testing each | Manifest and lockfile, and a `.ossiq/` directory while it runs |
+| [`upgrade`](#upgrade) | Steps through the updates one at a time (preview, install, test, then keep, roll back or skip), or runs every step with `upgrade all` | Manifest and lockfile, and a `.ossiq/` directory while a session lasts |
 | [`export`](#export) | Writes the scan as JSON | One `.json` file |
 | [`html`](#html) | Writes the scan as a self-contained HTML report | One `.html` file |
 | [`install skills`](#install-skills) | Sets up coding agents to call OSS IQ | Files under your home directory |
+| [`install hooks`](#install-hooks) | Denies raw package-manager changes and manifest edits by coding agents in a project | One hook file per agent, in the project |
+| [`uninstall skills`](#uninstall) | Removes the skills and the MCP server | Files under your home directory |
+| [`uninstall hooks`](#uninstall) | Removes the OSS IQ hook from a project | The hook files in the project |
 | [`mcp`](#mcp) | Runs a local MCP server over stdio | Nothing |
 
 Global options, such as `--cooldown-period` and `--cutoff-date`, go before the command:
@@ -152,8 +155,15 @@ ossiq plan [OPTIONS] [PROJECT_PATH]
 ossiq apply [OPTIONS] [PROJECT_PATH]
 ```
 
-`plan` and `apply` accept the same options, so a `plan` previews the matching `apply` exactly.
-[Update rules](update-rules.md) describes how each target version is picked.
+`plan` is [`upgrade plan`](#upgrade) and `apply` is [`upgrade all`](#upgrade-all), under their old
+names. Each prints one line on stderr that names the new command, so stdout stays clean for
+`--format agent`, and then runs it with the options you gave. They take every option below and the
+options of the command they stand for. [Update rules](update-rules.md) describes how each target
+version is picked.
+
+`apply` no longer installs the whole plan at once. It installs one step at a time, runs your test
+command after each, and rolls back a step that fails. Use `ossiq upgrade all --yes` where you used
+`ossiq apply --yes`.
 
 | Option | Description |
 |---|---|
@@ -167,10 +177,10 @@ ossiq apply [OPTIONS] [PROJECT_PATH]
 | `--override PKG==VERSION` | Force an exact version, bypassing the solver and the cooldown (repeatable). See [Forced versions](update-rules.md#forced-versions) |
 | `--pin-all` | Write an exact `==version` for every updated direct dependency |
 | `--rewrite-versions` | Include dependencies already pinned with `==x.y.z`, and rewrite their pin |
-| `--allow-partial` | `plan` only. Accept a result built on incomplete data. See [Incomplete security data](update-rules.md#incomplete-security-data) |
-| `--yes`, `-y` | `apply` only. Skip the confirmation prompts |
+| `--allow-partial` | Accept a result built on incomplete data. See [Incomplete security data](update-rules.md#incomplete-security-data) |
+| `--yes`, `-y` | `apply` and `upgrade all` only. Do not ask before starting, and end the session when the run is over |
 
-Both commands exit with status 2 when `--override` names a package that is not in the project.
+Every command here exits with status 2 when `--override` names a package that is not in the project.
 
 An exact pin (`==x.y.z`) is frozen by default, so an update never moves an intentional pin.
 `--pin-all` and `--rewrite-versions` change how each kind of specifier is written:
@@ -185,38 +195,42 @@ An exact pin (`==x.y.z`) is frozen by default, so an update never moves an inten
 To keep every direct dependency pinned, pin once, then upgrade and re-pin in one pass:
 
 ```bash
-ossiq apply --pin-all
-ossiq apply --pin-all --rewrite-versions --ignore django
+ossiq upgrade all --pin-all
+ossiq upgrade all --pin-all --rewrite-versions --ignore django
 ```
 
 ### Install passes
 
 On npm and pnpm projects, the order of updates can matter. npm refuses a tree where an installed
 package's peer range excludes a version that another update places beside it, even when the
-finished tree is valid. When that applies, `plan` groups the updates under **Pass 1 of N**, and
-names the package that goes first and the range that makes it wait. `apply` runs the passes in that
-order: every pass but the last only writes the lockfile, and the last one installs. A failure in
-any pass restores the project files (see [npm and pnpm projects](npm-and-pnpm.md)). A plan with no
-such conflict is one pass and shows no pass headings.
+finished tree is valid. OSS IQ numbers each update with an install pass: a package that has to go
+first gets a lower one. The steps are ordered by pass before anything else, so the package that
+goes first has its step first, and each step installs in one go. A failure in a step restores the
+project files (see [npm and pnpm projects](npm-and-pnpm.md)).
 
 (cmd-upgrade)=
 ## `upgrade`
 
 ```bash
 ossiq upgrade start [OPTIONS] [PROJECT_PATH]
+ossiq upgrade all [OPTIONS] [PROJECT_PATH]
 ossiq upgrade SUBCOMMAND [OPTIONS] [PROJECT_PATH]
 ```
 
-Queues the updates `plan` lists as steps and walks through them one at a time. The session is kept
-in `.ossiq/` in the project, so each subcommand picks up where the last one stopped.
-[Upgrade one package at a time](../how-to/upgrade-step-by-step.md) walks through a session.
+Queues the updates as steps and either walks through them one at a time (`start`) or runs them all
+in turn (`all`). The session is kept in `.ossiq/` in the project, so each subcommand picks up where
+the last one stopped. [Upgrade one package at a time](../how-to/upgrade-step-by-step.md) walks
+through a session.
 
-`upgrade` works with npm, pnpm and uv projects. On any other package manager, `start` fails with
-an error before it changes anything.
+`upgrade` works with npm, pnpm, uv and pip projects that have a `requirements.txt`. On any other
+package manager, such as a project with a `pylock.toml`, `plan`, `start` and `all` fail with an error
+before they change anything.
 
 | Subcommand | What it does |
 |---|---|
+| `plan` | Shows every step `start` would queue, and what the plan holds back. Saves nothing |
 | `start` | Plans the project, runs the test command once as a baseline, queues the steps and shows the first one |
+| `all` | [Runs every step in turn](#upgrade-all): installs, tests, and keeps the step or rolls it back and skips it |
 | `status` | Shows the current step: its preview while it is pending, its test result once applied |
 | `changelog` | Prints the full changelog of the current step's direct packages. `--web` opens it in a browser |
 | `apply` | Installs the current step, then runs the test command |
@@ -232,18 +246,63 @@ stdout, and npm, uv and the test command write to stderr instead.
 
 | Option | Subcommands | Description |
 |---|---|---|
-| The options of [`plan`](#plan-and-apply), except `--yes` | `start` | Choose the project, the tier and the packages the plan covers. Every later step plans again with the same options |
-| `--test-command CMD` | `start` | Shell command that checks the project. It runs before the first step and after every install. A failing baseline stops `start`. Default: `upgrade.test-command` in [`.ossiq.yaml`](configuration.md#project-policy-file) |
-| `--limit N` | `start` | Queue only the first `N` steps. Default: `upgrade.limit` in `.ossiq.yaml` |
-| `--package NAME` | `start` | Queue only the step of one direct dependency |
-| `--to NAME@RANGE` | `plan`, `start` | [Move one installed package into a version range](../how-to/upgrade-step-by-step.md#upgrade-one-package-to-a-version), direct or not, with what has to move with it. Not with `--package` |
+| The options of [`upgrade plan`](#plan-and-apply), except `--yes` | `start`, `all` | Choose the project, the tier and the packages the plan covers. Every later step plans again with the same options |
+| `--test-command CMD` | `start`, `all` | Shell command that checks the project. It runs before the first step and after every install. A failing baseline stops the command. Default: `upgrade.test-command` in [`.ossiq.yaml`](configuration.md#project-policy-file) |
+| `--limit N` | `start`, `all` | Queue only the first `N` steps. Default: `upgrade.limit` in `.ossiq.yaml` |
+| `--package NAME` | `start`, `all` | Queue only the step of one direct dependency |
+| `--to NAME@RANGE` | `plan`, `start`, `all` | [Move one installed package into a version range](../how-to/upgrade-step-by-step.md#upgrade-one-package-to-a-version), direct or not, with what has to move with it. Not with `--package` |
+| `--yes`, `-y` | `all` | Do not ask before starting, and end the session when the run is over, keeping what was upgraded |
 | `--interactive` | `start`, `status` | Carry on as a menu. Needs `--format console` |
-| `--show-progress` | `plan`, `start`, `status`, `continue`, `skip`, `apply`, `rollback` | Draw the step list while the project is scanned. Without it, `upgrade` draws one spinner line, because it scans again after every step. Beats `--silent` |
+| `--show-progress` | `plan`, `start`, `all`, `status`, `continue`, `skip`, `apply`, `rollback` | Draw the step list while the project is scanned. Without it, `upgrade` draws one spinner line, because it scans again after every step. Beats `--silent` |
 | `--web` | `changelog` | Open the changelog on changelogiq.dev instead of printing it |
 | `--reason TEXT` | `skip` | Why the step is skipped. The session keeps it |
 | `--hold` | `skip` | [Keep the step's package out of later runs](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs). Needs `--reason` |
 
 A flag beats the `.ossiq.yaml` default.
+
+(cmd-upgrade-all)=
+### `upgrade all`
+
+```bash
+ossiq upgrade all [--yes] [--test-command CMD] [OPTIONS] [PROJECT_PATH]
+```
+
+Runs every step of the queue without stopping. For each step it installs the step and runs the test
+command, and it plans again before the next one. A step whose tests pass is kept. A step whose
+tests fail, or whose install the package manager refuses, is rolled back and skipped with a note,
+and the run moves on. The steps, their order and the session are those of `start`, so `status`,
+`finish` and `abort` work on a session `all` leaves.
+
+What it asks:
+
+1. **Before it starts**, once, after it lists the steps: "Install N steps, each tested and put back
+   if it fails?" The question names every move marked `⚠` (it widens a declared range or carries a
+   known break) with the version it will install, and says when no test command is set. `n` ends the
+   command with exit status 0 and changes nothing.
+2. **After the run**, unless you passed `--yes`: "Keep what was installed?" `y` ends the session and
+   keeps the result. `n` puts the manifest and lockfile back as they were at the start, like `abort`.
+
+Without `--yes`, the command needs someone to answer. With no terminal, or with `--format agent`, it
+stops before it scans: "`upgrade all` asks before it starts, and nobody can answer here." Add
+`--yes` to run it in CI.
+
+When planning again changes a step, the run takes the new versions, with one exception. A step is
+skipped when the new plan adds a `⚠` move that the first question did not show, or moves one it did
+show to another version. See [When planning again changes a step](../how-to/upgrade-step-by-step.md#when-planning-again-changes-a-step).
+
+The test command is optional. Without one, every step that installs is kept, and the summary says
+"No test command was set, so nothing was checked."
+
+| Exit status | Meaning |
+|---|---|
+| `0` | Every step was kept or no longer needed (an earlier step already moved its packages), or you answered `n` to either question |
+| `3` | A step was skipped because its tests failed, its install was refused, or planning again added a move to review, or the run stopped: the package manager failed where a step could not be put back. The session stays open, and the message names the step. Run `ossiq upgrade abort` once the cause is fixed |
+| `1` | An error, such as a session already in progress or a failing baseline test command |
+
+With `--format agent`, the command prints one JSON document on stdout: `outcome` is `FINISHED` and
+`steps` lists every step with its `status` and `note`. Each step is also printed on stderr as it
+starts and as it ends. An interrupted run (Ctrl-C or a crash) leaves its session, so `ossiq upgrade
+status` shows it, with the step that was running still `PENDING`.
 
 ### Steps and their states
 
@@ -259,7 +318,7 @@ target and every package that has to move with it. A step is in one state:
 | `AWAITING_REVIEW` | Installed, and the tests passed or no test command is set |
 | `AWAITING_REFACTOR` | Installed, and the tests failed |
 | `COMPLETED` | Kept with `continue` |
-| `SKIPPED` | Left out with `skip`, or no longer recommended once an earlier step ran |
+| `SKIPPED` | Left out with `skip`, no longer recommended once an earlier step ran, or skipped by `upgrade all` with a note that says why |
 
 `apply` plans again before it installs. When the versions differ from the preview, it shows the new
 ones and exits with status 3 without installing.
@@ -272,7 +331,10 @@ ones and exits with status 3 without installing.
 | `.ossiq/snapshots/` | Copies of the manifest and lockfile from `start` and from before each applied step |
 | `.ossiq/.gitignore` | Contains `*`, so version control ignores the directory |
 
-pnpm projects also snapshot `pnpm-workspace.yaml`. The directory is removed when the session ends.
+pnpm projects also snapshot `pnpm-workspace.yaml`. pip has no lockfile, so a pip session also keeps
+the output of `pip list` with each snapshot, in a `.installed-set` file. A rollback uninstalls the
+packages the step added and installs the versions that were there before. The directory is removed
+when the session ends.
 `rollback` and `abort` restore these files and reinstall from them. They never touch your code.
 
 (cmd-export)=
@@ -328,7 +390,7 @@ describes what it shows.
 ossiq install skills [TOOL] [--via uvx|npx|ossiq] [--dev PATH]
 ```
 
-Installs the four OSS IQ skills (`ossiq-add`, `ossiq-status`, `ossiq-security`, `ossiq-upgrade`) and a local MCP server, so AI coding agents change dependencies only through OSS IQ. For the task-oriented walkthrough, see [Coding agents](../getting-started.md#coding-agents).
+Installs the four OSS IQ skills (`ossiq-add`, `ossiq-status`, `ossiq-security`, `ossiq-upgrade`) and a local MCP server, so AI coding agents change dependencies only through OSS IQ. To use the skills, see [Work with a coding agent](../how-to/work-with-a-coding-agent.md).
 
 | Argument / option | Default | Description |
 |---|---|---|
@@ -342,15 +404,18 @@ All changes are made under your home directory; the command never touches the cu
 
 | Tool | Skill | MCP server |
 |---|---|---|
-| `claude` | writes `~/.claude/skills/ossiq-<name>/SKILL.md` for each skill | adds an `ossiq` entry to `mcpServers` in `~/.claude/mcp.json` |
-| `codex` | writes `~/.codex/skills/ossiq-<name>/SKILL.md` for each skill | adds an `ossiq` entry to `mcpServers` in `~/.codex/mcp.json` |
+| `claude` | writes `~/.claude/skills/ossiq-<name>/SKILL.md` for each skill | runs `claude mcp add --scope user ossiq`, which adds the entry to `mcpServers` in `~/.claude.json` |
+| `codex` | writes `~/.codex/skills/ossiq-<name>/SKILL.md` for each skill | runs `codex mcp add ossiq`, which adds an `[mcp_servers.ossiq]` table to `~/.codex/config.toml` |
 | `copilot` | writes `~/.copilot/skills/ossiq-<name>/SKILL.md` for each skill | — (Copilot has no MCP server registry) |
 
 The MCP entry registers a **local stdio server** — the tool launches OSS IQ's `mcp` command as a subprocess on your machine, through the same runner the skill uses. The server itself is not a remote service: it sends nothing beyond the registry, OSV, EPSS and changelog IQ calls a normal scan makes. See [Data sources](configuration.md#data-sources).
 
+OSS IQ registers the server through each agent's own CLI, so the agent writes its config file itself. If `claude` or `codex` is not on `PATH`, OSS IQ still writes the skills and prints the `mcp add` line to run once it is. If the agent rejects the entry, the command prints the agent's error and exits with code 1.
+
 The command is **idempotent** — safe to re-run at any time (for example after switching development mode on or off):
 
-- `mcp.json` is merged: only the `ossiq` entry under `mcpServers` is replaced; every other server entry is preserved.
+- OSS IQ replaces only the `ossiq` server and keeps every other server and setting in the agent's config. For Claude Code, OSS IQ runs `claude mcp remove --scope user ossiq` first, because `claude mcp add` refuses a name that already exists.
+- OSS IQ removes the `ossiq` entry that earlier releases wrote to `~/.claude/mcp.json` and `~/.codex/mcp.json`, which neither agent reads, along with any GitHub token stored in it. Other entries in those files stay, and OSS IQ deletes a file it leaves empty.
 - The single `ossiq` skill that earlier releases wrote (`skills/ossiq/SKILL.md`, named `ossiq-dependency-check`) is removed, and so is the block between `<!-- ossiq-skill:start -->` and `<!-- ossiq-skill:end -->` that they wrote into `~/.copilot/copilot-instructions.md`. A folder named `ossiq` that you made yourself, and the rest of that file, are left alone.
 
 (install-skills-runner)=
@@ -381,7 +446,7 @@ ossiq install skills claude --dev ~/Projects/ossiq
 
 Two substitutions are made:
 
-- **MCP server** — registered as `uv run --directory <path> ossiq mcp`, so the server always runs your current working tree.
+- **MCP server** — registered as `uv run --project <path> ossiq mcp`, so the server always runs your current working tree. `--project` keeps the working directory the agent starts the server in, so a tool call without `project_path` scans that directory, not the checkout.
 - **SKILL.md** — every command in the skill text runs `uvx --from <path> --no-cache ossiq`. The `--no-cache` flag makes `uvx` rebuild from source on each call, so the agent picks up your edits without a reinstall.
 
 To switch back to the released package, re-run the command without `--dev`.
@@ -414,6 +479,31 @@ The hook covers npm, pnpm and uv. Yarn, pip and Poetry projects pass through.
 The hook is a guardrail, not a sandbox: a command hidden in `bash -c`, an alias or a script gets
 through. A payload the hook can't read passes too.
 
+(uninstall)=
+## `uninstall skills` and `uninstall hooks`
+
+```bash
+ossiq uninstall skills [TOOL]
+ossiq uninstall hooks [TOOL] [PROJECT_PATH]
+```
+
+Removes what [`install skills`](#install-skills) and [`install hooks`](#install-hooks) wrote.
+`TOOL` is `claude`, `codex`, `copilot` or `all` (the default), and `PROJECT_PATH` defaults to `.`.
+Both commands are safe to run again.
+
+| Command | Removes | Keeps |
+|---|---|---|
+| `uninstall skills` | The four `ossiq-<name>` skills and the `ossiq` MCP server. Also what earlier releases wrote: the single `ossiq` skill, the `mcp.json` entry and the Copilot instructions block | Other skills and MCP servers, files you added to a skill's folder, and an `ossiq` folder that you made |
+| `uninstall hooks` | The OSS IQ entry in `.claude/settings.json` and `.codex/hooks.json`, and the file `.github/hooks/ossiq.json`. A settings file left empty is deleted | Your other hooks and settings |
+
+OSS IQ removes the MCP server with `claude mcp remove` and `codex mcp remove`, and prints what each
+agent answers. If `claude` or `codex` is not on `PATH`, it still removes the skills and prints the
+command to run once it is. If a skill's folder is a link, only the link goes, not the files it
+points to.
+
+`uninstall skills` changes files under your home directory only. Skills that `npx skills add` put in
+a project or in `~/.agents/skills` stay, and so does OSS IQ itself.
+
 (cmd-hook)=
 ## `hook`
 
@@ -445,6 +535,6 @@ the [JSON export](export-and-agent-format.md#json-export) yourself.
 | `0` | The command finished | All |
 | `1` | An error stopped the command. The message has a title and a hint. This includes "Security Data Incomplete" | All |
 | `2` | A usage error: an unknown option, or `--override` naming a package that is not in the project | All |
-| `3` | An `upgrade` step needs attention: its tests failed, its install was refused, or the versions to install changed since the preview. For `upgrade --to`, something stands in the way of the target. For `check` and `add`, a critical warning blocks the package | `upgrade`, `check`, `add` |
+| `3` | An `upgrade` step needs attention: its tests failed, its install was refused, or the versions to install changed since the preview. An `upgrade all` run skipped a step for a cause, or stopped. For `upgrade --to`, something stands in the way of the target. For `check` and `add`, a critical warning blocks the package | `upgrade`, `check`, `add` |
 
 Pass the global `--traceback` option to print a full traceback in place of the error message.

@@ -4,7 +4,7 @@
 Each project under testdata/regression/update-strategies/ is a real manifest + lockfile with
 deliberately old dependencies, next to an `expectations.toml` that writes down, per package and
 per tier, what OSS IQ should recommend and why. For every project and tier the script runs the
-real CLI - `export`, `status --format agent`, `plan`, and `apply --yes` on a throwaway copy - and
+real CLI - `export`, `status --format agent`, `upgrade plan`, and `upgrade all --yes` on a throwaway copy - and
 checks:
 
   1. Expectations: the export's verdict for each package matches `expectations.toml`.
@@ -12,8 +12,8 @@ checks:
      no tier recommends or applies less than the tier below it, no prerelease below
      cutting-edge, nothing is downgraded, and the widening flag agrees with a reference range
      check (`packaging` for PEP 440, npm's prerelease rule on top of `univers`).
-  3. Surfaces agree: plan's two tables, the agent JSON and what apply actually wrote all match
-     the export, and `export`/`status`/`plan` leave the project untouched.
+  3. Surfaces agree: plan's steps and its widening table, the agent JSON and what `upgrade all` actually
+     wrote all match the export, and `export`/`status`/`upgrade plan` leave the project untouched.
 
 Releases after a project's `cutoff_date` are invisible to OSS IQ, and the runtime, config file and
 maintenance signals are pinned as well, so a result moves only when OSS IQ's code changes or an
@@ -125,7 +125,7 @@ class Ecosystem(ABC):
 
     name: ClassVar[str]
     toolchain: ClassVar[str]
-    """The binary `ossiq apply` shells out to for this ecosystem."""
+    """The binary `ossiq upgrade all` shells out to for this ecosystem."""
 
     @abstractmethod
     def key(self, package: str) -> str:
@@ -212,8 +212,8 @@ class NpmEcosystem(Ecosystem):
         }
 
     def apply_landed(self, locked: str, target: str) -> bool:
-        # npm installs the newest release the rewritten range admits, which may postdate the cutoff.
-        return not self.is_older(locked, target)
+        # apply installs with every pick pinned exactly, then only relaxes the written range.
+        return self.same_version(locked, target)
 
 
 class PypiEcosystem(Ecosystem):
@@ -525,7 +525,7 @@ def build_env() -> dict[str, str]:
     """This process's environment, minus anything that would change ossiq's answer."""
     # Every OSSIQ_* variable can change a result, and the flags pin the ones a run needs.
     env = {key: value for key, value in os.environ.items() if key not in DROPPED_ENV and not key.startswith("OSSIQ_")}
-    # Wide enough that Rich never wraps a plan row; parse_plan reads them line by line.
+    # Wide enough that Rich never wraps a plan row; parse_widening reads them line by line.
     env.update({"COLUMNS": "240", "NO_COLOR": "1"})
     return env
 
@@ -587,38 +587,53 @@ class Observed:
 
 @dataclass(frozen=True)
 class PlanSections:
-    """`ossiq plan`'s two tables: rows apply will write, and rows held for constraint widening."""
+    """What `ossiq upgrade plan` says: every move its steps make, and the rows held for constraint widening."""
 
     updates: Mapping[str, tuple[str, ...]]
     widening: Mapping[str, tuple[str, ...]]
 
 
-def parse_plan(stdout: str, ecosystem: Ecosystem) -> PlanSections:
-    """Split plan's console output into its tables, keyed by package and holding each row's cells.
+def parse_widening(stdout: str, ecosystem: Ecosystem) -> dict[str, tuple[str, ...]]:
+    """Read the rows under `Requires constraint widening` from plan's console output, keyed by package.
 
-    A row's first cell is the package name (a `CVE` marker may follow it). A blank line ends a table.
+    A row's first cell is the package name. The table follows its heading; a blank line ends it.
     """
-    updates: dict[str, tuple[str, ...]] = {}
     widening: dict[str, tuple[str, ...]] = {}
-    section: dict[str, tuple[str, ...]] | None = None
-    widening_next = False
+    in_table = False
+    heading_seen = False
     for line in stdout.splitlines():
         cells = tuple(line.split())
         if not cells:
-            section = None
+            in_table = False
+            heading_seen = False
         elif line.lstrip().startswith("Requires constraint widening"):
-            widening_next = True
-        elif cells[0] == "Package" and "Current" in cells:
-            section = widening if widening_next else updates
-            widening_next = False
-        elif section is not None:
-            section[ecosystem.key(cells[0])] = cells
-    return PlanSections(updates=updates, widening=widening)
+            heading_seen = True
+        elif heading_seen and cells[0] == "Package" and "Current" in cells:
+            in_table = True
+        elif in_table:
+            widening[ecosystem.key(cells[0])] = cells
+    return widening
+
+
+def parse_plan(agent_stdout: str, console_stdout: str, ecosystem: Ecosystem) -> PlanSections:
+    """Read `upgrade plan`: every move of its steps from the agent JSON, the widening table from the console.
+
+    Each move is a row of `(name, from, to)`. A peer repair adds a package that is not installed, so it is
+    no move of an installed package and is left out.
+    """
+    document = json.loads(agent_stdout)
+    updates = {
+        ecosystem.key(package["name"]): (package["name"], package["from"], package["to"])
+        for step in document.get("steps") or ()
+        for package in step["packages"]
+        if not package["is_repair"]
+    }
+    return PlanSections(updates=updates, widening=parse_widening(console_stdout, ecosystem))
 
 
 @dataclass(frozen=True)
 class AppliedState:
-    """The fixture copy's manifest and lockfile after `ossiq apply --yes`."""
+    """The fixture copy's manifest and lockfile after `ossiq upgrade all --yes`."""
 
     declared: Mapping[str, str]
     locked: Mapping[str, str]
@@ -1036,7 +1051,7 @@ def run_tier(
     *,
     skip_apply: bool,
 ) -> tuple[TierRun | None, list[Check]]:
-    """Run export, agent status, plan and (unless skipped) apply for one tier.
+    """Run export, agent status, upgrade plan and (unless skipped) upgrade all for one tier.
 
     Returns:
         The observations (None when export itself failed) and the command-level checks.
@@ -1082,10 +1097,20 @@ def run_tier(
             agent_strategy = decision.get("update_strategy")
 
     plan = runner.ossiq(
-        fixture, ["plan", *strategy, str(pristine)], log_path=logs / "plan.log", timeout=COMMAND_TIMEOUT
+        fixture,
+        ["upgrade", "plan", *strategy, str(pristine)],
+        log_path=logs / "plan.log",
+        timeout=COMMAND_TIMEOUT,
     )
     checks.append(command_check(fixture, tier, "plan", plan))
-    sections = parse_plan(plan.stdout, eco) if plan.ok else None
+    plan_agent = runner.ossiq(
+        fixture,
+        ["upgrade", "plan", "--format", "agent", *strategy, str(pristine)],
+        log_path=logs / "plan_agent.log",
+        timeout=COMMAND_TIMEOUT,
+    )
+    checks.append(command_check(fixture, tier, "plan-agent", plan_agent))
+    sections = parse_plan(plan_agent.stdout, plan.stdout, eco) if plan.ok and plan_agent.ok else None
 
     after = fingerprint(pristine)
     changed = sorted(path for path in set(before) | set(after) if before.get(path) != after.get(path))
@@ -1098,7 +1123,10 @@ def run_tier(
         target = work / "apply"
         shutil.copytree(pristine, target)
         result = runner.ossiq(
-            fixture, ["apply", "--yes", *strategy, str(target)], log_path=logs / "apply.log", timeout=APPLY_TIMEOUT
+            fixture,
+            ["upgrade", "all", "--yes", *strategy, str(target)],
+            log_path=logs / "apply.log",
+            timeout=APPLY_TIMEOUT,
         )
         checks.append(command_check(fixture, tier, "apply", result))
         if result.ok:

@@ -76,21 +76,13 @@ def test_the_ordering_names_who_waits_for_whom_and_why() -> None:
     assert ordering.honoured
 
 
-def test_pass_count_and_through_pass_are_cumulative() -> None:
-    plan = assign(pinia_trio(), PINIA_TRIO)
-
-    assert plan.pass_count == 2
-    assert [e.package_name for e in plan.through_pass(1).all_entries] == ["vue-router"]
-    assert {e.package_name for e in plan.through_pass(2).all_entries} == {"pinia", "@pinia/nuxt", "vue-router"}
-
-
-def test_only_keeps_the_named_moves_in_a_single_pass() -> None:
+def test_only_keeps_the_named_moves() -> None:
     plan = assign(pinia_trio(), PINIA_TRIO)
 
     step = plan.only({"pinia@3.0.4"})
 
     assert [e.package_name for e in step.all_entries] == ["pinia"]
-    assert (step.pass_count, step.pass_orderings) == (1, [])
+    assert step.pass_orderings == []
 
 
 def test_the_peer_key_names_the_move_that_waits() -> None:

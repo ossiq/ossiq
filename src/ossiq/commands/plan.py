@@ -3,9 +3,7 @@
 import typer
 
 from ossiq.domain.common import (
-    Command,
     NameValueSpecError,
-    UserInterfaceType,
     normalize_dist_name,
     parse_name_value_specs,
 )
@@ -17,11 +15,6 @@ from ossiq.messages import (
     ERROR_OVERRIDE_UNKNOWN_PACKAGES,
     ERROR_PACKAGE_HELD,
     ERROR_STRATEGY_OVERRIDE_IGNORE_CONFLICT,
-    HELP_APPLY_PASS,
-    HELP_APPLY_RERUN_HINT,
-    HELP_PLAN_ACKNOWLEDGE_CONFIRM_HEADER,
-    HELP_PLAN_NO_RECOMMENDATIONS,
-    HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER,
     WARNING_OVERRIDE_AMBIGUOUS_ALIAS,
     WARNING_OVERRIDE_PAST_RELEASE_CUTOFF,
     WARNING_OVERRIDE_PAST_RELEASE_CUTOFF_EXEMPTED,
@@ -32,12 +25,9 @@ from ossiq.messages import (
 from ossiq.service.project.models import ScanResult
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.update.overrides import find_override_record, override_alias_siblings
-from ossiq.service.update.plan import plan_project
-from ossiq.settings import Settings
 from ossiq.sources.project_sources import ProjectSources
-from ossiq.strategy.pyramid import DEFAULT_STRATEGY, UpdateStrategy
-from ossiq.ui.registry import get_renderer
-from ossiq.ui.system import show_error, show_scan_progress
+from ossiq.strategy.pyramid import UpdateStrategy
+from ossiq.ui.system import show_error
 
 
 def parse_override_specs(raw: list[str] | tuple[str, ...] | None) -> tuple[tuple[str, str], ...]:
@@ -192,108 +182,3 @@ def check_plan_overrides(
         warn_ambiguous_override_targets(scan_result, options.overrides)
     if options.strategy_overrides:
         warn_strategy_overrides(plan, options.strategy_overrides, options.overrides)
-
-
-def prepare_plan(ctx: typer.Context, options: PlanOptions) -> tuple[ProjectSources, UpdatePlan] | None:
-    """Scan the project and build the update plan. Returns None when nothing needs updating."""
-    settings: Settings = ctx.obj
-
-    with show_scan_progress(settings) as progress:
-        sources, scan_result, plan = plan_project(settings, options, progress)
-
-    check_plan_overrides(sources, scan_result, plan, options)
-
-    nothing_to_write = not (
-        plan.direct_entries or plan.transitive_entries or plan.peer_repairs or plan.unneeded_overrides
-    )
-    if nothing_to_write and not plan.has_holds:
-        if options.update_strategy == DEFAULT_STRATEGY:
-            typer.echo(HELP_PLAN_NO_RECOMMENDATIONS)
-        else:
-            typer.echo(HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER.format(tier=options.update_strategy.value))
-        return None
-
-    return sources, plan
-
-
-def command_plan(ctx: typer.Context, options: PlanOptions) -> None:
-    """Show the plan table."""
-    result = prepare_plan(ctx, options)
-    if result is None:
-        return
-
-    plan = result[1]
-    renderer = get_renderer(Command.PLAN, UserInterfaceType.CONSOLE, ctx.obj)
-    renderer.render(data=plan, script="")
-
-
-def confirm_acknowledged(plan: UpdatePlan) -> bool:
-    """Second, apt-style confirmation for entries that need explicit acknowledgement.
-
-    Two distinct reasons land here:
-
-    - the pick sits outside the declared constraint, so applying it rewrites the manifest's range;
-    - the pick's major line is a known API/module-system break, which means every installable
-      release was gated and `build_candidates`' escape hatch admitted the newest anyway rather
-      than blanking the recommendation.
-
-    The second case used to pass through silently whenever the pick happened to sit inside the
-    declared range: `uuid@>11.0.0` admits ESM-only 14.0.2, so `widens_constraint` was False and
-    nothing asked. Both reasons are now named per entry.
-
-    Args:
-        plan: The plan about to be applied.
-
-    Returns:
-        True when there is nothing to acknowledge, or the user confirmed.
-    """
-    flagged = [e for e in plan.all_entries if e.widens_constraint or e.carries_known_break]
-    if not flagged:
-        return True
-
-    typer.echo(HELP_PLAN_ACKNOWLEDGE_CONFIRM_HEADER.format(tier=plan.strategy.value))
-    for entry in flagged:
-        reasons = []
-        if entry.widens_constraint:
-            reasons.append(f"widens {entry.version_defined or '(none)'}")
-        if entry.carries_known_break:
-            reasons.append("known break")
-        typer.echo(
-            f"  {entry.display_name}  {entry.version_defined or '(none)'} -> {entry.recommended_version}"
-            f"  [{'direct' if entry.is_direct else 'transitive'}]  ({', '.join(reasons)})"
-        )
-    return typer.confirm("Proceed with these updates?", default=False)
-
-
-def command_apply(ctx: typer.Context, options: PlanOptions, yes: bool = False) -> None:
-    """Show the plan, confirm, then run updates in-process with rollback on failure."""
-    result = prepare_plan(ctx, options)
-    if result is None:
-        return
-
-    sources, plan = result
-    renderer = get_renderer(Command.PLAN, UserInterfaceType.CONSOLE, ctx.obj)
-    renderer.render(data=plan, script="")
-
-    if not plan.all_entries and not plan.unneeded_overrides:
-        return
-
-    if not yes:
-        n = len(plan.all_entries)
-        passes = f" in {plan.pass_count} passes" if plan.pass_count > 1 else ""
-        question = (
-            f"Proceed with {n} update{'s' if n != 1 else ''}{passes}?"
-            if n
-            else f"Remove the overrides OSS IQ wrote that no installed copy needs ({len(plan.unneeded_overrides)})?"
-        )
-        confirmed = typer.confirm(question, default=False)
-        if not confirmed:
-            raise typer.Exit(0)
-        if not confirm_acknowledged(plan):
-            raise typer.Exit(0)
-
-    sources.packages_manager.execute_update(
-        plan, on_pass=lambda number, total: typer.echo(HELP_APPLY_PASS.format(number=number, total=total))
-    )
-    typer.echo("Update complete.")
-    typer.echo(HELP_APPLY_RERUN_HINT)

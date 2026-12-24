@@ -101,8 +101,6 @@ class Command(Enum):
     INFO = "info"
     ADD = "add"
     CHECK = "check"
-    PLAN = "plan"
-    APPLY = "apply"
     UPDATE_CONTEXT = "update-context"
     UPGRADE = "upgrade"
 

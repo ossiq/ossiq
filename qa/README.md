@@ -12,7 +12,7 @@ Pre-release validation process for ossiq. One person, under 45 minutes.
 | [04-solver.md](manual/04-solver.md) | HPDR solver correctness (solver always active) | TC-S01, TC-S03–S10 |
 | [05-export.md](manual/05-export.md) | JSON export | TC-E01–E06 |
 | [06-transitive-impacts.md](manual/06-transitive-impacts.md) | `--security`/`--full` flags, impact sub-rows, update command | TC-T01–T07 |
-| [07-update-command.md](manual/07-update-command.md) | `update plan`/`execute`, `--pin-all`, `--rewrite-versions`, `--ignore`, UV specifier rewrite, NPM helpers | TC-U01–U21 |
+| [07-plan-apply-command.md](manual/07-plan-apply-command.md) | `upgrade plan` and `upgrade all` (and the deprecated `plan` and `apply`), `--pin-all`, `--rewrite-versions`, `--override`, `--ignore`, UV specifier rewrite, rollback of a failing step, pip sessions | TC-U01–U25 |
 | [10-llm-integration.md](manual/10-llm-integration.md) | `install skills`, the MCP server, the agent JSON contract, the MCP login challenge | TC-L01–L10 |
 | [12-private-registries.md](manual/12-private-registries.md) | Scans against Artifactory, GitHub Packages and GitLab.com: logins, refusals, private names, the CI snippets in the docs | TC-R01–R06 |
 | [release-checklist.md](manual/release-checklist.md) | Abbreviated checklist for GitHub Issues | — |
@@ -73,8 +73,8 @@ It needs network, and `npm` / `uv` on `PATH` unless you pass `--skip-apply`.
 A full run takes about a minute with a warm cache.
 For a release, run it with `--fresh` against the built artifact.
 
-For every fixture and tier it runs `export`, `status --format agent` and `plan` against a pristine
-copy, then `apply --yes` against a throwaway copy, and checks:
+For every fixture and tier it runs `export`, `status --format agent` and `upgrade plan` (console and
+`--format agent`) against a pristine copy, then `upgrade all --yes` against a throwaway copy, and checks:
 
 - **Expectations**: each export verdict (recommended version, withheld, needs widening, escalated)
   matches `expectations.toml`.
@@ -83,8 +83,9 @@ copy, then `apply --yes` against a throwaway copy, and checks:
   lower version than the tier below it; no prerelease below `cutting-edge`; no downgrade; the
   widening flag agrees with a reference range check (`packaging` for PEP 440, `univers` plus npm's
   prerelease rule).
-- **Surfaces agree**: plan's update and widening tables, the agent JSON and the lockfile `apply`
-  left behind all match the export, and `export`/`status`/`plan` don't touch the project.
+- **Surfaces agree**: the moves of `upgrade plan`'s steps, its widening table, the agent JSON and the
+  lockfile `upgrade all` left behind all match the export, and `export`/`status`/`upgrade plan` don't
+  touch the project.
 
 ### Reading the result
 
@@ -209,7 +210,7 @@ Without being asked: the exit code (`rc`, default 0, or `"nonzero"`); no Python 
 project's own failing test must not print one: see `uv-upgrade/check.py`); `status`, `plan`, `export`,
 `info` and the upgrade subcommands that only read (`start`, `status`, `test`, `continue`, `finish`,
 `changelog`) leave the manifest, lockfile and `.ossiq.yaml` byte-identical; and after `apply`, `add`,
-`upgrade apply`, `rollback`, `skip` or `abort` every direct dependency is locked at a version its
+`upgrade apply`, `upgrade all`, `rollback`, `skip` or `abort` every direct dependency is locked at a version its
 declared spec admits. For pnpm the lockfile is `pnpm-lock.yaml`; for pip, which has none, it is the
 `.venv` the step installed into.
 A step that doesn't run `ossiq` (`uv lock`, `npm ci`, `python -m venv`) is a setup step: it isn't held
@@ -244,11 +245,11 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `private-pip` | `requirements.txt` with an `--extra-index-url` whose login is `${ACME_USER}:${ACME_PASSWORD}`, `acme-lib==1.0.0` and `ossiq-fx-open==1.0.0` | an extra index asked before the default one |
 | `npm-prerelease` | `ossiq-fx-host ^1.0.0`, whose next release asks `ossiq-fx-env ^2.0.0-rc.2`, and `ossiq-fx-beta ^1.0.0`. No lockfile: the case's first step locks | the [`prerelease` scenario](#scenarios-private-registries-and-mock-services) |
 | `pip-classic` | `requirements.txt` with `idna==3.4` | pip detection |
-| `pip-pinned` | `requirements.txt` with `idna==3.4`, `urllib3==1.26.5` | pip scan, `add`, and `apply` into a venv |
+| `pip-pinned` | `requirements.txt` with `idna==3.4`, `urllib3==1.26.5` | pip scan, `add`, and `upgrade` into a venv |
 | `pip-constrained` | `requirements.txt` with `-c constraints.txt` and `idna>=3.4`; `constraints.txt` caps `idna<3.8` | pip intersects a `-c` range with every requirement: the scan takes 3.7 as installed and recommends nothing past the cap |
 | `pylock` | `pyproject.toml` and `pylock.toml` with `idna>=3.0`, `urllib3~=1.26.5` | a project OSS IQ can scan but not change |
 | `npm-upgrade`, `pnpm-upgrade` | `semver ^5.7.1` (CVE), `escape-string-regexp ^4.0.0`; `test.js` and `fix/test.js` | two upgrade steps: one that passes, one that breaks the test at the latest tier |
-| `uv-upgrade` | `idna~=3.4` (CVE), `packaging~=21.3`; `check.py` and `fix/check.py` | the same two steps for uv |
+| `uv-upgrade` | `idna~=3.4` (CVE), `packaging~=21.3`; `[tool.uv] constraint-dependencies` caps `pyparsing<=3.3.3`, which packaging 21 brings; `check.py` and `fix/check.py` | the same two steps for uv; the cap keeps a new pyparsing release from adding a third |
 | `mixed` | an npm and a uv project in one directory | `--registry-type` |
 | `empty` | nothing | "Unable to identify Package Manager", and the `install` commands |
 
@@ -274,12 +275,21 @@ against the real CLI with a scripted agent instead.
 | `*-upgrade-agent-loop` | The agent contract end to end, including `continue` and `finish` refusing on a failing step |
 | `*-upgrade-rollback-skip` | A failing step rolled back, applied again, then skipped with a reason; the kept step stays |
 | `*-upgrade-abort` | `abort` restores the manifest and lockfile after a kept step and a failing one |
+| `npm-upgrade-rollback-retry` | A rollback npm could not finish runs again and puts back `package.json`, the lockfile and `node_modules` |
+| `npm-upgrade-all-stopped-abort` | `upgrade all` stops at step 1 when npm cannot put it back, and `upgrade abort` then reinstalls what was there |
 | `*-upgrade-interactive` | The menu drives a session from two keystrokes |
+| `npm-upgrade-all`, `pnpm-upgrade-all`, `uv-upgrade-all` | `upgrade all --yes` keeps the step whose tests pass, rolls back and skips the one whose tests fail (exit 3), and leaves no session; the pnpm case reads the agent JSON |
+| `npm-upgrade-all-clean` | A run that keeps every step exits 0, and `apply --yes` is the same command with the deprecation notice on stderr |
+| `pip-upgrade-all` | `upgrade all --yes` on a pip project: the failing step is put back in the venv and in `requirements.txt`, the other is kept |
 | `uv-constrained-upgrade` | A session queues no move past a `[tool.uv]` cap, so `upgrade apply` installs instead of being refused |
 | `npm-peer-pair-upgrade` | A plugin and the host it peer-pins share one step, so `upgrade apply` installs instead of being refused |
 | `npm-peer-pair-resync` | A session that queued the pair in two steps (edited into it, as an older plan left it) is re-synced: `apply` shows both again, installs both, and the emptied step is skipped |
 | `upgrade-menu`, `upgrade-guards`, `upgrade-config`, `upgrade-scope`, `upgrade-no-tests`, `upgrade-nothing`, `upgrade-baseline-fails`, `upgrade-no-session`, `upgrade-corrupt`, `upgrade-changelog` | What does not depend on the package manager, on `npm-upgrade` |
-| `pip-upgrade-refused`, `pylock-scan` | pip and pylock projects are refused cleanly and no session is left behind |
+| `pip-upgrade-happy` | A pip session: start queues both pins, `upgrade apply` installs the first into the venv, `abort` puts the venv and `requirements.txt` back |
+| `pip-upgrade-to` | `--to` on a pip project: the plan's trial installs nothing, and the run moves only the package it aimed at |
+| `pylock-scan` | A pylock project is scanned and exported, but `plan`, `apply`, `add` and `upgrade` refuse it, and no session is left behind |
+| `npm-apply-fails`, `pnpm-apply-fails`, `uv-apply-fails` | When the package manager cannot install and cannot restore the environment, `apply` stops at step 1 with exit 3, and `upgrade abort` ends the session it left |
+| `npm-declined`, `pnpm-declined`, `uv-declined`, `pip-declined` | `apply` without `--yes` and without a terminal stops before it scans and changes nothing |
 
 To add a project, write the manifest with exact versions, lock it in the image, relax the versions
 to the ranges you want and lock again (both npm and uv keep a locked version that still satisfies
@@ -289,6 +299,9 @@ the new range), then check each claim against the registry before writing it int
 docker run --rm -v "$PWD/qa/smoke/projects/NAME":/work -w /work ossiq-qa \
   sh -c 'npm install --package-lock-only --ignore-scripts'   # or: uv lock
 ```
+
+If a case counts upgrade steps, cap the project's transitive packages (`uv-upgrade` does it with
+`constraint-dependencies`): otherwise their next release adds a step once its cooldown is over.
 
 Don't use uv's `--exclude-newer`: it ends up in `uv.lock`, where OSS IQ reads it as a release
 cutoff. `tests/test_smoke_matrix.py` checks that every project's lockfile still satisfies its
@@ -426,6 +439,7 @@ and the network are then removed.
 | `nexus-npm` | One Nexus group serves every package, and `.ossiq.yaml` names `@acme/*` private. The token comes from Nexus's npm login. alice reads all three packages, no `@acme/*` name reaches a public service, bob's 403 on `@acme/nexus-secret` leaves it out, a missing or wrong token stops the scan, and `--debug` never prints the token |
 | `nexus-uv` | Nexus's `pypi-all` group as uv's default index, with `UV_INDEX_NEXUS_*`. Nexus has no JSON API, so requirements come from `.metadata` files with no "gave no dependencies" line; no `acme-*` name reaches a public service, and a missing or wrong login stops the scan |
 | `private-pip` | `--extra-index-url` in `requirements.txt`, with `${ACME_USER}` and `${ACME_PASSWORD}` in its login, is asked before the default index: `acme-lib` is served there and is private, `ossiq-fx-open` falls through to the public index. An unset variable or a wrong password stops the scan naming the cause, `--debug` never prints the password, and `acme-lib` reaches no public service |
+| `private-pip-rollback` | A pip step whose tests fail is put back from the index `requirements.txt` names, with its login and `--trusted-host`; the default index does not have the package |
 
 ### Adding a case
 

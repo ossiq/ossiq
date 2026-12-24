@@ -1,19 +1,23 @@
-"""Install the ossiq skills, MCP server and hooks for AI coding tools."""
+"""Install and uninstall the ossiq skills, MCP server and hooks for AI coding tools."""
 
 import json
 import re
+import shlex
 import shutil
+import subprocess
 import sys
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from importlib.resources import files
 from pathlib import Path, PurePath
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
 install_app = typer.Typer(name="install", help="Install ossiq integrations for AI coding tools.")
+uninstall_app = typer.Typer(name="uninstall", help="Remove ossiq integrations from AI coding tools.")
 
 COPILOT_START = "<!-- ossiq-skill:start -->"
 COPILOT_END = "<!-- ossiq-skill:end -->"
@@ -34,8 +38,8 @@ HOOK_MATCHER = "Bash|Edit|Write"
 # Every OSS IQ hook entry holds this, however the command in front of it is spelled.
 HOOK_MARKER = " hook --agent "
 HOOK_TIMEOUT_SECONDS = 10
-
-McpEntry = dict[str, str | list[str]]
+CLAUDE_MCP_REMOVE = ("claude", "mcp", "remove", "--scope", "user", "ossiq")
+CODEX_MCP_REMOVE = ("codex", "mcp", "remove", "ossiq")
 
 
 class Runner(StrEnum):
@@ -48,15 +52,15 @@ class Runner(StrEnum):
 
 @dataclass(frozen=True)
 class Invocation:
-    """The command the skill text runs, and the MCP entry that starts the server."""
+    """The command the skill text runs, and the command that starts the MCP server."""
 
     skill_command: str
     mcp_command: str
     mcp_args: tuple[str, ...]
 
-    def mcp_entry(self) -> McpEntry:
-        """Return the entry as it is stored under `mcpServers` in mcp.json."""
-        return {"command": self.mcp_command, "args": list(self.mcp_args)}
+    def mcp_server(self) -> list[str]:
+        """Return the command line that starts the MCP server, program first."""
+        return [self.mcp_command, *self.mcp_args]
 
 
 def is_npm_binary(executable: PurePath) -> bool:
@@ -120,7 +124,8 @@ def resolve_invocation(runner: Runner, dev_path: str | None = None) -> Invocatio
         return Invocation(
             skill_command=f"uvx --from {dev_path} --no-cache ossiq",
             mcp_command="uv",
-            mcp_args=("run", "--directory", dev_path, "ossiq", "mcp"),
+            # Not `--directory`: the server must start in the agent's folder, its default project_path.
+            mcp_args=("run", "--project", dev_path, "ossiq", "mcp"),
         )
     if runner is Runner.UVX:
         return Invocation("uvx ossiq", shutil.which("uvx") or "uvx", ("ossiq", "mcp"))
@@ -169,82 +174,240 @@ def write_skill_file(skill_dir: Path, content: str) -> None:
 
 
 def write_skills(skills_dir: Path, skills: dict[str, str]) -> None:
-    """Write each skill into its own folder of a tool's skills directory.
-
-    The single `ossiq` skill of earlier releases is removed, but only when its SKILL.md still names itself
-    `ossiq-dependency-check`: a folder of the same name that someone else made is left alone.
-    """
-    legacy = skills_dir / "ossiq" / "SKILL.md"
-    if legacy.is_file() and LEGACY_SKILL_MARKER in legacy.read_text(encoding="utf-8"):
-        legacy.unlink()
-        with suppress(OSError):  # files the user put beside it keep the folder
-            legacy.parent.rmdir()
+    """Write each skill into its own folder of a tool's skills directory, and remove the earlier single one."""
+    remove_legacy_skill(skills_dir)
     for name, content in skills.items():
         write_skill_file(skills_dir / name, content)
 
 
-def merge_mcp_config(path: Path, entry: McpEntry) -> bool:
-    """Upsert the ossiq stdio MCP server into a tool's mcp.json, preserving other entries.
-
-    The entry is rewritten whole, so a GitHub token that an earlier version stored under its `env`
-    does not survive.
+def remove_skill_file(skill_dir: Path) -> bool:
+    """Delete a skill's SKILL.md, and its folder when nothing else is in it.
 
     Returns:
-        Whether such a stored token was removed.
+        Whether there was a skill to remove.
     """
-    config = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    servers = config.setdefault("mcpServers", {})
-    scrubbed = TOKEN_ENV_KEY in (servers.get("ossiq", {}).get("env") or {})
-    servers["ossiq"] = entry
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    return scrubbed
+    # A linked folder (skills.sh, a checkout) goes as a link: what it points at is not ours to delete.
+    if skill_dir.is_symlink():
+        skill_dir.unlink()
+        return True
+    skill_file = skill_dir / "SKILL.md"
+    if not skill_file.is_file():
+        return False
+    skill_file.unlink()
+    with suppress(OSError):  # files the user put beside it keep the folder
+        skill_dir.rmdir()
+    return True
 
 
-def install_claude(home: Path, skills: dict[str, str], mcp_entry: McpEntry) -> Path | None:
-    """Install the skills and MCP server for Claude Code.
+def remove_legacy_skill(skills_dir: Path) -> bool:
+    """Remove the single `ossiq` skill of earlier releases.
+
+    Only when its SKILL.md still names itself `ossiq-dependency-check`: a folder of the same name that
+    someone else made is left alone.
 
     Returns:
-        The mcp.json that had a stored GitHub token removed, if any.
+        Whether it was there.
+    """
+    legacy = skills_dir / "ossiq" / "SKILL.md"
+    if not (legacy.is_file() and LEGACY_SKILL_MARKER in legacy.read_text(encoding="utf-8")):
+        return False
+    return remove_skill_file(legacy.parent)
+
+
+def remove_skills(skills_dir: Path) -> str:
+    """Remove every OSS IQ skill from a tool's skills directory.
+
+    Returns:
+        The line that tells the user what happened.
+    """
+    removed = ["ossiq"] if remove_legacy_skill(skills_dir) else []
+    removed += [name for name in SKILL_NAMES if remove_skill_file(skills_dir / name)]
+    if not removed:
+        return f"no ossiq skills in {skills_dir}"
+    return f"removed from {skills_dir}: {', '.join(removed)}"
+
+
+def remove_legacy_mcp_entry(path: Path) -> list[str]:
+    """Take the ossiq server out of the mcp.json that earlier releases wrote, keeping every other entry.
+
+    Neither Claude Code nor Codex reads that file. A file left holding nothing is deleted.
+
+    Returns:
+        A line to show the user when the entry held a GitHub token that an earlier version stored under its `env`.
+    """
+    if not path.exists():
+        return []
+    config = json.loads(path.read_text(encoding="utf-8"))
+    entry = config.get("mcpServers", {}).pop("ossiq", None)
+    if entry is None:
+        return []
+    if config == {"mcpServers": {}}:
+        path.unlink()
+    else:
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    if TOKEN_ENV_KEY not in (entry.get("env") or {}):
+        return []
+    return [f"removed the GitHub token an earlier install stored in {path}"]
+
+
+def register_mcp_server(add: list[str], remove: list[str] | None = None) -> str:
+    """Register the ossiq MCP server through the agent's own CLI, which owns the config file it goes in.
+
+    Args:
+        add: The agent's command that adds the server, its program name first.
+        remove: The command to run first, for an agent whose `add` refuses a name it already holds.
+
+    Returns:
+        The line that tells the user what happened.
+
+    Raises:
+        typer.Exit: The agent refused the server.
+    """
+    agent = add[0]
+    binary = shutil.which(agent)
+    if binary is None:
+        return f"{agent} is not on PATH, so the MCP server is not registered; once it is, run: {shlex.join(add)}"
+    if remove:
+        subprocess.run([binary, *remove[1:]], capture_output=True, check=False)  # fails when there is none
+    result = subprocess.run([binary, *add[1:]], capture_output=True, text=True, check=False)
+    if result.returncode:
+        reason = (result.stderr or result.stdout).strip()
+        typer.echo(f"{agent} did not register the ossiq MCP server: {reason}", err=True)
+        raise typer.Exit(1)
+    return f"registered the ossiq MCP server with {agent}"
+
+
+def unregister_mcp_server(remove: tuple[str, ...]) -> str:
+    """Remove the ossiq MCP server through the agent's own CLI.
+
+    Args:
+        remove: The agent's command that removes the server, its program name first.
+
+    Returns:
+        The line that tells the user what happened. A refusal is no error: there may be nothing to remove.
+    """
+    agent = remove[0]
+    binary = shutil.which(agent)
+    if binary is None:
+        return f"{agent} is not on PATH, so the MCP server is not removed; once it is, run: {shlex.join(remove)}"
+    result = subprocess.run([binary, *remove[1:]], capture_output=True, text=True, check=False)
+    if result.returncode:
+        return f"{agent} removed no ossiq MCP server: {(result.stderr or result.stdout).strip()}"
+    # `codex mcp remove` exits 0 with nothing to remove too, so only its own words say what happened.
+    return f"{agent}: {result.stdout.strip() or 'removed the ossiq MCP server'}"
+
+
+def install_claude(home: Path, skills: dict[str, str], server: list[str]) -> list[str]:
+    """Install the skills, and the MCP server in Claude Code's user scope (`mcpServers` in ~/.claude.json).
+
+    Returns:
+        The lines to show the user.
     """
     write_skills(home / ".claude" / "skills", skills)
-    path = home / ".claude" / "mcp.json"
-    return path if merge_mcp_config(path, mcp_entry) else None
+    add = ["claude", "mcp", "add", "--scope", "user", "ossiq", "--", *server]
+    notes = [register_mcp_server(add, list(CLAUDE_MCP_REMOVE))]
+    return notes + remove_legacy_mcp_entry(home / ".claude" / "mcp.json")
 
 
-def install_codex(home: Path, skills: dict[str, str], mcp_entry: McpEntry) -> Path | None:
-    """Install the skills and MCP server for OpenAI Codex.
+def install_codex(home: Path, skills: dict[str, str], server: list[str]) -> list[str]:
+    """Install the skills, and the MCP server in Codex's `[mcp_servers.ossiq]` (~/.codex/config.toml).
 
     Returns:
-        The mcp.json that had a stored GitHub token removed, if any.
+        The lines to show the user.
     """
     write_skills(home / ".codex" / "skills", skills)
-    path = home / ".codex" / "mcp.json"
-    return path if merge_mcp_config(path, mcp_entry) else None
+    notes = [register_mcp_server(["codex", "mcp", "add", "ossiq", "--", *server])]  # `add` replaces an entry
+    return notes + remove_legacy_mcp_entry(home / ".codex" / "mcp.json")
 
 
-def install_copilot(home: Path, skills: dict[str, str], mcp_entry: McpEntry) -> Path | None:
+def install_copilot(home: Path, skills: dict[str, str], server: list[str]) -> list[str]:
     """Install the skills into GitHub Copilot's skills directory.
 
-    Copilot has no stdio MCP registry of its own, so only skills are written, and there is never a token
-    to remove. The block earlier releases put into `copilot-instructions.md` is taken out: it carries the old
-    single skill, which would contradict the new ones.
+    Copilot has no stdio MCP registry of its own, so only skills are written, and there is nothing
+    to report.
     """
     write_skills(home / ".copilot" / "skills", skills)
+    remove_copilot_instructions_block(home)
+    return []
+
+
+def remove_copilot_instructions_block(home: Path) -> bool:
+    """Take out the block earlier releases put into `copilot-instructions.md`.
+
+    It carries the old single skill, which would contradict the new ones.
+
+    Returns:
+        Whether there was a block.
+    """
     path = home / ".copilot" / "copilot-instructions.md"
-    if path.exists():
-        text = path.read_text(encoding="utf-8")
-        block = re.compile(re.escape(COPILOT_START) + r".*?" + re.escape(COPILOT_END) + r"\n*", re.DOTALL)
-        cleaned = block.sub("", text).rstrip()
-        if cleaned != text.rstrip():
-            if cleaned:
-                path.write_text(cleaned + "\n", encoding="utf-8")
-            else:  # nothing else in the file means we created it: don't leave an empty one behind
-                path.unlink()
-    return None
+    if not path.exists():
+        return False
+    text = path.read_text(encoding="utf-8")
+    block = re.compile(re.escape(COPILOT_START) + r".*?" + re.escape(COPILOT_END) + r"\n*", re.DOTALL)
+    cleaned = block.sub("", text).rstrip()
+    if cleaned == text.rstrip():
+        return False
+    if cleaned:
+        path.write_text(cleaned + "\n", encoding="utf-8")
+    else:  # nothing else in the file means we created it: don't leave an empty one behind
+        path.unlink()
+    return True
 
 
 INSTALLERS = {"claude": install_claude, "codex": install_codex, "copilot": install_copilot}
+
+
+def uninstall_claude(home: Path) -> list[str]:
+    """Remove the skills, and the MCP server from Claude Code's user scope.
+
+    Returns:
+        The lines to show the user.
+    """
+    notes = [remove_skills(home / ".claude" / "skills"), unregister_mcp_server(CLAUDE_MCP_REMOVE)]
+    return notes + remove_legacy_mcp_entry(home / ".claude" / "mcp.json")
+
+
+def uninstall_codex(home: Path) -> list[str]:
+    """Remove the skills, and the MCP server from Codex's config.
+
+    Returns:
+        The lines to show the user.
+    """
+    notes = [remove_skills(home / ".codex" / "skills"), unregister_mcp_server(CODEX_MCP_REMOVE)]
+    return notes + remove_legacy_mcp_entry(home / ".codex" / "mcp.json")
+
+
+def uninstall_copilot(home: Path) -> list[str]:
+    """Remove the skills from GitHub Copilot, and the instructions block of earlier releases.
+
+    Returns:
+        The lines to show the user.
+    """
+    notes = [remove_skills(home / ".copilot" / "skills")]
+    if remove_copilot_instructions_block(home):
+        notes.append("removed the ossiq block from copilot-instructions.md")
+    return notes
+
+
+UNINSTALLERS = {"claude": uninstall_claude, "codex": uninstall_codex, "copilot": uninstall_copilot}
+
+
+def resolve_targets(tool: str, registry: Mapping[str, object]) -> list[str]:
+    """Expand the TOOL argument of an install or uninstall command.
+
+    Args:
+        tool: A tool's name, or `all`.
+        registry: The command's per-tool functions, keyed by name.
+
+    Raises:
+        typer.Exit: The name is not in the registry.
+    """
+    if tool == "all":
+        return list(registry)
+    if tool not in registry:
+        typer.echo(f"Unknown tool '{tool}'. Choose from: {', '.join(registry)}, all", err=True)
+        raise typer.Exit(1)
+    return [tool]
 
 
 @install_app.command("skills")
@@ -267,9 +430,7 @@ def skills(
 
     The skills are ossiq-add, ossiq-status, ossiq-security and ossiq-upgrade.
     """
-    if tool != "all" and tool not in INSTALLERS:
-        typer.echo(f"Unknown tool '{tool}'. Choose from: claude, codex, copilot, all", err=True)
-        raise typer.Exit(1)
+    targets = resolve_targets(tool, INSTALLERS)
     if via and dev:
         typer.echo("--via and --dev cannot be combined: --dev always runs your checkout through uv.", err=True)
         raise typer.Exit(1)
@@ -278,18 +439,47 @@ def skills(
     invocation = resolve_invocation(runner, dev)
     rendered = render_skills(invocation.skill_command)
     home = Path.home()
-    targets = list(INSTALLERS) if tool == "all" else [tool]
 
     for name in targets:
-        scrubbed = INSTALLERS[name](home, rendered, invocation.mcp_entry())
+        notes = INSTALLERS[name](home, rendered, invocation.mcp_server())
         typer.echo(f"installed ossiq skills for {name}: {', '.join(SKILL_NAMES)}")
-        if scrubbed is not None:
-            typer.echo(f"removed the GitHub token an earlier install stored in {scrubbed}")
+        for note in notes:
+            typer.echo(note)
     typer.echo(f"the skills run ossiq as: {invocation.skill_command}")
     typer.echo(
         "\nAsk for a skill by name to be sure it is used (/ossiq-add in Claude Code, or 'use the ossiq-add skill').\n"
         "Whether an agent picks one up on its own depends on its model."
     )
+
+
+@uninstall_app.command("skills")
+def uninstall_skills(
+    tool: Annotated[str, typer.Argument(help="Tool to remove from: claude|codex|copilot|all")] = "all",
+) -> None:
+    """Remove the ossiq skills and the MCP server from AI coding tools."""
+    for name in resolve_targets(tool, UNINSTALLERS):
+        for note in UNINSTALLERS[name](Path.home()):
+            typer.echo(note)
+
+
+def strip_hook_entries(groups: list[dict[str, Any]]) -> int:
+    """Drop the OSS IQ entries from a list of hook groups, in place, and any group that leaves empty.
+
+    Returns:
+        How many entries were dropped.
+    """
+    removed = 0
+    for group in groups:
+        entries = group.get("hooks", [])
+        # The name too: another tool may well have a `hook --agent` command of its own.
+        group["hooks"] = [
+            entry
+            for entry in entries
+            if not (HOOK_MARKER in entry.get("command", "") and "ossiq" in entry.get("command", ""))
+        ]
+        removed += len(entries) - len(group["hooks"])
+    groups[:] = [group for group in groups if group["hooks"]]
+    return removed
 
 
 def merge_hook_config(path: Path, matcher: str, command: str) -> None:
@@ -299,13 +489,36 @@ def merge_hook_config(path: Path, matcher: str, command: str) -> None:
     """
     config = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     groups = config.setdefault("hooks", {}).setdefault("PreToolUse", [])
-    for group in groups:
-        group["hooks"] = [h for h in group.get("hooks", []) if HOOK_MARKER not in h.get("command", "")]
-    groups[:] = [group for group in groups if group["hooks"]]
+    strip_hook_entries(groups)
     entry = {"type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECONDS}
     groups.append({"matcher": matcher, "hooks": [entry]})
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+
+def remove_hook_config(path: Path) -> bool:
+    """Take the OSS IQ pre-tool hook out of a Claude Code or Codex settings file, keeping everything else.
+
+    A file left holding nothing is deleted.
+
+    Returns:
+        Whether there was an OSS IQ entry to remove.
+    """
+    if not path.exists():
+        return False
+    config = json.loads(path.read_text(encoding="utf-8"))
+    groups = config.get("hooks", {}).get("PreToolUse", [])
+    if not strip_hook_entries(groups):
+        return False
+    if not groups:
+        del config["hooks"]["PreToolUse"]
+    if not config["hooks"]:
+        del config["hooks"]
+    if config:
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    else:
+        path.unlink()
+    return True
 
 
 def install_claude_hook(project: Path, command: str) -> Path:
@@ -333,6 +546,28 @@ def install_copilot_hook(project: Path, command: str) -> Path:
 HOOK_INSTALLERS = {"claude": install_claude_hook, "codex": install_codex_hook, "copilot": install_copilot_hook}
 
 
+def uninstall_claude_hook(project: Path) -> Path | None:
+    path = project / ".claude" / "settings.json"
+    return path if remove_hook_config(path) else None
+
+
+def uninstall_codex_hook(project: Path) -> Path | None:
+    path = project / ".codex" / "hooks.json"
+    return path if remove_hook_config(path) else None
+
+
+def uninstall_copilot_hook(project: Path) -> Path | None:
+    """Delete OSS IQ's own hook file; the others in `.github/hooks/` stay."""
+    path = project / ".github" / "hooks" / "ossiq.json"
+    if not path.exists():
+        return None
+    path.unlink()
+    return path
+
+
+HOOK_UNINSTALLERS = {"claude": uninstall_claude_hook, "codex": uninstall_codex_hook, "copilot": uninstall_copilot_hook}
+
+
 @install_app.command("hooks")
 def hooks(
     tool: Annotated[str, typer.Argument(help="Agent to install for: claude|codex|copilot|all")] = "all",
@@ -350,17 +585,27 @@ def hooks(
 
     It points the agent to `ossiq add` and `ossiq upgrade` instead, and covers npm, pnpm and uv.
     """
-    if tool != "all" and tool not in HOOK_INSTALLERS:
-        typer.echo(f"Unknown tool '{tool}'. Choose from: claude, codex, copilot, all", err=True)
-        raise typer.Exit(1)
+    targets = resolve_targets(tool, HOOK_INSTALLERS)
     if via and dev:
         typer.echo("--via and --dev cannot be combined: --dev always runs your checkout through uv.", err=True)
         raise typer.Exit(1)
     runner = via or detect_runner(Path(sys.executable), getattr(sys, "frozen", False), shutil.which("uvx") is not None)
     command = resolve_invocation(runner, dev).skill_command
-    targets = list(HOOK_INSTALLERS) if tool == "all" else [tool]
     for name in targets:
         path = HOOK_INSTALLERS[name](Path(project_path), f"{command} hook --agent {name}")
         typer.echo(f"installed the ossiq hook for {name}: {path}")
     if "codex" in targets:
         typer.echo("\nCodex runs a project hook only after you trust it: open Codex in this project and run /hooks.")
+
+
+@uninstall_app.command("hooks")
+def uninstall_hooks(
+    tool: Annotated[str, typer.Argument(help="Agent to remove from: claude|codex|copilot|all")] = "all",
+    project_path: Annotated[str, typer.Argument(help="The project whose agents lose the hook")] = ".",
+) -> None:
+    """Remove the ossiq agent hook from a project, keeping every other hook."""
+    for name in resolve_targets(tool, HOOK_UNINSTALLERS):
+        path = HOOK_UNINSTALLERS[name](Path(project_path))
+        typer.echo(
+            f"removed the ossiq hook for {name}: {path}" if path else f"no ossiq hook for {name} in {project_path}"
+        )

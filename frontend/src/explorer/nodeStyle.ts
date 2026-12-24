@@ -203,7 +203,7 @@ export type ConstraintType = 'DECLARED' | 'NARROWED' | 'PINNED' | 'ADDITIVE' | '
 
 /**
  * The constraint type a report draws for a package. An OVERRIDE that OSS IQ wrote itself reads as
- * DECLARED: it moves with the next `ossiq apply`, so there is nothing in it for the reader to review.
+ * DECLARED: it moves with the next `ossiq upgrade`, so there is nothing in it for the reader to review.
  * The export keeps saying OVERRIDE; only what the report shows changes.
  */
 export function effectiveConstraintType(type: ConstraintType, ossiqAuthored?: boolean): ConstraintType {

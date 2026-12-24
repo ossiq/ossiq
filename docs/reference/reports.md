@@ -111,9 +111,9 @@ Each package gets at most one label. The rules run in this order, and the first 
 | **Consider alternative** | `Alternative` | Upstream is winding down. |
 | **Wait for cooldown** | `Cooldown` | A newer version exists, but every version reachable from the installed one is younger than the cooldown period. No version is recommended. |
 | **Check Release Notes** | `Check RN` | The package is a major version behind. |
-| **Update Immediately** | `Update` | The package is a minor or patch behind, and `plan` will write a newer version. That version is inside the declared range, or past it when the run's tier reaches that far or a CVE or end-of-life motive carried the pick past it. |
+| **Update Immediately** | `Update` | The package is a minor or patch behind, and `ossiq upgrade` will write a newer version. That version is inside the declared range, or past it when the run's tier reaches that far or a CVE or end-of-life motive carried the pick past it. |
 | **Withheld by strategy** | `Withheld` | A bump is available and the range admits it, but the run's `--update-strategy` tier admitted no motive to take it. The sub-row names the lowest tier that would. |
-| **Constrained. Check newer version** | `Constrained` | The package is a minor or patch behind, but the declared range admits no bump `plan` will write. Widening the range is the next step. |
+| **Constrained. Check newer version** | `Constrained` | The package is a minor or patch behind, but the declared range admits no bump `ossiq upgrade` will write. Widening the range is the next step. |
 
 On a terminal narrower than 110 columns, the dependency table and *Transitive Recommendations*
 print each label's code instead. The full listing always prints the code. Where a label has detail
@@ -155,7 +155,7 @@ of the dependency tree, or what holds the package back:
 
 ### Transitive Recommendations
 
-Transitive packages — packages your direct dependencies pull in — for which the solver recommends a different version, most often because the installed version carries a CVE or is far behind. With `--update-strategy security`, the list narrows to packages with CVEs only. To turn these recommendations into an executable update plan, run `ossiq plan` (see [Update Solver](#update-solver)).
+Transitive packages — packages your direct dependencies pull in — for which the solver recommends a different version, most often because the installed version carries a CVE or is far behind. With `--update-strategy security`, the list narrows to packages with CVEs only. To turn these recommendations into an executable update plan, run `ossiq upgrade plan` (see [Update Solver](#update-solver)).
 
 Columns: **Package**, **CVEs**, **Installed**, **Recommended**, **What's Next**. With `--full`, each package is a row of the [full listing](#full-listing) instead. The **Recommended** version is the one the solver picks within all parent constraints; **What's Next** follows the same rules as the dependency table.
 
@@ -211,8 +211,8 @@ The same entries are listed under **Unresolved Peers** in [`ossiq info`](#info-p
 
 An *optional* peer that is installed nowhere is normal and is **not** reported. It is reported only when a copy exists out of reach, because that is the layout in which a package that imports it unguarded breaks.
 
-When an out-of-reach copy satisfies the range the package declares, `plan` proposes a repair
-under *Repairs unresolved peers*, and `apply` writes it:
+When an out-of-reach copy satisfies the range the package declares, `upgrade plan` proposes a repair
+under *Repairs unresolved peers*, and `ossiq upgrade` writes it as a step of its own:
 
 - The peer is added to `devDependencies`, or to `dependencies` when a production package needs
   it. Its range follows the style of the family it belongs to, tilde by default, so that npm
@@ -222,7 +222,7 @@ under *Repairs unresolved peers*, and `apply` writes it:
   old version is left alone.
 - A peer already declared anywhere in your manifest is never rewritten.
 
-After `ossiq apply`, a second `ossiq plan` reports nothing. When no out-of-reach copy satisfies
+After that step, a second `ossiq upgrade plan` reports nothing. When no out-of-reach copy satisfies
 the declared range, OSS IQ has nothing to repair and the row stays. To repair a peer by hand, or
 to handle that last case, see
 [Repair an unresolved peer](../how-to/resolve-blocked-updates.md#repair-an-unresolved-peer).
@@ -299,7 +299,7 @@ How the installed version relates to the rules that produced it:
 | In Major | Newest version sharing the installed major line, under the same rules. |
 | Compatible Major | Newest version across majors at or above the installed one that carries no known module-system or API break. Shown only when it differs from **In Major**, that is, when a known break sits in between. |
 | Latest | Most recent published version. |
-| Recommended | Solver-recommended target, when one exists. Yellow when held below the latest. When reaching it requires widening the declared constraint (an out-of-range ladder pick), a dim `(requires widening <constraint> — same major/new major)` caveat is appended — `ossiq apply` holds these back; it does not write them automatically. The rung the recommendation came from is marked `← recommended` in the *In Range*, *In Major* and *Latest* rows. |
+| Recommended | Solver-recommended target, when one exists. Yellow when held below the latest. When reaching it requires widening the declared constraint (an out-of-range ladder pick), a dim `(requires widening <constraint> — same major/new major)` caveat is appended — `ossiq upgrade` holds these back; it does not write them automatically. The rung the recommendation came from is marked `← recommended` in the *In Range*, *In Major* and *Latest* rows. |
 | Resolution | `NO VALID VERSION — conflicting constraints: <specifiers>` when the solver found no version satisfying all constraints. See [When an update is blocked](#update-blocked). |
 | Constraint Type | Shown only when the version is controlled by something beyond a plain manifest entry (`PINNED`, `NARROWED`, `ADDITIVE`, `OVERRIDE`), with the file that introduced it. See [Constraint Provenance](#constraint-provenance). |
 
@@ -342,7 +342,7 @@ When the package is not installed in the project, `info` evaluates it as a candi
 
 The `ossiq html` command produces a self-contained HTML file embedding an interactive Vue.js single-page application. The report includes the full dependency tables and the **Transitive Dependency Explorer**: an interactive D3 tree that visualises the `transitive_packages` dependency graph.
 
-The dependency table shows the same version ladder the console does. Under **Latest**, a dim `in range <version>` line names the newest version the declared constraint already admits, and `in major <version>` the newest in the installed major line; each appears only when it sits below the registry's latest, which is exactly when something is holding the package back. A `widen` badge on **Rec. Version** means the recommendation lies outside the declared range, so `ossiq apply` will not write it without the range being widened first. Selecting a package opens a **Version Ladder** block with every rung and the one the recommendation came from. **What's Next** carries the label the scan decided, so it never disagrees with `ossiq status`.
+The dependency table shows the same version ladder the console does. Under **Latest**, a dim `in range <version>` line names the newest version the declared constraint already admits, and `in major <version>` the newest in the installed major line; each appears only when it sits below the registry's latest, which is exactly when something is holding the package back. A `widen` badge on **Rec. Version** means the recommendation lies outside the declared range, so `ossiq upgrade` will not write it without the range being widened first. Selecting a package opens a **Version Ladder** block with every rung and the one the recommendation came from. **What's Next** carries the label the scan decided, so it never disagrees with `ossiq status`.
 
 The table always has **Build** and **Source** columns, which the console shows only with `--full`. They show the console's levels as words: `trusted`, `attested` or `none` for Build, and `reviewed`, `protected` or `vcs` for Source. A `policy` badge beside a package name marks one that breaks your [supply-chain policy](../how-to/set-a-supply-chain-policy.md); hover over it for the reason.
 
@@ -371,7 +371,7 @@ reports the same facts as [`data_completeness`](export-and-agent-format.md) insi
 
 | You run | Progress |
 |---|---|
-| `ossiq status`, `info`, `export`, `html`, `plan` or `apply` | The step list, each row ending in `✓`, `⚠` or `✗` |
+| `ossiq status`, `info`, `export` or `html` | The step list, each row ending in `✓`, `⚠` or `✗` |
 | `ossiq --silent <command>`, or `OSSIQ_SILENT=1` | One spinner line that names the step now running |
 | `ossiq upgrade <subcommand>` | One spinner line, because `upgrade` scans again after every step |
 | `ossiq upgrade <subcommand> --show-progress` | The step list. This beats `--silent` |

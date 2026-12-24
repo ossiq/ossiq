@@ -143,7 +143,7 @@ class PackageManagerUpdateIncomplete(ApplicationError):
     title = "Update Incomplete"
     hint = (
         "Updates that did install are kept. An override you wrote, or a release-age setting, can hold a "
-        "package where it is: check them, then run `ossiq plan` again."
+        "package where it is: check them, then run `ossiq upgrade plan` again."
     )
 
 

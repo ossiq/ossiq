@@ -27,7 +27,7 @@ from ossiq.domain.exceptions import UpgradeSessionError
 from ossiq.domain.update_plan import UpdatePlan
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import store
-from ossiq.service.upgrade.engine import PASSING_COMMANDS
+from ossiq.service.upgrade.describe import PASSING_COMMANDS
 from ossiq.settings import Settings
 from tests.service.upgrade.helpers import BREAKS_ON_UPGRADE, env_for, make_project, start
 
@@ -52,6 +52,7 @@ def test_every_subcommand_is_listed() -> None:
     for name in (
         "plan",
         "start",
+        "all",
         "status",
         "changelog",
         "apply",
@@ -440,3 +441,213 @@ def test_to_and_package_cannot_be_combined(tmp_path) -> None:
 
     assert result.exit_code == 2
     assert "cannot be combined" in result.output
+
+
+class TestUpgradeAll:
+    """`upgrade all` asks once, runs every step through the engine's loop, and exits 3 when a step was skipped."""
+
+    @pytest.fixture
+    def project(self, tmp_path, monkeypatch):
+        project = make_project(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            "ossiq.commands.upgrade.plan_project", lambda settings, options, progress=None: project.plan(options)
+        )
+        return project
+
+    @staticmethod
+    def at_terminal(monkeypatch, present: bool = True) -> None:
+        monkeypatch.setattr("ossiq.commands.upgrade.is_interactive", lambda: present)
+
+    def run_all(self, project, *args: str, **kwargs):
+        return runner.invoke(app, ["upgrade", "all", str(project.root), *args], **kwargs)
+
+    def test_yes_runs_every_step_and_ends_the_session(self, project) -> None:
+        result = self.run_all(project, "--yes", "--test-command", "true")
+
+        assert result.exit_code == 0
+        assert project.installed() == {"vite": "2.0.0", "zod": "2.0.0"}
+        assert not store.exists(project.root)
+        assert "2 of 2 steps kept" in result.stdout and "Upgrade: finished" in result.stdout
+
+    def test_the_first_step_runs_on_the_plan_that_was_shown(self, project, monkeypatch) -> None:
+        scans = []
+
+        def scan(settings, options, progress=None):
+            scans.append(options)
+            return project.plan(options)
+
+        monkeypatch.setattr("ossiq.commands.upgrade.plan_project", scan)
+
+        assert self.run_all(project, "--yes").exit_code == 0
+        assert len(scans) == 2  # one to start with, one before the second step
+
+    def test_a_skipped_step_exits_3_and_the_rest_still_ran(self, project) -> None:
+        result = self.run_all(project, "--yes", "--test-command", BREAKS_ON_UPGRADE)
+
+        assert result.exit_code == 3
+        assert project.installed() == {"vite": "1.0.0", "zod": "2.0.0"}
+        assert "tests failed (exit 1)" in result.stdout
+
+    def test_each_step_is_announced_on_stderr_not_stdout(self, project) -> None:
+        result = self.run_all(project, "--yes")
+
+        assert "vite 1.0.0 → 2.0.0" in result.stderr and "COMPLETED" in result.stderr
+        assert "No test command was set" in result.stdout
+
+    def test_the_agent_format_prints_one_json_document(self, project) -> None:
+        result = self.run_all(project, "--yes", "--format", "agent", "--test-command", BREAKS_ON_UPGRADE)
+
+        payload = json.loads(result.stdout)
+        assert result.exit_code == 3 and payload["outcome"] == "FINISHED" and payload["needs_attention"]
+        assert [s["status"] for s in payload["steps"]] == ["SKIPPED", "COMPLETED"]
+        assert payload["steps"][0]["note"].startswith("tests failed")
+
+    def test_nobody_to_ask_and_no_yes_refuses_before_it_scans(self, project, monkeypatch) -> None:
+        self.at_terminal(monkeypatch, present=False)
+
+        def never(settings, options, progress=None):
+            raise AssertionError("scanned")
+
+        monkeypatch.setattr("ossiq.commands.upgrade.plan_project", never)
+
+        result = self.run_all(project)
+
+        assert result.exit_code == 1 and "--yes" in result.output
+        assert not store.exists(project.root)
+
+    def test_an_agent_at_a_terminal_still_needs_yes(self, project, monkeypatch) -> None:
+        self.at_terminal(monkeypatch)
+
+        result = self.run_all(project, "--format", "agent")
+
+        assert result.exit_code == 1 and "--yes" in result.output
+
+    def test_two_yeses_keep_the_run(self, project, monkeypatch) -> None:
+        self.at_terminal(monkeypatch)
+
+        result = self.run_all(project, "--test-command", "true", input="y\ny\n")
+
+        assert result.exit_code == 0
+        assert project.installed() == {"vite": "2.0.0", "zod": "2.0.0"}
+        assert not store.exists(project.root)
+
+    def test_the_first_question_names_a_move_to_acknowledge_and_a_missing_test_command(
+        self, project, monkeypatch
+    ) -> None:
+        self.at_terminal(monkeypatch)
+        project.widening = {"vite"}
+
+        result = self.run_all(project, input="n\n")
+
+        assert result.exit_code == 0
+        assert "going on agrees to them" in result.stderr and "vite 1.0.0 → 2.0.0" in result.stderr
+        assert "nothing will be tested" in result.stderr
+        assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
+        assert not store.exists(project.root)
+
+    def test_a_no_at_the_end_puts_every_file_back(self, project, monkeypatch) -> None:
+        self.at_terminal(monkeypatch)
+
+        result = self.run_all(project, "--test-command", "true", input="y\nn\n")
+
+        assert result.exit_code == 0
+        assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
+        assert not store.exists(project.root) and "Session aborted" in result.stdout
+
+    def test_keeping_a_run_with_a_skipped_step_still_exits_3(self, project, monkeypatch) -> None:
+        self.at_terminal(monkeypatch)
+
+        result = self.run_all(project, "--test-command", BREAKS_ON_UPGRADE, input="y\ny\n")
+
+        assert result.exit_code == 3
+        assert project.installed() == {"vite": "1.0.0", "zod": "2.0.0"}
+
+    def test_a_run_that_cannot_put_a_step_back_stops_with_exit_3_and_names_the_way_out(
+        self, project, monkeypatch
+    ) -> None:
+        self.at_terminal(monkeypatch)
+        project.manager.refuse = True
+        project.manager.sync_fails = True
+
+        result = self.run_all(project, input="y\n")
+
+        assert result.exit_code == 3
+        assert "stopped at step 1" in result.stdout and "ossiq upgrade abort" in result.stdout
+        assert "Keep what was installed?" not in result.stderr
+        assert store.exists(project.root)
+
+    def test_it_refuses_a_session_in_the_way(self, project) -> None:
+        start(project)
+
+        result = self.run_all(project, "--yes")
+
+        assert result.exit_code == 1 and "already in progress" in result.output
+
+    def test_nothing_to_upgrade_changes_nothing(self, project) -> None:
+        project.targets = project.installed()
+
+        result = self.run_all(project, "--yes")
+
+        assert result.exit_code == 0 and "No updates recommended" in result.stdout
+        assert not store.exists(project.root)
+
+    def test_the_limit_and_the_project_file_decide_what_runs(self, project) -> None:
+        (project.root / ".ossiq.yaml").write_text("version: 1\nupgrade:\n  test-command: 'true'\n")
+
+        result = self.run_all(project, "--yes", "--limit", "1")
+
+        assert result.exit_code == 0 and project.installed() == {"vite": "2.0.0", "zod": "1.0.0"}
+        assert "1 of 1 steps kept" in result.stdout and "No test command" not in result.stdout
+
+    def test_a_session_an_interrupted_run_leaves_is_one_the_stepper_can_end(self, project, monkeypatch) -> None:
+        def interrupt_the_first_step(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        # The baseline runs in `opening`, so this interrupts only a step's own test run.
+        monkeypatch.setattr("ossiq.service.upgrade.run_all.run_command", interrupt_the_first_step)
+
+        self.run_all(project, "--yes", "--test-command", "true")
+
+        assert store.exists(project.root)
+        assert project.installed() == {"vite": "2.0.0", "zod": "1.0.0"}
+        aborted = runner.invoke(app, ["upgrade", "abort", str(project.root)])
+        assert aborted.exit_code == 0 and not store.exists(project.root)
+        assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
+
+
+class TestDeprecatedAliases:
+    """`plan` and `apply` are `upgrade plan` and `upgrade all` under their old names, with a notice on stderr."""
+
+    @pytest.fixture
+    def project(self, tmp_path, monkeypatch):
+        project = make_project(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            "ossiq.commands.upgrade.plan_project", lambda settings, options, progress=None: project.plan(options)
+        )
+        return project
+
+    def test_plan_is_upgrade_plan_with_a_notice_on_stderr_only(self, project) -> None:
+        result = runner.invoke(app, ["plan", str(project.root), "--format", "agent"])
+
+        assert result.exit_code == 0
+        assert "`ossiq plan` is deprecated; use `ossiq upgrade plan`" in result.stderr
+        assert json.loads(result.stdout)["outcome"] == "PLANNED"
+        assert not store.exists(project.root)
+
+    def test_apply_is_upgrade_all_with_a_notice_on_stderr_only(self, project) -> None:
+        result = runner.invoke(app, ["apply", str(project.root), "--yes", "--format", "agent"])
+
+        assert result.exit_code == 0
+        assert "`ossiq apply` is deprecated; use `ossiq upgrade all`" in result.stderr
+        assert json.loads(result.stdout)["outcome"] == "FINISHED"
+        assert project.installed() == {"vite": "2.0.0", "zod": "2.0.0"}
+
+    @pytest.mark.parametrize("alias", ["plan", "apply"])
+    def test_an_alias_takes_every_option_of_the_command_it_stands_for(self, alias: str) -> None:
+        result = runner.invoke(app, [alias, "--help"])
+
+        plain = Text.from_ansi(result.output).plain
+        assert f"Deprecated: use `ossiq upgrade {'all' if alias == 'apply' else alias}`" in plain
+        for option in ("--to", "--format", "--allow-partial", "--show-progress", "--override", "--pin-all"):
+            assert option in plain
+        assert ("--yes" in plain) == (alias == "apply")

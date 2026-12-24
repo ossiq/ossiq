@@ -6,8 +6,13 @@ JSON contract documented in `SKILL.md`.
 
 Run from repo root. MCP `tools/call` and agent-format tests require network (registry lookups).
 
-**Warning:** `install skills` writes to your real `~/.claude`, `~/.codex` and `~/.copilot`.
-Back up `~/.claude/mcp.json` before testing, or point `HOME` at a scratch dir for TC-L02–TC-L04 (TC-L11 and TC-L12 do this themselves).
+**Warning:** `install skills` writes to your real `~/.claude`, `~/.codex` and `~/.copilot`, and registers
+the MCP server in your real `~/.claude.json` and `~/.codex/config.toml` through `claude mcp add` and
+`codex mcp add`. For TC-L02–TC-L04, work in a scratch home instead (TC-L11 and TC-L12 do this themselves):
+
+```bash
+export HOME=$(mktemp -d) CODEX_HOME=$HOME/.codex
+```
 
 **Precondition:**
 
@@ -33,33 +38,50 @@ echo "exit: $?"
 
 ---
 
-## TC-L02: `install skills claude --dev` writes the four skills and merges MCP config
+## TC-L02: `install skills claude --dev` writes the four skills and registers the MCP server
+
+Needs `claude` and `codex` on `PATH`. Add a dummy server first, and write an `ossiq` entry into the
+file earlier releases used:
 
 ```bash
+claude mcp add --scope user dummy -- echo hi
+mkdir -p ~/.claude && echo '{"mcpServers": {"ossiq": {"command": "ossiq", "args": ["mcp"]}}}' > ~/.claude/mcp.json
 uv run hatch run ossiq install skills claude --dev "$(pwd)"
 ls ~/.claude/skills
 cat ~/.claude/skills/ossiq-add/SKILL.md | head -10
-cat ~/.claude/mcp.json
+claude mcp get ossiq
+claude mcp list
 ```
 
 - [ ] `~/.claude/skills/` holds `ossiq-add`, `ossiq-status`, `ossiq-security` and `ossiq-upgrade`, each with a `SKILL.md` named after its folder
 - [ ] A skill body references `uvx --from <repo-path> --no-cache ossiq` (dev path substituted, no `uvx --from ossiq`, no `{{...}}` placeholder left)
 - [ ] An `ossiq-dependency-check` skill left in `~/.claude/skills/ossiq/` by an earlier release is gone; a folder named `ossiq` that holds another skill stays
-- [ ] `~/.claude/mcp.json` has `mcpServers.ossiq` with `command: "uv"` and the repo path in `args`
-- [ ] Pre-existing entries in `mcpServers` are preserved (add a dummy entry first to verify)
-- [ ] Re-running the command is idempotent — still exactly one `ossiq` entry
+- [ ] Prints `registered the ossiq MCP server with claude`
+- [ ] `claude mcp get ossiq` shows `Scope: User config`, `Command: uv` and `Args: run --project <repo-path> ossiq mcp`
+- [ ] `claude mcp list` still lists `dummy`
+- [ ] `~/.claude/mcp.json` is gone (it held only the `ossiq` entry)
+- [ ] Re-running the command is idempotent: it exits 0, and `claude mcp get ossiq` shows the same entry
+- [ ] `uv run hatch run ossiq install skills codex --dev "$(pwd)"` prints `registered the ossiq MCP server with codex`;
+      `codex mcp list` has an `ossiq` row with `uv` and `run --project <repo-path> ossiq mcp`; comments and other
+      settings in `$CODEX_HOME/config.toml` are unchanged
+- [ ] With `claude` off `PATH`, the command still writes the skills and prints
+      `claude is not on PATH, so the MCP server is not registered; once it is, run: claude mcp add --scope user ossiq -- …`
 
 ---
 
 ## TC-L03: `install skills` stores no token
 
+Write the entry an earlier release stored a token in, then install:
+
 ```bash
+mkdir -p ~/.claude && echo '{"mcpServers": {"ossiq": {"command": "ossiq", "env": {"OSSIQ_GITHUB_TOKEN": "ghp_old"}}}}' > ~/.claude/mcp.json
 uv run hatch run ossiq install skills claude --dev "$(pwd)"
-cat ~/.claude/mcp.json
+claude mcp get ossiq
 ```
 
 - [ ] The command asks for no token
-- [ ] `mcpServers.ossiq` has no `env` block, even when an earlier install stored `OSSIQ_GITHUB_TOKEN` there
+- [ ] It prints `removed the GitHub token an earlier install stored in <home>/.claude/mcp.json`, and that file is gone
+- [ ] `claude mcp get ossiq` shows no environment variables
 
 ---
 
@@ -89,7 +111,8 @@ printf '%s\n' \
 
 - [ ] Exactly two response lines (the notification gets no reply), each valid JSON
 - [ ] Response 1: `serverInfo.name` is `ossiq`, `capabilities.tools` present
-- [ ] Response 2: tools list contains `ossiq_check`, `ossiq_evaluate_dependency` and `ossiq_evaluate_updates`
+- [ ] Response 2: tools list contains the four tools `ossiq_check`, `ossiq_evaluate_dependency`,
+      `ossiq_evaluate_updates` and `ossiq_update_context`
 - [ ] Nothing except JSON-RPC on stdout (no progress/log lines)
 
 ---
@@ -143,7 +166,7 @@ uv run hatch run ossiq status testdata/pypi/version-constraint --format agent | 
 
 After TC-L02, in a fresh Claude Code session in any project:
 
-- [ ] `/mcp` shows the `ossiq` server connected; its two tools are listed
+- [ ] `/mcp` shows the `ossiq` server connected; its four tools are listed
 - [ ] The four `ossiq-*` skills appear in the skills list
 - [ ] Run `just skill-intent` (needs `claude`, a login and the network): all four cases print PASS
 
@@ -154,23 +177,23 @@ After TC-L02, in a fresh Claude Code session in any project:
 ```bash
 SCRATCH=$(mktemp -d)
 HOME=$SCRATCH uv run ossiq install skills claude
-grep -n -e "--format agent" $SCRATCH/.claude/skills/ossiq/SKILL.md
-cat $SCRATCH/.claude/mcp.json
+grep -n -e "--format agent" $SCRATCH/.claude/skills/ossiq-*/SKILL.md
+HOME=$SCRATCH claude mcp get ossiq
 HOME=$SCRATCH uv run ossiq install skills claude --via npx
-grep -n -e "--format agent" -e "uvx" $SCRATCH/.claude/skills/ossiq/SKILL.md
-cat $SCRATCH/.claude/mcp.json
+grep -n -e "--format agent" -e "uvx" $SCRATCH/.claude/skills/ossiq-*/SKILL.md
+HOME=$SCRATCH claude mcp get ossiq
 HOME=$SCRATCH uv run ossiq install skills claude --via ossiq
-cat $SCRATCH/.claude/mcp.json
+HOME=$SCRATCH claude mcp get ossiq
 HOME=$SCRATCH uv run ossiq install skills claude --via npx --dev "$(pwd)"; echo "exit: $?"
 ```
 
-- [ ] Default run prints `the skill runs ossiq as: uvx ossiq`; every matched line reads `uvx ossiq …`;
-      `mcpServers.ossiq` is `<path to uvx>` with `args: ["ossiq", "mcp"]`
-- [ ] `--via npx` prints `the skill runs ossiq as: npx --yes @ossiq/cli`; every matched line reads
-      `npx --yes @ossiq/cli …` and no line mentions `uvx`; `mcpServers.ossiq` is `<path to npx>` with
-      `args: ["--yes", "@ossiq/cli", "mcp"]`
-- [ ] `--via ossiq` writes bare `ossiq …` commands and an absolute path to the `ossiq` binary in
-      `mcpServers.ossiq`
+- [ ] Default run prints `the skills run ossiq as: uvx ossiq`; every matched line reads `uvx ossiq …`;
+      `claude mcp get ossiq` shows `Command: <path to uvx>` and `Args: ossiq mcp`
+- [ ] `--via npx` prints `the skills run ossiq as: npx --yes @ossiq/cli`; every matched line reads
+      `npx --yes @ossiq/cli …` and no line mentions `uvx`; `claude mcp get ossiq` shows
+      `Command: <path to npx>` and `Args: --yes @ossiq/cli mcp`
+- [ ] `--via ossiq` writes bare `ossiq …` commands, and `claude mcp get ossiq` shows the absolute path
+      to the `ossiq` binary as `Command`
 - [ ] `--via` together with `--dev` exits 1 with "cannot be combined" and changes nothing
 
 ---
@@ -182,11 +205,35 @@ Run after the release is approved on npm, on macOS, Linux and Windows if you can
 ```bash
 SCRATCH=$(mktemp -d)
 HOME=$SCRATCH npx --yes @ossiq/cli@X.Y.Z install skills claude
-grep -n -e "--format agent" -e "uvx" $SCRATCH/.claude/skills/ossiq/SKILL.md
-cat $SCRATCH/.claude/mcp.json
+grep -n -e "--format agent" -e "uvx" $SCRATCH/.claude/skills/ossiq-*/SKILL.md
+HOME=$SCRATCH claude mcp get ossiq
 ```
 
-- [ ] Prints `the skill runs ossiq as: npx --yes @ossiq/cli`
+- [ ] Prints `the skills run ossiq as: npx --yes @ossiq/cli`
 - [ ] Every matched line reads `npx --yes @ossiq/cli …`; no line mentions `uvx`
-- [ ] `mcpServers.ossiq` is `<path to npx> --yes @ossiq/cli mcp` (Windows: `cmd /c npx --yes @ossiq/cli mcp`),
-      not a path inside the `_npx` cache
+- [ ] `claude mcp get ossiq` shows `<path to npx>` with `--yes @ossiq/cli mcp` (Windows: `cmd` with
+      `/c npx --yes @ossiq/cli mcp`), not a path inside the `_npx` cache
+
+---
+
+## TC-L13: `uninstall` takes out what `install` wrote
+
+```bash
+SCRATCH=$(mktemp -d); mkdir $SCRATCH/.codex
+scratch() { HOME=$SCRATCH CODEX_HOME=$SCRATCH/.codex "$@"; }
+scratch uv run ossiq install skills
+scratch uv run ossiq uninstall skills
+scratch claude mcp get ossiq; scratch codex mcp list
+ls $SCRATCH/.claude/skills $SCRATCH/.codex/skills $SCRATCH/.copilot/skills
+scratch uv run ossiq uninstall skills; echo "exit: $?"
+uv run ossiq install hooks all $SCRATCH/project
+uv run ossiq uninstall hooks all $SCRATCH/project
+find $SCRATCH/project -type f
+```
+
+- [ ] The first `uninstall skills` names the four skills it removed for each tool, and prints each
+      agent's answer to `mcp remove`
+- [ ] `claude mcp get ossiq` finds nothing, `codex mcp list` has no `ossiq` row, and the three skills
+      folders are empty
+- [ ] The second run prints `no ossiq skills in …` for each tool and exits 0
+- [ ] `find` lists no file

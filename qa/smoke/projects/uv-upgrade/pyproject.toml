@@ -9,3 +9,5 @@ dependencies = [
 
 [tool.uv]
 package = false
+# The cases count steps, so a new pyparsing release (packaging 21 needs it) must not add one.
+constraint-dependencies = ["pyparsing<=3.3.3"]
