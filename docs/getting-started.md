@@ -121,6 +121,9 @@ run OSS IQ the way you ran `install skills` (`uvx`, `npx` or a bare `ossiq`), an
 safe. Which files it writes, and `--via` and `--dev`, are in
 [Reference → `install skills`](reference/commands.md#install-skills).
 
+To remove them, run `ossiq uninstall skills`, and `ossiq uninstall hooks` in each project. See
+[Reference → `uninstall`](#uninstall).
+
 To get only the skills, for any agent that [skills.sh](https://skills.sh) supports, run
 `npx skills add ossiq/ossiq`. Those copies run a bare `ossiq`, so it must be on your `PATH`.
 

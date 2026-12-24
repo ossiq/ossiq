@@ -19,7 +19,7 @@ from ossiq.commands.check import CommandCheckOptions, command_check
 from ossiq.commands.export import CommandExportOptions, command_export
 from ossiq.commands.html import CommandHtmlOptions, command_html
 from ossiq.commands.info import CommandInfoOptions, command_info
-from ossiq.commands.install import install_app
+from ossiq.commands.install import install_app, uninstall_app
 from ossiq.commands.plan import (
     check_override_ignore_conflict,
     check_strategy_override_ignore_conflict,
@@ -229,6 +229,7 @@ def error_boundary(settings: Settings) -> Generator[None, None, None]:
 
 
 app.add_typer(install_app, name="install")
+app.add_typer(uninstall_app, name="uninstall")
 
 
 def version_callback(value: bool):

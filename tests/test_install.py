@@ -550,3 +550,144 @@ def test_install_hooks_refuses_an_unknown_agent(tmp_path):
 
     assert result.exit_code == 1
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("tool", "remove"),
+    [("claude", CLAUDE_REMOVE), ("codex", ["/agents/codex", "mcp", "remove", "ossiq"])],
+)
+def test_uninstall_takes_out_the_skills_and_the_server(tmp_path, agent_cli, tool, remove):
+    install.INSTALLERS[tool](tmp_path, SKILLS, SERVER)
+    agent_cli.clear()
+    skills_dir = tmp_path / f".{tool}" / "skills"
+
+    notes = install.UNINSTALLERS[tool](tmp_path)
+
+    assert agent_cli == [remove]
+    assert list(skills_dir.iterdir()) == []
+    assert notes == [f"removed from {skills_dir}: {', '.join(SKILL_NAMES)}", f"{tool}: removed the ossiq MCP server"]
+
+
+@pytest.mark.parametrize("tool", ["claude", "codex"])
+def test_uninstall_clears_what_earlier_releases_left(tmp_path, tool):
+    legacy = tmp_path / f".{tool}" / "skills" / "ossiq"
+    legacy.mkdir(parents=True)
+    (legacy / "SKILL.md").write_text("---\nname: ossiq-dependency-check\n---\n", encoding="utf-8")
+    config = tmp_path / f".{tool}" / "mcp.json"
+    servers = {"other": {"command": "other"}, "ossiq": OLD_TOKEN_ENTRY}
+    config.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+
+    notes = install.UNINSTALLERS[tool](tmp_path)
+
+    assert not legacy.exists()
+    assert json.loads(config.read_text(encoding="utf-8")) == {"mcpServers": {"other": {"command": "other"}}}
+    assert notes[0].endswith(": ossiq")
+    assert notes[-1] == f"removed the GitHub token an earlier install stored in {config}"
+
+
+def test_uninstall_keeps_what_the_user_made(tmp_path):
+    skills_dir = tmp_path / ".claude" / "skills"
+    (skills_dir / "ossiq").mkdir(parents=True)
+    (skills_dir / "ossiq" / "SKILL.md").write_text("---\nname: my-own\n---\n", encoding="utf-8")
+    install.install_claude(tmp_path, SKILLS, SERVER)
+    (skills_dir / "ossiq-add" / "notes.md").write_text("mine\n", encoding="utf-8")
+
+    install.uninstall_claude(tmp_path)
+
+    left = sorted(path.relative_to(skills_dir).as_posix() for path in skills_dir.rglob("*.md"))
+    assert left == ["ossiq-add/notes.md", "ossiq/SKILL.md"]
+
+
+def test_uninstall_drops_a_linked_skill_folder_and_keeps_what_it_points_at(tmp_path):
+    source = tmp_path / "checkout" / "ossiq-add"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text("committed\n", encoding="utf-8")
+    link = tmp_path / ".claude" / "skills" / "ossiq-add"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(source)
+
+    install.uninstall_claude(tmp_path)
+
+    assert not link.is_symlink()
+    assert (source / "SKILL.md").read_text(encoding="utf-8") == "committed\n"
+
+
+def test_uninstall_with_no_agent_on_path_names_the_command_to_run(tmp_path, monkeypatch, agent_cli):
+    which_finds(monkeypatch)
+
+    notes = install.uninstall_claude(tmp_path)
+
+    assert agent_cli == []
+    assert notes == [
+        f"no ossiq skills in {tmp_path / '.claude' / 'skills'}",
+        "claude is not on PATH, so the MCP server is not removed; once it is, run: "
+        "claude mcp remove --scope user ossiq",
+    ]
+
+
+def test_an_agent_that_removes_nothing_is_quoted_and_is_no_failure(tmp_path, monkeypatch):
+    use_home(tmp_path, monkeypatch)
+    refused = subprocess.CompletedProcess([], 1, "", 'No MCP server named "ossiq" in user scope\n')
+    monkeypatch.setattr(install.subprocess, "run", lambda argv, **kwargs: refused)
+
+    result = CliRunner().invoke(app, ["uninstall", "skills", "claude"])
+
+    assert result.exit_code == 0
+    assert 'claude removed no ossiq MCP server: No MCP server named "ossiq" in user scope' in result.stdout
+
+
+def test_uninstall_copilot_removes_the_skills_and_the_old_instructions_block(tmp_path):
+    install.install_copilot(tmp_path, SKILLS, SERVER)
+    path = tmp_path / ".copilot" / "copilot-instructions.md"
+    path.write_text(f"# Mine\n\n{install.COPILOT_START}\nold\n{install.COPILOT_END}\n", encoding="utf-8")
+
+    notes = install.uninstall_copilot(tmp_path)
+
+    assert path.read_text(encoding="utf-8") == "# Mine\n"
+    assert list((tmp_path / ".copilot" / "skills").iterdir()) == []
+    assert notes[-1] == "removed the ossiq block from copilot-instructions.md"
+
+
+def test_uninstall_skills_defaults_to_all_tools(tmp_path, monkeypatch, agent_cli):
+    use_home(tmp_path, monkeypatch)
+    runner = CliRunner()
+    runner.invoke(app, ["install", "skills"])
+    agent_cli.clear()
+
+    result = runner.invoke(app, ["uninstall", "skills"])
+
+    assert result.exit_code == 0, result.output
+    assert list(tmp_path.glob(".*/skills/*")) == []
+    assert [call[0] for call in agent_cli] == ["/agents/claude", "/agents/codex"]
+
+
+@pytest.mark.parametrize("command", ["skills", "hooks"])
+def test_uninstall_refuses_an_unknown_tool(tmp_path, monkeypatch, agent_cli, command):
+    use_home(tmp_path, monkeypatch)
+
+    result = CliRunner().invoke(app, ["uninstall", command, "cursor"])
+
+    assert result.exit_code == 1
+    assert "Unknown tool 'cursor'" in result.stderr
+    assert agent_cli == []
+
+
+def test_uninstall_hooks_removes_only_what_install_added(tmp_path):
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    # Another tool's `hook --agent` command, so the marker alone must not decide.
+    other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "other hook --agent claude"}]}
+    before = {"permissions": {"allow": []}, "hooks": {"PreToolUse": [other]}}
+    settings.write_text(json.dumps(before), encoding="utf-8")
+    runner = CliRunner()
+    runner.invoke(app, ["install", "hooks", "all", str(tmp_path), "--via", "ossiq"])
+
+    first = runner.invoke(app, ["uninstall", "hooks", "all", str(tmp_path)])
+    second = runner.invoke(app, ["uninstall", "hooks", "all", str(tmp_path)])
+
+    assert first.exit_code == second.exit_code == 0
+    assert json.loads(settings.read_text(encoding="utf-8")) == before
+    assert not (tmp_path / ".codex" / "hooks.json").exists()
+    assert not (tmp_path / ".github" / "hooks" / "ossiq.json").exists()
+    assert "removed the ossiq hook for codex" in first.output
+    assert "no ossiq hook for claude" in second.output

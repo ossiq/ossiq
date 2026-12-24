@@ -68,7 +68,7 @@ ossiq html --output report.html # a self-contained HTML report to share
 ossiq export --output scan.json # versioned JSON for CI gates
 ```
 
-Every command except `install skills` takes an optional project path (default: `.`). Every
+Every command except `install skills` and `uninstall skills` takes an optional project path (default: `.`). Every
 option is in the [reference](https://ossiq.dev/reference.html).
 
 ## Use with coding agents
@@ -108,6 +108,8 @@ package-manager commands and manifest edits in Claude Code, Codex and Copilot, f
 ```bash
 ossiq install hooks             # in the project directory
 ```
+
+To remove it all, run `ossiq uninstall skills`, and `ossiq uninstall hooks` in each project.
 
 All three tools get the skills. Claude Code and Codex also get a local MCP server (`ossiq mcp`)
 with four read-only tools:

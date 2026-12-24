@@ -213,3 +213,27 @@ HOME=$SCRATCH claude mcp get ossiq
 - [ ] Every matched line reads `npx --yes @ossiq/cli …`; no line mentions `uvx`
 - [ ] `claude mcp get ossiq` shows `<path to npx>` with `--yes @ossiq/cli mcp` (Windows: `cmd` with
       `/c npx --yes @ossiq/cli mcp`), not a path inside the `_npx` cache
+
+---
+
+## TC-L13: `uninstall` takes out what `install` wrote
+
+```bash
+SCRATCH=$(mktemp -d); mkdir $SCRATCH/.codex
+scratch() { HOME=$SCRATCH CODEX_HOME=$SCRATCH/.codex "$@"; }
+scratch uv run ossiq install skills
+scratch uv run ossiq uninstall skills
+scratch claude mcp get ossiq; scratch codex mcp list
+ls $SCRATCH/.claude/skills $SCRATCH/.codex/skills $SCRATCH/.copilot/skills
+scratch uv run ossiq uninstall skills; echo "exit: $?"
+uv run ossiq install hooks all $SCRATCH/project
+uv run ossiq uninstall hooks all $SCRATCH/project
+find $SCRATCH/project -type f
+```
+
+- [ ] The first `uninstall skills` names the four skills it removed for each tool, and prints each
+      agent's answer to `mcp remove`
+- [ ] `claude mcp get ossiq` finds nothing, `codex mcp list` has no `ossiq` row, and the three skills
+      folders are empty
+- [ ] The second run prints `no ossiq skills in …` for each tool and exits 0
+- [ ] `find` lists no file

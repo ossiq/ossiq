@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: "Every ossiq command with its arguments, options and exit codes: status, info, check, add, update-context, plan, apply, upgrade, export, html, install skills and mcp."
+description: "Every ossiq command with its arguments, options and exit codes: status, info, check, add, update-context, plan, apply, upgrade, export, html, install, uninstall and mcp."
 ---
 
 # Commands
@@ -22,6 +22,8 @@ Every `ossiq` command, with its arguments, options and exit codes. Part of the
 | [`html`](#html) | Writes the scan as a self-contained HTML report | One `.html` file |
 | [`install skills`](#install-skills) | Sets up coding agents to call OSS IQ | Files under your home directory |
 | [`install hooks`](#install-hooks) | Denies raw package-manager changes and manifest edits by coding agents in a project | One hook file per agent, in the project |
+| [`uninstall skills`](#uninstall) | Removes the skills and the MCP server | Files under your home directory |
+| [`uninstall hooks`](#uninstall) | Removes the OSS IQ hook from a project | The hook files in the project |
 | [`mcp`](#mcp) | Runs a local MCP server over stdio | Nothing |
 
 Global options, such as `--cooldown-period` and `--cutoff-date`, go before the command:
@@ -476,6 +478,31 @@ The hook covers npm, pnpm and uv. Yarn, pip and Poetry projects pass through.
 
 The hook is a guardrail, not a sandbox: a command hidden in `bash -c`, an alias or a script gets
 through. A payload the hook can't read passes too.
+
+(uninstall)=
+## `uninstall skills` and `uninstall hooks`
+
+```bash
+ossiq uninstall skills [TOOL]
+ossiq uninstall hooks [TOOL] [PROJECT_PATH]
+```
+
+Removes what [`install skills`](#install-skills) and [`install hooks`](#install-hooks) wrote.
+`TOOL` is `claude`, `codex`, `copilot` or `all` (the default), and `PROJECT_PATH` defaults to `.`.
+Both commands are safe to run again.
+
+| Command | Removes | Keeps |
+|---|---|---|
+| `uninstall skills` | The four `ossiq-<name>` skills and the `ossiq` MCP server. Also what earlier releases wrote: the single `ossiq` skill, the `mcp.json` entry and the Copilot instructions block | Other skills and MCP servers, files you added to a skill's folder, and an `ossiq` folder that you made |
+| `uninstall hooks` | The OSS IQ entry in `.claude/settings.json` and `.codex/hooks.json`, and the file `.github/hooks/ossiq.json`. A settings file left empty is deleted | Your other hooks and settings |
+
+OSS IQ removes the MCP server with `claude mcp remove` and `codex mcp remove`, and prints what each
+agent answers. If `claude` or `codex` is not on `PATH`, it still removes the skills and prints the
+command to run once it is. If a skill's folder is a link, only the link goes, not the files it
+points to.
+
+`uninstall skills` changes files under your home directory only. Skills that `npx skills add` put in
+a project or in `~/.agents/skills` stay, and so does OSS IQ itself.
 
 (cmd-hook)=
 ## `hook`

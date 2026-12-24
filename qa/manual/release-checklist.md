@@ -103,6 +103,7 @@
 - [ ] TC-L09: (live) after install, Claude Code `/mcp` shows ossiq connected with its four tools; `just skill-intent` prints PASS for all four skills
 - [ ] TC-L11: `install skills` writes `uvx ossiq` commands and a uvx MCP entry by default; `--via npx` / `--via ossiq` switch both; `--via` with `--dev` exits 1
 - [ ] TC-L12: `npx --yes @ossiq/cli@X.Y.Z install skills claude` writes `npx --yes @ossiq/cli` commands, no `uvx`, and an npx MCP entry (not an `_npx` cache path)
+- [ ] TC-L13: `uninstall skills` removes the four skills and both MCP registrations, and a second run exits 0; `uninstall hooks` removes the hook files
 
 ## 12 — Private Registries ([details](12-private-registries.md))
 
