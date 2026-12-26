@@ -4,22 +4,17 @@ from __future__ import annotations
 
 from rich.console import Console
 
-from ossiq.domain.common import (
-    ConstraintType,
-    CveDatabase,
-    ProjectPackagesRegistry,
-    RecommendationRung,
-    RegistryStatus,
-    RejectedCandidate,
-)
+from ossiq.domain.common import ConstraintType, CveDatabase, ProjectPackagesRegistry, RegistryStatus
 from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.cve import CVE, Severity
+from ossiq.domain.holds import RejectedCandidate
 from ossiq.domain.package import Package
 from ossiq.domain.project import ConstraintSource, PeerRequirement, UnresolvedPeer
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.update_plan import RecommendationReason, VersionRejection
 from ossiq.domain.version import VERSION_DIFF_MAJOR, VERSION_LATEST, VersionsDifference
 from ossiq.risk.maintenance import DeprecationEvidence, DeprecationSignal
-from ossiq.service.package import PackageDetailResult, PackageInsight, PackageWarning, TransitiveCVEGroup
+from ossiq.service.package.models import PackageDetailResult, PackageInsight, PackageWarning, TransitiveCVEGroup
 from ossiq.service.project.models import ScanRecord
 from ossiq.settings import Settings
 from ossiq.ui.renderers.impact_utils import format_status_badge

@@ -8,8 +8,9 @@ import json
 from typing import Any
 
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.service.agent import build_add_decide, build_update_decide
-from ossiq.service.package import PackageDetailResult
+from ossiq.service.agent.install import build_add_decide
+from ossiq.service.agent.updates import build_update_decide
+from ossiq.service.package.models import PackageDetailResult
 from ossiq.service.project.models import ScanResult
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
 

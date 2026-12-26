@@ -6,7 +6,7 @@ from rich.console import Console, RenderableType
 from rich.rule import Rule
 
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.service.package import PackageDetailResult
+from ossiq.service.package.models import PackageDetailResult
 from ossiq.settings import Settings
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
 from ossiq.ui.renderers.info.blocks import (

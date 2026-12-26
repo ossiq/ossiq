@@ -8,7 +8,7 @@ from ossiq.clients.client_changelogiq import API_URL, fetch_range_changelog
 from ossiq.clients.common import make_session
 from ossiq.domain.changelog import RangeChangelog
 from ossiq.domain.privacy import EgressService, PrivateNames
-from ossiq.service.package import build_installed_detail, matches
+from ossiq.service.package.installed import build_installed_detail, matches
 from ossiq.service.project.models import ScanRecord, ScanResult
 from ossiq.service.update_context import update_context_from_scan
 from ossiq.service.upgrade.models import StepPackage, UpgradeStep

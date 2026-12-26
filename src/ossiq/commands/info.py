@@ -7,13 +7,9 @@ import typer
 from rich.console import Console
 
 from ossiq.domain.common import Command, ProjectPackagesRegistry, UserInterfaceType
-from ossiq.service.package import (
-    PackageDetailResult,
-    build_installed_detail,
-    fetch_prospective_detail,
-    is_installed,
-    matches,
-)
+from ossiq.service.package.installed import build_installed_detail, is_installed, matches
+from ossiq.service.package.models import PackageDetailResult
+from ossiq.service.package.prospective import fetch_prospective_detail
 from ossiq.service.project.scan import scan
 from ossiq.settings import Settings
 from ossiq.sources import project_sources

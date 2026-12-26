@@ -23,8 +23,9 @@ from pathlib import Path
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.domain.common import ProjectPackagesRegistry, normalize_dist_name
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerUpdateIncomplete
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.policy import PolicyRule
 from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
 from ossiq.messages import (
@@ -41,7 +42,8 @@ from ossiq.messages import (
     ERROR_TARGET_RESOLVER,
     HELP_TARGET_ALREADY_THERE,
 )
-from ossiq.service.package import matches, newest_in_range, parse_package_spec, solve_release
+from ossiq.service.package.installed import matches
+from ossiq.service.package.prospective import newest_in_range, parse_package_spec, solve_release
 from ossiq.service.project.mirrors import with_served_routes
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.project.prefetch import prefetch_packages_info

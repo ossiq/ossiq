@@ -14,10 +14,11 @@ from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
-from ossiq.domain.common import WIDENING_RUNGS, ConstraintType, rung_scope_label
+from ossiq.domain.common import ConstraintType
 from ossiq.domain.cve import CVE
+from ossiq.domain.strategy import WIDENING_RUNGS, rung_scope_label
 from ossiq.risk.maintenance import NOT_MAINTAINED, MaintenanceState
-from ossiq.service.package import PackageDetailResult, PackageInsight, PackageWarning, TransitiveCVEGroup
+from ossiq.service.package.models import PackageDetailResult, PackageInsight, PackageWarning, TransitiveCVEGroup
 from ossiq.service.project.models import ScanRecord
 from ossiq.timeutil import format_time_days
 from ossiq.ui.renderers.impact_utils import (

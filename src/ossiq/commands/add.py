@@ -8,8 +8,9 @@ import typer
 
 from ossiq.commands.upgrade import NEEDS_ATTENTION_EXIT, stdout_to_stderr
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.service.agent import build_check_decide
-from ossiq.service.package import PackageDetailResult, fetch_prospective_detail
+from ossiq.service.agent.install import build_check_decide
+from ossiq.service.package.models import PackageDetailResult
+from ossiq.service.package.prospective import fetch_prospective_detail
 from ossiq.settings import Settings
 from ossiq.sources import project_sources
 from ossiq.ui.registry import get_renderer

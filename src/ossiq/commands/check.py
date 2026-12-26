@@ -7,8 +7,9 @@ import typer
 
 from ossiq.commands.upgrade import NEEDS_ATTENTION_EXIT
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.service.agent import build_check_decide
-from ossiq.service.package import PackageDetailResult, check_detail
+from ossiq.service.agent.install import build_check_decide
+from ossiq.service.package.models import PackageDetailResult
+from ossiq.service.package.prospective import check_detail
 from ossiq.settings import Settings
 from ossiq.ui.registry import get_renderer
 from ossiq.ui.system import show_operation_progress

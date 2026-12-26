@@ -7,9 +7,9 @@ from enum import StrEnum
 from typing import Any
 
 from ossiq.domain.changelog import RangeChangelog
-from ossiq.domain.common import EngineContext
+from ossiq.domain.runtime import EngineContext
 from ossiq.domain.update_plan import UpdatePlan
-from ossiq.service.package import PackageDetailResult
+from ossiq.service.package.models import PackageDetailResult
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.upgrade.models import StepPackage, UpgradeSession, UpgradeStep
 

@@ -12,12 +12,13 @@ import typer
 from packaging.version import Version
 
 from ossiq.commands.update_context import CommandUpdateContextOptions, command_update_context
-from ossiq.domain.common import ConstraintType, EngineContext, ModuleSystem, ProjectPackagesRegistry
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.project import ConstraintSource
+from ossiq.domain.runtime import EngineContext, ModuleSystem
 from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.mcp.server import evaluate_update_context
-from ossiq.service.package import PackageDetailResult
+from ossiq.service.package.models import PackageDetailResult
 from ossiq.service.project.models import ScanRecord, ScanResult
 from ossiq.settings import Settings
 

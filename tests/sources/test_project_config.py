@@ -11,7 +11,7 @@ from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.privacy import EgressService
 from ossiq.domain.provenance import SourceLevel, TrustTier
 from ossiq.domain.update_plan import ConfigHold
-from ossiq.service.package import GATE_SIGNALS
+from ossiq.service.package.rules import GATE_SIGNALS
 from ossiq.settings import Settings
 from ossiq.sources.project_config import (
     CONFIG_FILE_NAME,

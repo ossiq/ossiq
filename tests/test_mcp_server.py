@@ -9,7 +9,7 @@ import io
 import json
 from unittest.mock import MagicMock, patch
 
-from ossiq.domain.common import DataCompleteness, DataSourceStatus, ScanStep
+from ossiq.domain.diagnostics import DataCompleteness, DataSourceStatus, ScanStep
 from ossiq.mcp import server
 from ossiq.service.project.models import ScanResult
 from ossiq.settings import Settings
@@ -240,8 +240,8 @@ def test_evaluate_dependency_without_a_version_asks_about_the_package_alone(monk
 def test_check_splits_the_range_off_a_scoped_name_and_judges_the_package_alone(monkeypatch):
     fetch = MagicMock(return_value="prospective-detail")
     decide = MagicMock(return_value={"verdict": "allow"})
-    monkeypatch.setattr("ossiq.service.package.project_sources", MagicMock())
-    monkeypatch.setattr("ossiq.service.package.fetch_prospective_detail", fetch)
+    monkeypatch.setattr("ossiq.service.package.prospective.project_sources", MagicMock())
+    monkeypatch.setattr("ossiq.service.package.prospective.fetch_prospective_detail", fetch)
     monkeypatch.setattr(server, "build_check_decide", decide)
     monkeypatch.setattr(server, "scan", MagicMock(side_effect=AssertionError("a check must not scan")))
 

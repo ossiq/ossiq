@@ -15,12 +15,8 @@ from ossiq.commands.upgrade import NEEDS_ATTENTION_EXIT
 from ossiq.domain.common import ProjectPackagesRegistry, RegistryStatus
 from ossiq.domain.package import Package
 from ossiq.domain.version import PackageVersion
-from ossiq.service.package import (
-    RULE_PACKAGE_DEPRECATED,
-    PackageDetailResult,
-    build_package_insight,
-    evaluate_package_rules,
-)
+from ossiq.service.package.models import PackageDetailResult
+from ossiq.service.package.rules import RULE_PACKAGE_DEPRECATED, build_package_insight, evaluate_package_rules
 from ossiq.settings import Settings
 
 LEFT_PAD_NOTE = "use String.prototype.padStart()"

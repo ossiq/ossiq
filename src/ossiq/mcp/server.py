@@ -16,15 +16,12 @@ from collections.abc import Callable
 from typing import Any
 
 from ossiq.domain.exceptions import ApplicationError
-from ossiq.service.agent import AgentDecision, build_add_decide, build_check_decide, build_update_decide
+from ossiq.service.agent.install import build_add_decide, build_check_decide
+from ossiq.service.agent.schema import AgentDecision
+from ossiq.service.agent.updates import build_update_decide
 from ossiq.service.completeness import check_security_data_complete
-from ossiq.service.package import (
-    build_installed_detail,
-    check_detail,
-    fetch_prospective_detail,
-    is_installed,
-    matches,
-)
+from ossiq.service.package.installed import build_installed_detail, is_installed, matches
+from ossiq.service.package.prospective import check_detail, fetch_prospective_detail
 from ossiq.service.project.runtime_context import settings_with_stated_runtime
 from ossiq.service.project.scan import scan
 from ossiq.service.update_context import build_update_context_payload

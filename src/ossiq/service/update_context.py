@@ -8,16 +8,12 @@ ways. Architecture rule 6: anything reachable from both front doors belongs here
 
 from typing import Any
 
-from ossiq.domain.common import EngineContext
 from ossiq.domain.packages_manager import PackageManagerCli
-from ossiq.service.agent import build_update_context
-from ossiq.service.package import (
-    PackageDetailResult,
-    build_installed_detail,
-    fetch_prospective_detail,
-    is_installed,
-    matches,
-)
+from ossiq.domain.runtime import EngineContext
+from ossiq.service.agent.update_context import build_update_context
+from ossiq.service.package.installed import build_installed_detail, is_installed, matches
+from ossiq.service.package.models import PackageDetailResult
+from ossiq.service.package.prospective import fetch_prospective_detail
 from ossiq.service.project.models import ScanResult
 from ossiq.service.project.runtime_context import detect_engine_context, provided_runtime_from_settings
 from ossiq.service.project.scan import scan
