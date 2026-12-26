@@ -18,7 +18,7 @@ Every schema version has two profiles, each with its own schema file:
 `standard` is a **projection** of `full`: the same field names and meanings, fewer fields and fewer
 transitive entries, nothing renamed or added. `metadata.profile` says which one a document is.
 
-- **Which fields are full-only** is decided on the field itself, in `models.py`:
+- **Which fields are full-only** is decided on the field itself, in `models/`:
   `Field(..., json_schema_extra=FULL_ONLY)`. `ProfiledExportModel` drops them at dump time, and
   `export_json()` is the one place a document becomes JSON.
 - **Adding a field:** decide its profile where you declare it. An agent needs it to decide what to
@@ -115,7 +115,7 @@ class ExportJsonSchemaVersion(StrEnum):
 
 ---
 
-### 2. Python models — `src/ossiq/ui/renderers/export/models.py`
+### 2. Python models — `src/ossiq/ui/renderers/export/models/`
 
 There is a single `ExportData` root (the former v1.3 shape: `constraint_type_map`,
 `transitive_packages` as `TransitivePackageMetrics`, and `dependency_tree`).
@@ -248,7 +248,7 @@ The HTML report always embeds the **latest** version's full profile, so the SPA 
 - `test_metadata_contains_schema_version_and_timestamp` in `test_json.py`
 - `included_versions` in the previous schema registry test files
 
-**New renderer tests** — add a `TestSchemaVersion18` class in `test_json.py` covering:
+**New renderer tests** — add a `TestSchemaVersion19` class in `test_schema_versions.py` covering:
 - Output validates against the new JSON schema, in both profiles
 - Any new structural invariants (e.g. deduplication counts, new field presence)
 - Backward compat: every older registered version still produces its own shape
@@ -261,7 +261,7 @@ The HTML report always embeds the **latest** version's full profile, so the SPA 
 
 ```
 [ ] ExportJsonSchemaVersion.V1_9 added to domain/common.py
-[ ] New Pydantic fields tagged SINCE_V1_9 and given a profile decision in models.py
+[ ] New Pydantic fields tagged SINCE_V1_9 and given a profile decision in models/
 [ ] Record filters that read the new data gated on the declared version
 [ ] build_export_data() factory branch added (only if structural)
 [ ] export_schema_v1.9.json and export_schema_v1.9_standard.json created

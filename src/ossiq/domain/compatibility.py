@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from ossiq.domain.common import ModuleSystem
+from ossiq.domain.runtime import ModuleSystem
 
 
 @dataclass
@@ -18,7 +18,7 @@ class CompatibilityFacts:
     owning disjoint fields: `service.project.records.scan_record` builds the ladder half at
     construction, `target_facts` owns the target half. One writer per field still holds.
 
-    The JSON export keeps these flat (see `ui.renderers.export.models.LadderFields` /
+    The JSON export keeps these flat (see `ui.renderers.export.models.fields.LadderFields` /
     `CompatibilityFields`), so nesting here does not move anything on the wire. The domain model
     and the published contract are allowed to differ in shape; only one of them has consumers
     outside this repo.

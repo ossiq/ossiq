@@ -5,17 +5,22 @@ import typing
 import pytest
 
 from ossiq.domain.common import ExportJsonSchemaVersion, ExportProfile
-from ossiq.ui.renderers.export import models as export_models
 from ossiq.ui.renderers.export.json_schema_registry import json_schema_registry
+from ossiq.ui.renderers.export.models.direct import PackageMetrics, StrategySelectionExport
+from ossiq.ui.renderers.export.models.document import ExportData
+from ossiq.ui.renderers.export.models.fields import CVEInfo
+from ossiq.ui.renderers.export.models.metadata import DataCompletenessExport
+from ossiq.ui.renderers.export.models.profile import full_only_fields
+from ossiq.ui.renderers.export.models.transitive import TransitivePackageMetrics
 
 # Every place the standard schema is a projection of the full one: (JSON pointer path, model).
 PROJECTIONS = [
-    ((), export_models.ExportData),
-    (("properties", "metadata", "properties", "data_completeness"), export_models.DataCompletenessExport),
-    (("$defs", "PackageMetrics"), export_models.PackageMetrics),
-    (("$defs", "TransitivePackageMetrics"), export_models.TransitivePackageMetrics),
-    (("$defs", "CVEInfo"), export_models.CVEInfo),
-    (("$defs", "StrategySelectionExport"), export_models.StrategySelectionExport),
+    ((), ExportData),
+    (("properties", "metadata", "properties", "data_completeness"), DataCompletenessExport),
+    (("$defs", "PackageMetrics"), PackageMetrics),
+    (("$defs", "TransitivePackageMetrics"), TransitivePackageMetrics),
+    (("$defs", "CVEInfo"), CVEInfo),
+    (("$defs", "StrategySelectionExport"), StrategySelectionExport),
 ]
 
 VERSIONS = [
@@ -51,7 +56,7 @@ class TestStandardSchemaIsAProjectionOfFull:
 
     def test_properties_are_full_minus_the_full_only_fields(self, pair, model):
         full, standard = pair
-        assert set(standard["properties"]) == set(full["properties"]) - export_models.full_only_fields(model)
+        assert set(standard["properties"]) == set(full["properties"]) - full_only_fields(model)
 
     def test_shared_properties_are_identical(self, pair, model):
         full, standard = pair
@@ -61,7 +66,7 @@ class TestStandardSchemaIsAProjectionOfFull:
 
     def test_required_is_full_minus_the_full_only_fields(self, pair, model):
         full, standard = pair
-        full_only = export_models.full_only_fields(model)
+        full_only = full_only_fields(model)
         assert standard.get("required", []) == [name for name in full.get("required", []) if name not in full_only]
 
     def test_rejects_unknown_properties(self, pair, model):

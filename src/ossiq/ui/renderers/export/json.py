@@ -21,7 +21,7 @@ from ossiq.domain.project import normalize_filename
 from ossiq.service.project.models import ScanResult
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
 from ossiq.ui.renderers.export.json_schema_registry import json_schema_registry
-from ossiq.ui.renderers.export.models import build_export_data, export_json
+from ossiq.ui.renderers.export.models.build import build_export_data, export_json
 
 STDOUT_DESTINATION = "-"
 """B8: the conventional Unix "write to stdout" destination, so export can stream directly into

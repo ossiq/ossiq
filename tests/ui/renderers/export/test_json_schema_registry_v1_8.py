@@ -4,7 +4,7 @@ import pytest
 
 from ossiq.domain.common import ExportJsonSchemaVersion, ExportProfile
 from ossiq.ui.renderers.export.json_schema_registry import json_schema_registry
-from ossiq.ui.renderers.export.models import CutoffHeldFixExport
+from ossiq.ui.renderers.export.models.fields import CutoffHeldFixExport
 from tests.ui.renderers.export.test_json_schema_registry_base import SchemaRegistryBaseTest
 from tests.ui.renderers.export.test_json_schema_registry_v1_6 import IDENTITY_KEYS, walk
 from tests.ui.renderers.export.test_json_schema_registry_v1_7 import LABELS, TOP_LEVEL
