@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 
-from ossiq.domain.common import UpdateStrategy
+from ossiq.domain.strategy import UpdateStrategy
 from ossiq.domain.update_plan import UpdatePlan
 
 

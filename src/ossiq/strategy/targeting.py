@@ -10,8 +10,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from ossiq.domain.common import WIDENING_RUNGS, CooldownHold, RecommendationRung
+from ossiq.domain.holds import CooldownHold
 from ossiq.domain.release_cutoff import ReleaseCutoff
+from ossiq.domain.strategy import WIDENING_RUNGS, RecommendationRung
 from ossiq.strategy.motive import PackageFacts, UpdateMotive, classify_motives
 from ossiq.strategy.pyramid import (
     ADMITTED_MOTIVES,

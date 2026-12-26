@@ -2,7 +2,7 @@
 
 `parse_overrides` and `commands.plan.parse_override_specs` are the same parse — same `name=value`
 shape, same duplicate-conflict rejection, same scoped-npm-name handling — so both now call
-`domain.common.parse_name_value_specs`. Names are normalised with `normalize_dist_name`, as
+`domain.naming.parse_name_value_specs`. Names are normalised with `normalize_dist_name`, as
 `ProjectSources` already does for `--ignore`.
 
 Flag naming: `--strategy-override pkg=tier`, deliberately not `--override-strategy`, because
@@ -14,7 +14,7 @@ parses as "an override of the strategy".
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from ossiq.domain.common import parse_name_value_specs
+from ossiq.domain.naming import parse_name_value_specs
 from ossiq.strategy.pyramid import PRERELEASE_TIERS, PYRAMID, UpdateStrategy
 
 

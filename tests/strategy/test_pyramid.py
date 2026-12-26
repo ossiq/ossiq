@@ -2,7 +2,7 @@
 
 import pytest
 
-from ossiq.domain.common import RecommendationRung
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.strategy.overrides import parse_strategy
 from ossiq.strategy.pyramid import (
     ADMITTED_MOTIVES,

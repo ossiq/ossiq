@@ -15,9 +15,9 @@ from jsonschema.protocols import Validator
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from ossiq.adapters.package_managers.pnpm.writer import append_entry, dump_workspace, round_trip_yaml
-from ossiq.domain.common import normalize_dist_name
 from ossiq.domain.exceptions import InvalidPolicyFile
 from ossiq.domain.gate import GateConfig
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.provenance import SourceLevel, TrustTier

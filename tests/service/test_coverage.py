@@ -2,7 +2,8 @@
 
 import pytest
 
-from ossiq.domain.common import ConstraintType, SignalCoverage
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.diagnostics import SignalCoverage
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.repository import RepositoryStatus
 from ossiq.domain.version import VersionsDifference

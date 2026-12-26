@@ -22,8 +22,9 @@ from unittest.mock import patch
 import pytest
 
 from ossiq.adapters.package_managers.api_pip import PackageManagerPythonPip, PyLockTreeBuilder
-from ossiq.domain.common import ProjectPackagesRegistry, normalize_dist_name
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.exceptions import PackageManagerLockfileParsingError
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.packages_manager import PIP
 from ossiq.settings import Settings
 

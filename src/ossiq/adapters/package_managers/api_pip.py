@@ -17,8 +17,9 @@ from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_inde
 from ossiq.adapters.package_managers.pypi_logins import pip_keyring_lookup
 from ossiq.adapters.package_managers.utils import extract_min_python_version, find_lockfile_parser
 from ossiq.clients.client_pypi import PYPI_SIMPLE
-from ossiq.domain.common import ConstraintType, RegistryCredential, normalize_dist_name
+from ossiq.domain.common import ConstraintType, RegistryCredential
 from ossiq.domain.exceptions import PackageManagerLockfileParsingError
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.packages_manager import PIP, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
 from ossiq.domain.release_cutoff import ReleaseCutoff

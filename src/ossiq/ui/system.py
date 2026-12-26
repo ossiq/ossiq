@@ -7,7 +7,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import replace
 
-from ossiq.domain.common import (
+from ossiq.domain.diagnostics import (
     DataCompleteness,
     DataSourceStatus,
     FetchDiagnostics,

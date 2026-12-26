@@ -11,7 +11,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
-from ossiq.domain.common import ProjectPackagesRegistry, RecommendationRung
+from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.version import PackageVersion
 from ossiq.solver.ports import VersionRules
 from ossiq.solver.universe import is_published_before

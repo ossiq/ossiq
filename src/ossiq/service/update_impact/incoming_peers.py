@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from ossiq.domain.common import RejectionDetail
+from ossiq.domain.holds import RejectionDetail
 from ossiq.domain.project import IncomingEdge, InstalledCopy
 from ossiq.domain.update_plan import ImpactKind, TransitiveImpact
 from ossiq.solver.ports import RegistryReader

@@ -4,11 +4,11 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from functools import partial
 
-from ossiq.domain.common import EngineContext
 from ossiq.domain.policy import Policy
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.provenance import VersionBlocks
 from ossiq.domain.release_cutoff import ReleaseCutoff
+from ossiq.domain.runtime import EngineContext
 from ossiq.domain.update_plan import RecommendationReason
 from ossiq.domain.version import PackageVersion
 from ossiq.service.project.models import ScanRecord

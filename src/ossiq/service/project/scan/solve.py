@@ -6,8 +6,8 @@ from collections.abc import Callable
 from datetime import datetime
 
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.domain.common import EngineContext
 from ossiq.domain.provenance import VersionBlocks
+from ossiq.domain.runtime import EngineContext
 from ossiq.service.project.models import DependencyDescriptor, PrefetchedData, ScanRecord
 from ossiq.service.project.recommendations import (
     apply_conflicts,

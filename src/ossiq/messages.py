@@ -1,4 +1,4 @@
-from ossiq.domain.common import DegradeReason
+from ossiq.domain.diagnostics import DegradeReason
 
 HELP_TEXT = """
 Dependency health and update tool for NPM and PyPI projects.

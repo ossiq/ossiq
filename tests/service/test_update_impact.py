@@ -8,7 +8,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RejectionDetail
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
+from ossiq.domain.holds import RejectionDetail
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.project import ConstraintSource, IncomingEdge, InstalledCopy
 from ossiq.domain.release_cutoff import ReleaseCutoff

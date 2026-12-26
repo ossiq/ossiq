@@ -15,7 +15,7 @@ import pytest
 import typer
 
 from ossiq.commands.export import CommandExportOptions, command_export
-from ossiq.domain.common import DataCompleteness, DataSourceStatus, ScanStep
+from ossiq.domain.diagnostics import DataCompleteness, DataSourceStatus, ScanStep
 from ossiq.service.project.models import ScanResult
 from ossiq.settings import Settings
 

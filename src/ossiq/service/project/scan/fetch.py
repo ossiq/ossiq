@@ -5,7 +5,7 @@ import time
 from datetime import datetime
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
-from ossiq.domain.common import (
+from ossiq.domain.diagnostics import (
     DataCompleteness,
     DataSourceStatus,
     FetchDiagnostics,

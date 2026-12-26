@@ -5,19 +5,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from ossiq.domain.common import (
-    ConstraintType,
-    CooldownHold,
-    CutoffHeldFix,
-    CveDatabase,
-    ProjectPackagesRegistry,
-    RecommendationRung,
-    RegistryStatus,
-    RejectedCandidate,
-)
+from ossiq.domain.common import ConstraintType, CveDatabase, ProjectPackagesRegistry, RegistryStatus
 from ossiq.domain.cve import CVE, Severity
+from ossiq.domain.holds import CooldownHold, CutoffHeldFix, RejectedCandidate
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import ProvenanceFacts, TrustTier
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.version import VERSION_DIFF_MAJOR, VERSION_DIFF_MINOR, VERSION_LATEST, VersionsDifference
 from ossiq.risk.maintenance import MaintenanceAssessment, MaintenanceState
 from ossiq.service.project.models import ScanRecord

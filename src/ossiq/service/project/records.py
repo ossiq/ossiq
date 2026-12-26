@@ -5,13 +5,15 @@ Building and sorting ScanRecord instances from dependency descriptors and pre-fe
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
-from ossiq.domain.common import EngineContext, build_purl, parse_spdx_expression
+from ossiq.domain.common import parse_spdx_expression
 from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.cve import CVE
+from ossiq.domain.naming import build_purl
 from ossiq.domain.package import Package
 from ossiq.domain.privacy import EgressService
 from ossiq.domain.project import ConstraintSource, InstalledCopy, PeerRequirement, UnresolvedPeer
 from ossiq.domain.repository import PackageMeta, Repository
+from ossiq.domain.runtime import EngineContext
 from ossiq.domain.version import PackageVersion
 from ossiq.risk.maintenance import DeprecationEvidence, deprecation_evidence
 from ossiq.service.project.breaking_changes import (

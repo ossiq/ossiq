@@ -4,26 +4,20 @@ Dataclasses for the project scan pipeline.
 
 from dataclasses import dataclass, field
 
-from ossiq.domain.common import (
-    CutoffHeldFix,
-    DataCompleteness,
-    DegradeReason,
-    EngineContext,
-    RecommendationRung,
-    RegistryStatus,
-    RejectedCandidate,
-    RuntimeMismatch,
-    SignalCoverage,
-    display_package_name,
-)
+from ossiq.domain.common import RegistryStatus
 from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.cve import CVE
+from ossiq.domain.diagnostics import DataCompleteness, DegradeReason, SignalCoverage
+from ossiq.domain.holds import CutoffHeldFix, RejectedCandidate
+from ossiq.domain.naming import display_package_name
 from ossiq.domain.package import Package
 from ossiq.domain.packages_manager import PackageManagerCli
 from ossiq.domain.privacy import PrivateNames
 from ossiq.domain.project import ConstraintSource, InstalledCopy, PeerRequirement, UnresolvedPeer
 from ossiq.domain.provenance import ProvenanceFacts
 from ossiq.domain.repository import PackageMeta, Repository
+from ossiq.domain.runtime import EngineContext, RuntimeMismatch
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.update_plan import PeerRepair, RecommendationReason, TransitiveImpact
 from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.risk.maintenance import DeprecationEvidence, MaintenanceAssessment
@@ -283,7 +277,7 @@ class ScanRecord:
 
     @property
     def display_name(self) -> str:
-        """How to name this record to a human — see domain.common.display_package_name."""
+        """How to name this record to a human — see domain.naming.display_package_name."""
         return display_package_name(self.package_name, self.dependency_name)
 
     @property

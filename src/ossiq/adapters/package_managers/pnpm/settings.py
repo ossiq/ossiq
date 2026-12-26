@@ -18,8 +18,8 @@ from typing import Any
 import yaml
 
 from ossiq.adapters.package_managers.pnpm.constants import WORKSPACE_FILE
-from ossiq.domain.common import normalize_dist_name
 from ossiq.domain.exceptions import PackageManagerLockfileParsingError
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.tree.builder import NodeKey
 

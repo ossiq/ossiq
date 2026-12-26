@@ -22,8 +22,8 @@ from ossiq.commands.upgrade import (
     run_interactive,
     stdout_to_stderr,
 )
-from ossiq.domain.common import CutoffHeldFix
 from ossiq.domain.exceptions import UpgradeSessionError
+from ossiq.domain.holds import CutoffHeldFix
 from ossiq.domain.update_plan import UpdatePlan
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import store

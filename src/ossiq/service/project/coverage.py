@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from ossiq.domain.common import SignalCoverage
+from ossiq.domain.diagnostics import SignalCoverage
 from ossiq.domain.repository import RepositoryStatus
 
 if TYPE_CHECKING:

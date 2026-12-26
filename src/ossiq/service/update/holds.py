@@ -5,7 +5,8 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Iterable
 
-from ossiq.domain.common import ConstraintType, OverrideHold, PeerHold
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.holds import OverrideHold, PeerHold
 from ossiq.domain.policy import Policy, PolicyRule
 from ossiq.domain.provenance import PolicyHold
 from ossiq.domain.update_plan import UpdateEntry

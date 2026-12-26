@@ -10,7 +10,9 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from ossiq.domain.changelog import ChangelogItem, ChangelogStatus, MigrationGuide, RangeChangelog
-from ossiq.domain.common import Command, ConstraintType, CutoffHeldFix, UpdateStrategy, UserInterfaceType
+from ossiq.domain.common import Command, ConstraintType, UserInterfaceType
+from ossiq.domain.holds import CutoffHeldFix
+from ossiq.domain.strategy import UpdateStrategy
 from ossiq.domain.update_plan import ConfigHold, UpdateEntry, UpdatePlan
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade.models import CommandRun, StepPackage, StepStatus, UpgradeSession, UpgradeStep

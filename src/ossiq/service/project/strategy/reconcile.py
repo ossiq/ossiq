@@ -4,7 +4,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 
-from ossiq.domain.common import RUNG_ORDER, PeerHold, RejectedCandidate, RejectionDetail
+from ossiq.domain.holds import PeerHold, RejectedCandidate, RejectionDetail
+from ossiq.domain.strategy import RUNG_ORDER
 from ossiq.domain.update_plan import ImpactKind
 from ossiq.domain.version import PackageVersion
 from ossiq.service.project.models import ScanRecord

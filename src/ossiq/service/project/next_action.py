@@ -5,7 +5,8 @@ Pure: takes a ScanRecord, returns a label or None. Styling (Rich markup for the 
 colour classes for the HTML report) lives in the renderers that consume this.
 """
 
-from ossiq.domain.common import INACTIVE_STATUSES, WIDENING_RUNGS
+from ossiq.domain.common import INACTIVE_STATUSES
+from ossiq.domain.strategy import WIDENING_RUNGS
 from ossiq.domain.version import (
     VERSION_DIFF_BUILD,
     VERSION_DIFF_MAJOR,

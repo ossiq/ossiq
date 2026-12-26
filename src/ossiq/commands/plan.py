@@ -2,11 +2,7 @@
 
 import typer
 
-from ossiq.domain.common import (
-    NameValueSpecError,
-    normalize_dist_name,
-    parse_name_value_specs,
-)
+from ossiq.domain.naming import NameValueSpecError, normalize_dist_name, parse_name_value_specs
 from ossiq.domain.update_plan import UpdatePlan
 from ossiq.messages import (
     ERROR_OVERRIDE_DUPLICATE,

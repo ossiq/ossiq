@@ -24,8 +24,9 @@ from ossiq.adapters.package_managers.api_pip_classic import (
     requirements_indexes,
 )
 from ossiq.adapters.package_managers.api_pypi import pypi_credentials
-from ossiq.domain.common import ConstraintType, normalize_dist_name
+from ossiq.domain.common import ConstraintType
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.packages_manager import PIP_CLASSIC
 from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
 from ossiq.settings import Settings

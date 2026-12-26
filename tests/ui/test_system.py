@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from rich.console import Console
 
-from ossiq.domain.common import (
+from ossiq.domain.diagnostics import (
     DataCompleteness,
     DataSourceStatus,
     DegradeReason,

@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 from ossiq.adapters.api_epss import EpssApiFirstOrg
 from ossiq.clients.batch import BatchClient, ChunkResult
 from ossiq.clients.client_epss import EpssBatchStrategy
-from ossiq.domain.common import DataSourceStatus
+from ossiq.domain.diagnostics import DataSourceStatus
 
 
 def make_chunk_result(data: list[dict]) -> ChunkResult:

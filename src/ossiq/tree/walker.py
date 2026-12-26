@@ -6,7 +6,7 @@ one traversal.
 
 from collections.abc import Iterator
 
-from ossiq.domain.common import normalize_dist_name
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.project import Dependency
 
 # A node and the names of its ancestors, from the root's direct child down to (not including) it.

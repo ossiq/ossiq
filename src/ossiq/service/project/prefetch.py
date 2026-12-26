@@ -17,16 +17,11 @@ from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.adapters.detectors import is_git_hosted_source
 from ossiq.clients.client_changelogiq import fetch_meta_batch, fetch_package_batch
 from ossiq.clients.common import make_session, nerf_dart
-from ossiq.domain.common import (
-    DataSourceStatus,
-    DegradeReason,
-    FetchDiagnostics,
-    ProjectPackagesRegistry,
-    SourceFetch,
-    normalize_dist_name,
-)
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.cve import CVE
+from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason, FetchDiagnostics, SourceFetch
 from ossiq.domain.exceptions import PackageNotOnRegistry, RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.package import Package
 from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import Dependency

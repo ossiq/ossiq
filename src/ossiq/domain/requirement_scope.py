@@ -5,7 +5,7 @@ How a project installs its packages, as far as their declared requirements care.
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from ossiq.domain.common import normalize_dist_name
+from ossiq.domain.naming import normalize_dist_name
 
 
 @dataclass(frozen=True)

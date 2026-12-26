@@ -10,8 +10,9 @@ from unittest.mock import MagicMock
 
 from packaging.version import Version
 
-from ossiq.domain.common import ConstraintType, CveDatabase, ProjectPackagesRegistry, SignalCoverage
+from ossiq.domain.common import ConstraintType, CveDatabase, ProjectPackagesRegistry
 from ossiq.domain.cve import CVE, Severity
+from ossiq.domain.diagnostics import SignalCoverage
 from ossiq.domain.package import Package
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import EgressService, PrivateNames

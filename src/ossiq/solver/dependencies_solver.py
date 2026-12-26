@@ -10,8 +10,8 @@ from datetime import datetime
 from functools import cache
 from typing import Protocol
 
-from ossiq.domain.common import RejectedCandidate, RejectionDetail
 from ossiq.domain.cve import CVE
+from ossiq.domain.holds import RejectedCandidate, RejectionDetail
 from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import VersionBlocks

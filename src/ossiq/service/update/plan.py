@@ -7,7 +7,8 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 
-from ossiq.domain.common import ProjectPackagesRegistry, normalize_dist_name
+from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.policy import Policy
 from ossiq.domain.update_plan import ConfigHold, UpdatePlan
 from ossiq.domain.version import PeerDependency

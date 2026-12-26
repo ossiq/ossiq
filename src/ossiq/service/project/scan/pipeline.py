@@ -1,6 +1,6 @@
 """The scan pipeline: read the project, fetch, solve, pick targets, and assemble the `ScanResult`."""
 
-from ossiq.domain.common import DataSourceStatus, ScanStep
+from ossiq.domain.diagnostics import DataSourceStatus, ScanStep
 from ossiq.domain.exceptions import ProjectPathNotFoundError
 from ossiq.service.library_scan import compute_upgrade_paths, resolve_library_constraints
 from ossiq.service.project.cutoff_fixes import annotate_cutoff_held_fixes

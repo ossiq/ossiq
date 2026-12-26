@@ -5,8 +5,8 @@ import random
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ossiq.domain.common import RecommendationRung
 from ossiq.domain.release_cutoff import ReleaseCutoff
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.strategy.motive import PackageFacts
 from ossiq.strategy.pyramid import PYRAMID, UpdateStrategy
 from ossiq.strategy.targeting import Candidate, select_target

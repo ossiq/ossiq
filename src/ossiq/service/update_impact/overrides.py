@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from ossiq.domain.common import ConstraintType, RejectionDetail
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.holds import RejectionDetail
 from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import InstalledCopy
 from ossiq.domain.release_cutoff import ReleaseCutoff

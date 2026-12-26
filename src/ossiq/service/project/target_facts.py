@@ -14,7 +14,8 @@ Deliberately not in the cluster: which source the engine context came from. That
 the scan, not a fact about each record, and it lives on ScanResult.
 """
 
-from ossiq.domain.common import EngineContext, ProjectPackagesRegistry
+from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.runtime import EngineContext
 from ossiq.domain.version import PackageVersion
 from ossiq.service.project.breaking_changes import module_system_label
 from ossiq.service.project.models import ScanRecord

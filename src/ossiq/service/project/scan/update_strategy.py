@@ -3,9 +3,10 @@
 from collections.abc import Callable
 from datetime import datetime
 
-from ossiq.domain.common import ConstraintType, EngineContext
+from ossiq.domain.common import ConstraintType
 from ossiq.domain.policy import Policy
 from ossiq.domain.provenance import VersionBlocks
+from ossiq.domain.runtime import EngineContext
 from ossiq.domain.update_plan import ImpactKind
 from ossiq.service.project.models import PrefetchedData, ScanRecord
 from ossiq.service.project.scan.descriptors import ScanDescriptors, installed_package_names

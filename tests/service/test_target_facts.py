@@ -6,15 +6,10 @@ since "one writer per derived field" only holds if both callers actually share t
 
 from unittest.mock import MagicMock
 
-from ossiq.domain.common import (
-    ConstraintType,
-    EngineContext,
-    EngineContextSource,
-    ModuleSystem,
-    ProjectPackagesRegistry,
-    RecommendationRung,
-)
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.project import ConstraintSource
+from ossiq.domain.runtime import EngineContext, EngineContextSource, ModuleSystem
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.project.recommendations import apply_recommendations

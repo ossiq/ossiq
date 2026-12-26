@@ -10,8 +10,9 @@ import requests
 
 from ossiq.adapters.api_osv import SUMMARY_MAX_CHARS, CveApiOsv, advisory_summary
 from ossiq.clients.batch import BatchClient
-from ossiq.domain.common import CveDatabase, DataSourceStatus, ProjectPackagesRegistry
+from ossiq.domain.common import CveDatabase, ProjectPackagesRegistry
 from ossiq.domain.cve import AffectedRange, Severity
+from ossiq.domain.diagnostics import DataSourceStatus
 from ossiq.domain.package import Package
 
 

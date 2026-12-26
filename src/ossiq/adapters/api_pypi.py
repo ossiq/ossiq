@@ -22,13 +22,8 @@ from ossiq.clients.client_pypi import (
     metadata_source,
 )
 from ossiq.clients.common import PrefixAuth, credential_for, make_session
-from ossiq.domain.common import (
-    ConstraintType,
-    ProjectPackagesRegistry,
-    RegistryCredential,
-    RegistryStatus,
-    SourceFetch,
-)
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RegistryCredential, RegistryStatus
+from ossiq.domain.diagnostics import SourceFetch
 from ossiq.domain.package import Package
 from ossiq.domain.provenance import TrustTier
 from ossiq.domain.requirement_scope import RequirementScope

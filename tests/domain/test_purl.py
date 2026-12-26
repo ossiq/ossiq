@@ -1,5 +1,5 @@
 """
-Tests for build_purl() in domain/common.py.
+Tests for build_purl() in domain/naming.py.
 
 Covers the PURL (Package URL) construction logic per ECMA-386:
 - Standard packages for each supported registry
@@ -8,7 +8,8 @@ Covers the PURL (Package URL) construction logic per ECMA-386:
 
 import pytest
 
-from ossiq.domain.common import ProjectPackagesRegistry, build_purl
+from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.naming import build_purl
 
 
 class TestBuildPurl:

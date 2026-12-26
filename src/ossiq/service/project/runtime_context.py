@@ -10,17 +10,17 @@ from ossiq.adapters.runtime_environment import (
     detect_actual_node_version,
     detect_actual_python_version,
 )
-from ossiq.domain.common import (
-    ENGINE_CONTEXT_KEY_BY_REGISTRY,
-    EngineContext,
-    EngineContextSource,
-    ProjectPackagesRegistry,
-    ProvidedRuntime,
-    RuntimeMismatch,
-)
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.exceptions import InvalidRuntime, RuntimeNotProvided
 from ossiq.domain.packages_manager import PackageManagerType
 from ossiq.domain.project import Project
+from ossiq.domain.runtime import (
+    ENGINE_CONTEXT_KEY_BY_REGISTRY,
+    EngineContext,
+    EngineContextSource,
+    ProvidedRuntime,
+    RuntimeMismatch,
+)
 from ossiq.settings import Settings
 from ossiq.solver.version_matchers import stricter_engine_floor
 from ossiq.sources.runtime_pins import pin_matches, read_runtime_pin

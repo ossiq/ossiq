@@ -9,7 +9,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from ossiq.adapters.package_managers.npm.manifest import parse_npm_alias
-from ossiq.domain.common import ConstraintType, RejectionDetail
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.holds import RejectionDetail
 from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.project import IncomingEdge, InstalledCopy
 from ossiq.domain.release_cutoff import ReleaseCutoff

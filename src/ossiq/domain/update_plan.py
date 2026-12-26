@@ -13,21 +13,13 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from ossiq.domain.common import (
-    DEFAULT_STRATEGY,
-    ConstraintType,
-    CutoffHeldFix,
-    OverrideHold,
-    PassOrdering,
-    PeerHold,
-    RecommendationRung,
-    RejectionDetail,
-    UpdateStrategy,
-    display_package_name,
-)
+from ossiq.domain.common import ConstraintType
 from ossiq.domain.cve import Severity
+from ossiq.domain.holds import CutoffHeldFix, OverrideHold, PassOrdering, PeerHold, RejectionDetail
+from ossiq.domain.naming import display_package_name
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import PolicyHold
+from ossiq.domain.strategy import DEFAULT_STRATEGY, RecommendationRung, UpdateStrategy
 
 
 class ImpactKind(StrEnum):
@@ -235,7 +227,7 @@ class UpdateEntry:
 
     @property
     def display_name(self) -> str:
-        """How to name this entry to a human — see domain.common.display_package_name."""
+        """How to name this entry to a human — see domain.naming.display_package_name."""
         return display_package_name(self.package_name, self.dependency_name)
 
 

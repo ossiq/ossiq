@@ -7,8 +7,8 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
-from ossiq.domain.common import CutoffHeldFix
 from ossiq.domain.cve import CVE
+from ossiq.domain.holds import CutoffHeldFix
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.provenance import VersionBlocks
 from ossiq.domain.release_cutoff import ReleaseCutoff

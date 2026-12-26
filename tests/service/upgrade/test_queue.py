@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from ossiq.domain.common import ConstraintType, PassOrdering
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.holds import PassOrdering
 from ossiq.domain.update_plan import PeerRepair, TransitiveImpact, UpdateEntry, UpdatePlan
 from ossiq.service.upgrade.queue import build_queue
 

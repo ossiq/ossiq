@@ -11,7 +11,8 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Iterable, Mapping
 
-from ossiq.domain.common import PassOrdering, ProjectPackagesRegistry
+from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.holds import PassOrdering
 from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
 from ossiq.domain.version import PeerDependency
 from ossiq.sequence.passes import PeerLink, sequence_moves

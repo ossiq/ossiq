@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from ossiq.domain.common import DataCompleteness, DataSourceStatus, ScanStep
+from ossiq.domain.diagnostics import DataCompleteness, DataSourceStatus, ScanStep
 from ossiq.domain.exceptions import SecurityDataIncomplete
 from ossiq.service.completeness import check_security_data_complete, security_data_degraded
 from ossiq.strategy.pyramid import UpdateStrategy

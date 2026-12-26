@@ -20,7 +20,7 @@ from ossiq.clients.client_changelogiq import (
     web_url,
 )
 from ossiq.domain.changelog import ChangelogStatus
-from ossiq.domain.common import DataSourceStatus, DegradeReason
+from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PATH = "/v1/npm/packages/zod/changelog"

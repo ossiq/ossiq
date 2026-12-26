@@ -10,16 +10,10 @@ Everything else in this module is bookkeeping over those two tables.
 
 from collections.abc import Mapping
 
-from ossiq.domain.common import (
-    DEFAULT_STRATEGY,
-    RUNG_ORDER,
-    WIDENING_RUNGS,
-    RecommendationRung,
-    UpdateStrategy,
-)
+from ossiq.domain.strategy import DEFAULT_STRATEGY, RUNG_ORDER, WIDENING_RUNGS, RecommendationRung, UpdateStrategy
 from ossiq.strategy.motive import UpdateMotive
 
-# RUNG_ORDER, UpdateStrategy and DEFAULT_STRATEGY are domain.common's — re-exported here because the reach
+# RUNG_ORDER, UpdateStrategy and DEFAULT_STRATEGY are domain.strategy's — re-exported here because the reach
 # ceilings below are what makes them useful, and callers that compare a rung against a ceiling import both.
 __all__ = [
     "ADMITTED_MOTIVES",

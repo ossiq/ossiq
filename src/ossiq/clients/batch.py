@@ -17,7 +17,7 @@ from typing import Any
 
 import requests
 
-from ossiq.domain.common import DataSourceStatus, DegradeReason, FetchDiagnostics, RateLimitBudget
+from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason, FetchDiagnostics, RateLimitBudget
 
 
 def _chunked(items: Iterable, n: int) -> Generator:

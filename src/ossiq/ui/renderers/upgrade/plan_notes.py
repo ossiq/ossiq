@@ -10,7 +10,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from ossiq.domain.common import rung_scope_label
+from ossiq.domain.strategy import rung_scope_label
 from ossiq.domain.update_plan import TransitiveImpact, UpdateEntry, UpdatePlan
 from ossiq.messages import (
     HELP_PLAN_FORCED_WARNING,

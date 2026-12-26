@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 
 from rich.table import Table
 
-from ossiq.domain.common import CutoffHeldFix, RegistryStatus, RejectionDetail
+from ossiq.domain.common import RegistryStatus
+from ossiq.domain.holds import CutoffHeldFix, RejectionDetail
 from ossiq.domain.provenance import SourceLevel, TrustTier
 from ossiq.domain.update_plan import ImpactKind, TransitiveImpact
 from ossiq.domain.version import (

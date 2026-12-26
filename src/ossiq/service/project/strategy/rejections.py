@@ -1,6 +1,7 @@
 """Rejection wording: why a candidate release was held back, and who holds it."""
 
-from ossiq.domain.common import ConstraintType, OverrideHold, PeerHold, RejectionDetail
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.holds import OverrideHold, PeerHold, RejectionDetail
 from ossiq.domain.update_plan import ImpactKind
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.update_impact.simulate import DirectUpdateImpact

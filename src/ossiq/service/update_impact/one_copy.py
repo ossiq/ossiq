@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from ossiq.domain.common import RejectionDetail
+from ossiq.domain.holds import RejectionDetail
 from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.update_plan import TransitiveImpact

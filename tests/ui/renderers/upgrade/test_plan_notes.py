@@ -7,8 +7,10 @@ from datetime import UTC, datetime
 
 from rich.console import Console
 
-from ossiq.domain.common import ConstraintType, OverrideHold, PassOrdering, PeerHold, RecommendationRung
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.holds import OverrideHold, PassOrdering, PeerHold
 from ossiq.domain.provenance import PolicyHold
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.update_plan import (
     ConfigHold,
     ImpactKind,

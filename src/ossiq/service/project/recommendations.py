@@ -6,9 +6,12 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
-from ossiq.domain.common import ConstraintType, EngineContext, RecommendationRung, RejectedCandidate
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.holds import RejectedCandidate
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.release_cutoff import ReleaseCutoff
+from ossiq.domain.runtime import EngineContext
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.update_plan import ImpactKind
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.project.strategy.rejections import describe_rejection, peer_hold

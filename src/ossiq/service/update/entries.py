@@ -5,7 +5,9 @@ from __future__ import annotations
 import dataclasses
 from datetime import datetime
 
-from ossiq.domain.common import WIDENING_RUNGS, ConstraintType, CooldownHold
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.holds import CooldownHold
+from ossiq.domain.strategy import WIDENING_RUNGS
 from ossiq.domain.update_plan import ImpactKind, RecommendationReason, TransitiveImpact, UpdateEntry
 from ossiq.service.project.models import ScanRecord, ScanResult
 from ossiq.solver.version_matchers import parse_npm_version

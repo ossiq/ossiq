@@ -10,13 +10,8 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 
 from ossiq.clients.batch import BatchRunSummary
-from ossiq.domain.common import (
-    DataSourceStatus,
-    DegradeReason,
-    FetchDiagnostics,
-    RegistryCredential,
-    SourceFetch,
-)
+from ossiq.domain.common import RegistryCredential
+from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason, FetchDiagnostics, SourceFetch
 from ossiq.domain.exceptions import PackageManagerOperationUnsupported, UnableLoadPackage
 from ossiq.domain.package import Package
 from ossiq.domain.packages_manager import PackageManagerType

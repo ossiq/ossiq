@@ -13,7 +13,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from ossiq.domain.common import ENGINE_CONTEXT_KEY_BY_REGISTRY, ProjectPackagesRegistry
+from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.runtime import ENGINE_CONTEXT_KEY_BY_REGISTRY
 
 logger = logging.getLogger(__name__)
 

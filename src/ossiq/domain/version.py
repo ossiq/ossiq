@@ -5,8 +5,9 @@ Module to operate with package versions
 import re
 from dataclasses import dataclass, field
 
-from ossiq.domain.common import ConstraintType, ModuleSystem
+from ossiq.domain.common import ConstraintType
 from ossiq.domain.provenance import TrustTier
+from ossiq.domain.runtime import ModuleSystem
 
 # Version is unpublished from the Package Registry or Unknown
 VERSION_NO_DIFF = 10

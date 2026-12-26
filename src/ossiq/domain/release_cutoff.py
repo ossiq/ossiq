@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from fnmatch import fnmatchcase
 
-from ossiq.domain.common import normalize_dist_name
+from ossiq.domain.naming import normalize_dist_name
 
 
 @dataclass(frozen=True)

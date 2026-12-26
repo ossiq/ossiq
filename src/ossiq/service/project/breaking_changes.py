@@ -10,7 +10,8 @@ from datetime import datetime
 
 import semver
 
-from ossiq.domain.common import ModuleSystem, ProjectPackagesRegistry
+from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.runtime import ModuleSystem
 from ossiq.domain.version import PackageVersion, pad_npm_version
 from ossiq.service.project.ladder import installable_releases
 from ossiq.solver.ports import VersionRules

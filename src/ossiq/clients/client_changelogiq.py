@@ -17,7 +17,7 @@ import requests
 from ossiq.clients.batch import BatchClient, BatchStrategy, BatchStrategySettings, ChunkResult, retry_delay
 from ossiq.clients.common import get_user_agent
 from ossiq.domain.changelog import ChangelogItem, ChangelogStatus, MigrationGuide, RangeChangelog
-from ossiq.domain.common import DataSourceStatus, DegradeReason, FetchDiagnostics, SourceFetch
+from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason, FetchDiagnostics, SourceFetch
 
 API_URL = "https://api.changelogiq.dev"
 WEB_URL = "https://changelogiq.dev"

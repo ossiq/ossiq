@@ -13,7 +13,8 @@ from unittest.mock import MagicMock
 import requests
 
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
-from ossiq.domain.common import ConstraintType, SourceFetch
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.diagnostics import SourceFetch
 from ossiq.domain.packages_manager import NPM
 from ossiq.domain.project import ConstraintSource, Dependency, Project
 from ossiq.domain.version import PackageVersion

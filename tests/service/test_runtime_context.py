@@ -9,10 +9,11 @@ from unittest.mock import patch
 
 import pytest
 
-from ossiq.domain.common import EngineContext, EngineContextSource, ProjectPackagesRegistry, ProvidedRuntime
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.exceptions import InvalidRuntime, RuntimeNotProvided
 from ossiq.domain.packages_manager import NPM, PIP_CLASSIC, PNPM, UV, PackageManagerType
 from ossiq.domain.project import Dependency, Project
+from ossiq.domain.runtime import EngineContext, EngineContextSource, ProvidedRuntime
 from ossiq.service.project.runtime_context import (
     detect_engine_context,
     provided_runtime_from_settings,

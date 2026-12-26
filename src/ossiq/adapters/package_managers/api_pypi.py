@@ -16,7 +16,8 @@ from ossiq.adapters.package_managers.npm.settings import unset_variable
 from ossiq.clients.batch import BatchClient, BatchStrategy
 from ossiq.clients.client_pypi import PYPI_REGISTRY, PYPI_SIMPLE, PypiVersionBatchStrategy
 from ossiq.clients.common import nerf_dart
-from ossiq.domain.common import ConstraintType, PypiIndex, RegistryCredential, normalize_dist_name
+from ossiq.domain.common import ConstraintType, PypiIndex, RegistryCredential
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.project import ConstraintSource, Dependency
 from ossiq.domain.version import classify_pypi_specifier
 from ossiq.solver.pep508 import applicable_requirements

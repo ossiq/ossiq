@@ -16,7 +16,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from ossiq.clients.common import nerf_dart
-from ossiq.domain.common import RegistryCredential, normalize_dist_name
+from ossiq.domain.common import RegistryCredential
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.release_cutoff import ReleaseCutoff
 
 logger = logging.getLogger(__name__)

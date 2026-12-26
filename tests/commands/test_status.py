@@ -19,7 +19,7 @@ import pytest
 import typer
 
 from ossiq.commands.status import CommandStatusOptions, command_status
-from ossiq.domain.common import DataCompleteness, DataSourceStatus, ScanStep
+from ossiq.domain.diagnostics import DataCompleteness, DataSourceStatus, ScanStep
 from ossiq.domain.exceptions import SecurityDataIncomplete
 from ossiq.service.project.models import ScanResult
 from ossiq.settings import Settings

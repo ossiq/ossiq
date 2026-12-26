@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.domain.common import RecommendationRung
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.version import PackageVersion
 from ossiq.service.project.ladder import (
     classify_rung,

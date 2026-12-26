@@ -11,7 +11,8 @@ import pytest
 
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.domain.common import ModuleSystem, ProjectPackagesRegistry
+from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.runtime import ModuleSystem
 from ossiq.domain.version import PackageVersion
 from ossiq.service.project.breaking_changes import (
     NODE_REQUIRE_ESM_MIN_STABLE,

@@ -27,7 +27,8 @@ from ossiq.adapters.api_interfaces import AbstractPackageManagerApi
 from ossiq.adapters.package_managers.api_pypi import pypi_credentials
 from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_indexes, pip_release_cutoff
 from ossiq.adapters.package_managers.pypi_logins import pip_keyring_lookup
-from ossiq.domain.common import RegistryCredential, normalize_dist_name
+from ossiq.domain.common import RegistryCredential
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.packages_manager import PEP621, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
 from ossiq.domain.release_cutoff import ReleaseCutoff

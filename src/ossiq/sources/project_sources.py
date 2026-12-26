@@ -11,8 +11,9 @@ from ossiq.adapters.api import (
     create_package_registry_api,
 )
 from ossiq.adapters.package_managers.api import create_package_managers, inspected_manifests
-from ossiq.domain.common import ProjectPackagesRegistry, normalize_dist_name
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.exceptions import UnknownProjectPackageManager
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.policy import Policy
 from ossiq.domain.prereleases import Prereleases
 from ossiq.messages import HINT_NO_PACKAGE_MANAGER, WARNING_MULTIPLE_REGISTRY_TYPES

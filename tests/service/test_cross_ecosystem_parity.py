@@ -25,10 +25,11 @@ import pytest
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.domain.common import ConstraintType, RecommendationRung
+from ossiq.domain.common import ConstraintType
 from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.project import ConstraintSource
+from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.version import PackageVersion
 from ossiq.service.project.ladder import compute_version_ladder
 from ossiq.service.project.models import ScanRecord

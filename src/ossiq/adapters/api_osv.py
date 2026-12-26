@@ -12,8 +12,9 @@ from ossiq.clients.client_osv import (
     OsvQueryBatchStrategy,
 )
 from ossiq.clients.common import make_session
-from ossiq.domain.common import CveDatabase, SourceFetch, combine_statuses
+from ossiq.domain.common import CveDatabase
 from ossiq.domain.cve import CVE, AffectedRange, Severity, is_malware_id
+from ossiq.domain.diagnostics import SourceFetch, combine_statuses
 from ossiq.domain.package import Package
 from ossiq.risk.cvss import parse_cvss_base_score
 from ossiq.settings import Settings

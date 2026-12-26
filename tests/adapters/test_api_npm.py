@@ -23,16 +23,11 @@ from ossiq.adapters.api_npm import (
     npm_trust_tier,
 )
 from ossiq.clients.batch import BatchClient
-from ossiq.domain.common import (
-    DataSourceStatus,
-    DegradeReason,
-    ModuleSystem,
-    ProjectPackagesRegistry,
-    RegistryCredential,
-    RegistryStatus,
-)
+from ossiq.domain.common import ProjectPackagesRegistry, RegistryCredential, RegistryStatus
+from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason
 from ossiq.domain.exceptions import UnableLoadPackage
 from ossiq.domain.provenance import TrustTier
+from ossiq.domain.runtime import ModuleSystem
 from ossiq.domain.version import (
     VERSION_DIFF_BUILD,
     VERSION_DIFF_MAJOR,

@@ -5,7 +5,8 @@ from dataclasses import dataclass, replace
 
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
 from ossiq.adapters.detectors import is_git_hosted_source
-from ossiq.domain.common import DegradeReason, normalize_dist_name
+from ossiq.domain.diagnostics import DegradeReason
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.project import Dependency, InstalledCopy, Project
 from ossiq.domain.requirement_scope import RequirementScope
 from ossiq.messages import DEGRADE_REASON_LABELS, IGNORE_REASON_REGISTRY

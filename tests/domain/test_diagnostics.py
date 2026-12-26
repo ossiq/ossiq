@@ -4,7 +4,7 @@ Pure arithmetic and merging - `DataSourceStatus` says whether a source delivered
 stopped it, and every surface (console, agent JSON, export) renders the same values.
 """
 
-from ossiq.domain.common import (
+from ossiq.domain.diagnostics import (
     DataCompleteness,
     DataSourceStatus,
     DegradeReason,

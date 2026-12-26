@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from ossiq.domain.common import DataSourceStatus, FetchDiagnostics, ScanStep
+from ossiq.domain.diagnostics import DataSourceStatus, FetchDiagnostics, ScanStep
 
 
 def ignore_step_start(step: ScanStep) -> None:

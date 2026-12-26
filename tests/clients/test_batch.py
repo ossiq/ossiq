@@ -27,7 +27,7 @@ from ossiq.clients.batch import (
     ChunkResult,
     is_rate_limit_response,
 )
-from ossiq.domain.common import DataSourceStatus, DegradeReason, RateLimitBudget
+from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason, RateLimitBudget
 
 # Capture the real time.sleep before any test patches it on the shared module object.
 # patch("ossiq.clients.batch.time.sleep") replaces sleep on the same module object

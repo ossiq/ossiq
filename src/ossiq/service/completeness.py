@@ -10,7 +10,7 @@ Lives in `service/` rather than in a command so the CLI and the MCP server apply
 CLI turns the raised error into an exit code, MCP into a titled error payload.
 """
 
-from ossiq.domain.common import DataCompleteness, DataSourceStatus, ScanStep
+from ossiq.domain.diagnostics import DataCompleteness, DataSourceStatus, ScanStep
 from ossiq.domain.exceptions import SecurityDataIncomplete
 from ossiq.strategy.pyramid import MINIMAL_DIFF_TIERS, UpdateStrategy
 

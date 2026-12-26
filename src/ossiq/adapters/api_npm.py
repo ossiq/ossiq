@@ -22,17 +22,12 @@ from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_npm import NpmBatchStrategy
 from ossiq.clients.common import PrefixAuth, credential_for, make_session
-from ossiq.domain.common import (
-    ConstraintType,
-    ModuleSystem,
-    ProjectPackagesRegistry,
-    RegistryCredential,
-    RegistryStatus,
-    SourceFetch,
-)
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RegistryCredential, RegistryStatus
+from ossiq.domain.diagnostics import SourceFetch
 from ossiq.domain.exceptions import UnknownPackageVersion
 from ossiq.domain.package import Package
 from ossiq.domain.provenance import TrustTier
+from ossiq.domain.runtime import ModuleSystem
 from ossiq.domain.version import (
     VERSION_DIFF_BUILD,
     VERSION_DIFF_MAJOR,

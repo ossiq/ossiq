@@ -11,8 +11,9 @@ import pytest
 
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
 from ossiq.adapters.package_managers.api_npm import PackageManagerJsNpm
-from ossiq.domain.common import ConstraintType, CveDatabase, DegradeReason, ProjectPackagesRegistry, RegistryStatus
+from ossiq.domain.common import ConstraintType, CveDatabase, ProjectPackagesRegistry, RegistryStatus
 from ossiq.domain.cve import CVE, Severity
+from ossiq.domain.diagnostics import DegradeReason
 from ossiq.domain.package import Package
 from ossiq.domain.packages_manager import UV
 from ossiq.domain.prereleases import Prereleases

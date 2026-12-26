@@ -5,7 +5,7 @@ import requests
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_epss import EpssBatchStrategy
 from ossiq.clients.common import make_session
-from ossiq.domain.common import SourceFetch
+from ossiq.domain.diagnostics import SourceFetch
 from ossiq.settings import Settings
 
 

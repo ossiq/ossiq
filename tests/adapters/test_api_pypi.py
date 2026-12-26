@@ -28,14 +28,8 @@ from ossiq.adapters.api_pypi import (
 )
 from ossiq.adapters.package_managers.api_pypi import pypi_credentials
 from ossiq.clients.client_pypi import WHEEL_TAIL_BYTES, SimpleIndex
-from ossiq.domain.common import (
-    ConstraintType,
-    DataSourceStatus,
-    DegradeReason,
-    ProjectPackagesRegistry,
-    PypiIndex,
-    RegistryStatus,
-)
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, PypiIndex, RegistryStatus
+from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason
 from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage
 from ossiq.domain.provenance import TrustTier
 from ossiq.domain.requirement_scope import RequirementScope
