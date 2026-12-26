@@ -1,20 +1,17 @@
 """Console renderer for status command."""
 
-from dataclasses import dataclass
-from typing import Literal
-
-from rich.console import Console, Group
+from rich.console import Console
 from rich.markup import escape
 from rich.padding import Padding
 from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
-from ossiq.domain.common import Command, EngineContext, SignalCoverage, UserInterfaceType
-from ossiq.domain.project import InstalledCopy
+from ossiq.domain.common import Command, UserInterfaceType
+from ossiq.domain.diagnostics import SignalCoverage
+from ossiq.domain.runtime import EngineContext
 from ossiq.domain.version import VERSION_DIFF_MAJOR, VERSION_DIFF_MINOR, VERSION_DIFF_PATCH
 from ossiq.messages import (
-    HELP_STATUS_COOLDOWN_HOLD,
     HELP_STATUS_COVERAGE_ACTIVITY_UNAVAILABLE,
     HELP_STATUS_COVERAGE_HEADER,
     HELP_STATUS_COVERAGE_INTRO,
@@ -23,35 +20,28 @@ from ossiq.messages import (
     HELP_STATUS_COVERAGE_UNSUPPORTED_HOST,
     HELP_STATUS_COVERAGE_WITHHELD,
     HELP_STATUS_CUTOFF_NO_VERDICTS,
-    HELP_STATUS_PACKAGE_MANAGER_HOLD,
-    HELP_STATUS_PACKAGE_MANAGER_UNDATED_HOLD,
-    HELP_STATUS_PEER_MISSING,
-    HELP_STATUS_PEER_OUT_OF_REACH,
-    HELP_STATUS_POLICY_VIOLATION,
     HELP_STATUS_UNNEEDED_OVERRIDES,
 )
 from ossiq.risk.maintenance import NOT_MAINTAINED
 from ossiq.service.library_scan import UpgradePath
 from ossiq.service.project.coverage import coverage_gaps
 from ossiq.service.project.models import ScanRecord, ScanResult
-from ossiq.service.project.next_action import CONSTRAINED_CHECK_NEWER, engine_mismatch_summary, next_action_label
 from ossiq.settings import Settings
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
 from ossiq.ui.renderers.impact_utils import (
     cutoff_fix_lines,
-    format_build_provenance,
-    format_cutoff,
-    format_lag_status,
     format_probability,
-    format_rejection_detail,
-    format_source_level,
-    format_state,
     format_status_badge,
-    format_time_delta,
-    impact_sub_row_texts,
     new_transitive_deps_table,
     provenance_legend,
     whats_next,
+)
+from ossiq.ui.renderers.status.full_table import FULL_MIN_WIDTH, FULL_NARROW, FULL_WIDE, full_row
+from ossiq.ui.renderers.status.notes import (
+    alert_sub_row_texts,
+    installed_cell,
+    policy_violation_texts,
+    unresolved_peer_texts,
 )
 
 BEHIND_DIFFS: frozenset[int] = frozenset({VERSION_DIFF_MAJOR, VERSION_DIFF_MINOR, VERSION_DIFF_PATCH})
@@ -111,103 +101,6 @@ def recommended_cell(pkg: ScanRecord) -> str:
     return pkg.recommended_version
 
 
-def forced_by_override(copy: InstalledCopy) -> bool:
-    """Whether an override rule of the user's governs this copy; only a package manager that reads values reports it.
-
-    A rule OSS IQ wrote is not flagged: it moves with the next `apply`, so it says nothing the user must act on.
-    """
-    info = copy.constraint_info
-    return info.is_user_override and info.override_value is not None
-
-
-def installed_cell(pkg: ScanRecord) -> str:
-    """Installed-column cell: the version the record stands for, plus any other copy installed.
-
-    npm can install a package at several versions at once; showing only one would hide the others,
-    and a CVE or a stale pin may sit on the one that isn't shown.
-    """
-    text = pkg.installed_version
-    others = [copy.version for copy in pkg.installed_copies if copy.version != pkg.installed_version]
-    if others:
-        text += f" [dim](+{', '.join(others)})[/]"
-    if any(forced_by_override(copy) for copy in pkg.installed_copies):
-        text += " [yellow]⚑ override[/]"
-    return text
-
-
-def copy_sub_row_texts(pkg: ScanRecord, limit: int = 2) -> list[str]:
-    """One row per installed copy of a package that has several, naming who requires it.
-
-    The list is short on purpose: every sub-row lives in the first column, so a long one wraps
-    there and a copy with a dozen requirers would stretch the whole table.
-
-    Args:
-        pkg: The record being explained.
-        limit: How many requirers a row names before it starts counting.
-
-    Returns:
-        Rich-markup strings, or an empty list when the package is installed once.
-    """
-    if len(pkg.installed_copies) < 2:
-        return []
-    rows = []
-    for copy in pkg.installed_copies:
-        edges = [f"{edge.requirer_name} {edge.spec}" for edge in copy.edges]
-        shown = ", ".join(edges[:limit]) + (f" (+{len(edges) - limit} more)" if len(edges) > limit else "")
-        forced = f" [yellow]⚑ forced to {copy.constraint_info.override_value}[/]" if forced_by_override(copy) else ""
-        rows.append(f"  [dim]↳ {copy.version} ← {shown or 'no requirer'}[/]{forced}")
-    return rows
-
-
-def blocker_sub_row_texts(pkg: ScanRecord) -> list[str]:
-    """Explain why a package behind the registry's latest has no target, or return nothing.
-
-    Two different things produce "no writable target", and saying the wrong one is worse than
-    saying nothing. `scikit-learn 1.8.0` declared `<2.0.0` under `--update-strategy security`
-    used to print `↳ <2.0.0 caps this below 1.9.1` — but `<2.0.0` admits 1.9.1; the tier withheld
-    it. The declared range is named only when it genuinely admits nothing newer than what is
-    installed, which is what `latest_in_range` records.
-
-    Args:
-        pkg: The record being explained.
-
-    Returns:
-        Rich-markup sub-row strings, one per blocker, or an empty list.
-    """
-    selection = pkg.strategy_selection
-    if selection is not None and selection.withheld_reason:
-        return [f"  [dim]↳ {selection.withheld_reason}[/]"]
-
-    # A third producer of "no writable target", and the one that looks most like a bug from the
-    # outside: a blank Recommended cell next to a newer Latest. Named ahead of the declared range
-    # below, since the range is not what is holding the package back here.
-    if selection is not None and selection.cooldown_hold is not None:
-        hold = selection.cooldown_hold
-        if hold.enforced_by is not None and hold.age_days is None:
-            message = HELP_STATUS_PACKAGE_MANAGER_UNDATED_HOLD.format(version=hold.version, setting=hold.enforced_by)
-        elif hold.enforced_by is not None and hold.cutoff is not None:
-            message = HELP_STATUS_PACKAGE_MANAGER_HOLD.format(
-                version=hold.version, setting=hold.enforced_by, cutoff=format_cutoff(hold.cutoff)
-            )
-        else:
-            message = HELP_STATUS_COOLDOWN_HOLD.format(
-                version=hold.version, age_days=hold.age_days, days=hold.cooldown_period
-            )
-        return [f"  [dim]{message}[/]"]
-
-    if not pkg.version_constraint_declared or next_action_label(pkg) != CONSTRAINED_CHECK_NEWER:
-        return []
-    in_range = pkg.compatibility.latest_in_range
-    if in_range is not None and in_range != pkg.installed_version:
-        # The range admits something newer, so it is not what is holding the package back —
-        # a rejected candidate or an engine mismatch is, and those draw their own rows.
-        return []
-    ladder_note = ""
-    if pkg.compatibility.latest_in_major and pkg.compatibility.latest_in_major != pkg.latest_version:
-        ladder_note = f"; {pkg.compatibility.latest_in_major} is the newest in the current major line"
-    return [f"  [yellow]↳ {pkg.version_constraint_declared} caps this below {pkg.latest_version}{ladder_note}[/]"]
-
-
 def signal_coverage_table(records: list[ScanRecord]) -> Table | None:
     """Name the packages whose upstream signals were never read, grouped by what stopped them.
 
@@ -242,283 +135,6 @@ def signal_coverage_table(records: list[ScanRecord]) -> Table | None:
         table.add_row(f"{label} ({len(names)})", f"[dim]{shown}[/dim]")
 
     return table
-
-
-def unresolved_peer_texts(pkg: ScanRecord) -> list[str]:
-    """One line per peer the package declares that nothing within its reach satisfies."""
-    texts: list[str] = []
-    for peer in pkg.unresolved_peers:
-        if peer.installed_elsewhere:
-            texts.append(
-                HELP_STATUS_PEER_OUT_OF_REACH.format(
-                    optional="optional " if peer.optional else "",
-                    package=peer.package,
-                    spec=peer.spec,
-                    versions=", ".join(peer.installed_elsewhere),
-                )
-            )
-        else:
-            texts.append(HELP_STATUS_PEER_MISSING.format(package=peer.package, spec=peer.spec))
-    return texts
-
-
-def policy_violation_texts(pkg: ScanRecord) -> list[str]:
-    """One line per supply-chain rule the installed release breaks."""
-    if pkg.provenance is None:
-        return []
-    return [HELP_STATUS_POLICY_VIOLATION.format(reason=reason) for reason in pkg.provenance.violations]
-
-
-def detail_sub_row_texts(pkg: ScanRecord, engine_context: EngineContext) -> list[str]:
-    """The explanation rows `--full` adds under a package: other copies, rejected candidates, breaking change, engine.
-
-    Args:
-        pkg: The record being explained.
-        engine_context: The runtime versions this scan checked against, and their provenance.
-
-    Returns:
-        Rich-markup strings in display order, each carrying its own leading indent.
-    """
-    texts = [*copy_sub_row_texts(pkg)]
-
-    for rc in pkg.rejected_candidates:
-        texts.append(f"  [dim]↳ {rc.version} rejected: {rc.reason}[/]")
-        if rc.detail is not None:
-            # The spec list on its own indented line: joined onto the headline it ran to a dozen specs.
-            texts.append(f"      [dim]{format_rejection_detail(rc.detail)}[/]")
-
-    if pkg.compatibility.breaking_change:
-        texts.append(f"  [yellow]↳ {pkg.compatibility.breaking_change}[/]")
-        if pkg.compatibility.module_system_note:
-            texts.append(f"      [dim]{pkg.compatibility.module_system_note}[/]")
-
-    if pkg.compatibility.engine_compatible is False:
-        # engine_compatible is denormalized onto the record; only draw the row when the check
-        # still finds a conflict to name. The source suffix is presentation, so it is applied
-        # here rather than inside engine_mismatch_summary.
-        mismatch = engine_mismatch_summary(pkg, engine_context.versions)
-        if mismatch:
-            texts.append(f"  [red]↳ {mismatch} ({engine_context.source})[/]")
-
-    return texts
-
-
-def alert_sub_row_texts(pkg: ScanRecord) -> list[str]:
-    """The rows shown in every mode: a broken tree or a release someone else may have published is not detail.
-
-    Args:
-        pkg: The record being explained.
-
-    Returns:
-        Rich-markup strings: the constraint conflict, then unresolved peers, then policy violations.
-    """
-    texts: list[str] = []
-    if pkg.constraint_conflict:
-        texts.append(f"  [bold red]↳ no version satisfies: {' + '.join(pkg.constraint_conflict)}[/]")
-    texts += [f"  [yellow]{text}[/]" for text in unresolved_peer_texts(pkg)]
-    texts += [f"  [bold red]{text}[/]" for text in policy_violation_texts(pkg)]
-    return texts
-
-
-FULL_MIN_WIDTH = 120
-"""Console width from which `--full` uses the wide columns, one per field. Below it the narrow
-layout merges Mode+Lag, CVEs+EPSS and Src+Bld so a row still fits 80 columns. Pinned by
-test_full_rows_fit_their_console_width — adding a column means re-measuring."""
-
-FULL_PACKAGE_MIN = 10
-FULL_PACKAGE_MAX = 28
-
-VERSIONS_HEADER = "Installed ➔ Rec"
-
-
-def middle_ellipsis(text: str, width: int) -> str:
-    """Shorten `text` to `width` characters, keeping its head and its tail.
-
-    Both ends carry the identity of a package name or a version (`@typescript-eslint/…-plugin`,
-    `1.0.…1820`), so cutting only the end would drop the part that tells two of them apart.
-    """
-    if len(text) <= width:
-        return text
-    head = width // 2
-    tail = width - 1 - head
-    return f"{text[:head]}…{text[len(text) - tail :]}"
-
-
-@dataclass(frozen=True)
-class FullLayout:
-    """The columns of the `--full` table: header, width and justification for each.
-
-    A row is a line of text rather than a `rich.table.Table` row because a `↳` note has to run the
-    full width under its package, and a table cell can't span columns. Package's width is None: it
-    takes what the other columns and the gaps leave.
-    """
-
-    columns: tuple[tuple[str, int | None, Literal["left", "right"]], ...]
-    gap: str
-
-    def widths(self, console_width: int) -> dict[str, int]:
-        """Resolve every column's width for a console of `console_width` characters."""
-        fixed = sum(width or 0 for _, width, _ in self.columns) + len(self.gap) * (len(self.columns) - 1)
-        package = min(FULL_PACKAGE_MAX, max(FULL_PACKAGE_MIN, console_width - fixed))
-        return {name: width or package for name, width, _ in self.columns}
-
-    def line(self, cells: dict[str, Text], widths: dict[str, int]) -> Text:
-        """Fit each cell to its column and join them into one line.
-
-        The line is cut with an ellipsis at the console edge rather than wrapped: below 80 columns
-        the right-hand columns go first. shortcut: add a stacked layout if anyone needs under 80.
-        """
-        fitted = []
-        for name, _, justify in self.columns:
-            cell = cells[name]
-            cell.truncate(widths[name], overflow="ellipsis")
-            cell.align(justify, widths[name])
-            fitted.append(cell)
-        line = Text(self.gap, no_wrap=True, overflow="ellipsis").join(fitted)
-        line.rstrip()
-        return line
-
-
-FULL_WIDE = FullLayout(
-    columns=(
-        ("Package", None, "left"),
-        (VERSIONS_HEADER, 20, "left"),
-        ("Mode", 6, "left"),
-        ("Lag", 4, "right"),
-        ("State", 12, "left"),
-        ("CVEs", 4, "right"),
-        ("EPSS", 6, "right"),
-        ("Src", 4, "left"),
-        ("Bld", 4, "left"),
-        ("What's Next", 12, "left"),
-    ),
-    gap="  ",
-)
-FULL_NARROW = FullLayout(
-    columns=(
-        ("Package", None, "left"),
-        (VERSIONS_HEADER, 15, "left"),
-        ("Mode Lag", 9, "left"),
-        ("State", 12, "left"),
-        ("CVE EPSS", 8, "left"),
-        ("Src/Bld", 7, "left"),
-        ("What's Next", 12, "left"),
-    ),
-    gap=" ",
-)
-
-
-def new_target(pkg: ScanRecord) -> str | None:
-    """The recommended version when it is a move away from the installed one, else None.
-
-    None covers a package with nothing to recommend, one already on its recommendation, and one
-    whose constraints contradict each other: in none of them is there a version to point at.
-    """
-    if pkg.constraint_conflict or pkg.recommended_version == pkg.installed_version:
-        return None
-    return pkg.recommended_version
-
-
-def versions_cell(pkg: ScanRecord, width: int) -> Text:
-    """The installed version, then `➔ recommended` only when there is a newer version to move to.
-
-    Each side is shortened from the middle when the pair would overflow. The target is yellow when
-    it is not the registry's latest (the default table's rule). The installed version is red when
-    the constraints leave no version to recommend; the alert note spells the conflict out.
-    """
-    installed = pkg.installed_version
-    target = new_target(pkg)
-    if target is None:
-        return Text(middle_ellipsis(installed, width), style="bold red" if pkg.constraint_conflict else "")
-    if len(installed) + len(target) + 3 > width:
-        side = (width - 3) // 2
-        installed, target = middle_ellipsis(installed, side), middle_ellipsis(target, side)
-    return Text.assemble(installed, " ➔ ", (target, "bold yellow" if target != pkg.latest_version else ""))
-
-
-def full_cells(pkg: ScanRecord, widths: dict[str, int], lag_threshold_days: int) -> dict[str, Text]:
-    """Every cell either `--full` layout can ask for, keyed by its header.
-
-    Each value is parsed on its own: the cell formatters leave tags such as `[red][bold]Major`
-    unclosed, and in one joined string they would colour everything after them.
-    """
-    mode = Text.from_markup(format_lag_status(pkg.versions_diff_index))
-    lag = Text.from_markup(format_time_delta(pkg.time_lag_days, lag_threshold_days))
-    cves = Text.from_markup(f"[bold red]{len(pkg.cve)}[/]" if pkg.cve else "[dim]—[/dim]")
-    epss = Text.from_markup(format_probability(pkg.epss))
-    src = Text.from_markup(format_source_level(pkg))
-    bld = Text.from_markup(format_build_provenance(pkg))
-    return {
-        "Package": Text(middle_ellipsis(pkg.display_name, widths["Package"]), style="bold"),
-        VERSIONS_HEADER: versions_cell(pkg, widths[VERSIONS_HEADER]),
-        "Mode": mode,
-        "Lag": lag,
-        "State": Text.from_markup(format_state(pkg)),
-        "CVEs": cves,
-        "EPSS": epss,
-        "Src": src,
-        "Bld": bld,
-        "Mode Lag": Text(" ").join([mode, lag]),
-        "CVE EPSS": Text(" ").join([cves, epss]),
-        "Src/Bld": Text("/").join([src, bld]),
-        "What's Next": Text.from_markup(whats_next(pkg, short=True)),
-    }
-
-
-def latest_note_texts(pkg: ScanRecord) -> list[str]:
-    """The registry's latest, when the Versions cell does not already show it."""
-    if pkg.latest_version and pkg.latest_version not in (pkg.installed_version, new_target(pkg)):
-        return [f"  [dim]↳ latest[/] {pkg.latest_version}"]
-    return []
-
-
-def installed_note_texts(pkg: ScanRecord) -> list[str]:
-    """What the Versions cell leaves out of the installed version: other copies, an override, a lifecycle badge."""
-    installed = installed_cell(pkg) + format_status_badge(pkg)
-    return [f"  [dim]↳ installed[/] {installed}"] if installed != pkg.installed_version else []
-
-
-def note_line(markup: str) -> Padding:
-    """One `↳` note with a hanging indent, so a note that wraps continues under its own arrow.
-
-    The note helpers indent with leading spaces, which suit a table cell; here that indent becomes
-    padding, which applies to wrapped lines too.
-    """
-    note = Text.from_markup(markup)
-    depth = len(note.plain) - len(note.plain.lstrip())
-    return Padding(note[depth:], (0, 0, 0, depth), expand=False)
-
-
-def full_row(
-    pkg: ScanRecord,
-    layout: FullLayout,
-    widths: dict[str, int],
-    lag_threshold_days: int,
-    engine_context: EngineContext,
-) -> Group:
-    """One package for `--full`: its line of cells, then the `↳` notes, then a blank line when there are notes.
-
-    Args:
-        pkg: The record to describe.
-        layout: The column set picked for this console width.
-        widths: The layout's column widths, as `FullLayout.widths` resolved them.
-        lag_threshold_days: Above this many days the time lag is highlighted.
-        engine_context: The runtime versions this scan checked against.
-
-    Returns:
-        A renderable ready for `Console.print`.
-    """
-    impacts = pkg.update_transitive_impacts if pkg.recommended_version != pkg.installed_version else []
-    notes = [
-        *latest_note_texts(pkg),
-        *installed_note_texts(pkg),
-        *impact_sub_row_texts(impacts),
-        *blocker_sub_row_texts(pkg),
-        *detail_sub_row_texts(pkg, engine_context),
-        *alert_sub_row_texts(pkg),
-    ]
-    row = layout.line(full_cells(pkg, widths, lag_threshold_days), widths)
-    return Group(row, *(note_line(text) for text in notes), *([Text("")] if notes else []))
 
 
 class ConsoleStatusRenderer(AbstractUserInterfaceRenderer):
