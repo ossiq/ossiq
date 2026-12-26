@@ -47,8 +47,11 @@ explains why.
      ossiq upgrade all --override <package>==<version>
      ```
 
-     You take on the compatibility risk the constraint protected against. The override persists
-     in your manifest, and every later scan reports it as `OVERRIDE` until you remove it. See
+     You take on the compatibility risk the constraint protected against. For a package
+     you don't declare, the override stays in your manifest and every later scan reports it as
+     `OVERRIDE`. On npm and pnpm, `ossiq upgrade`
+     [removes it once nothing needs it](../reference/constraints.md#oss-iq-removes-its-own-overrides-once-nothing-needs-them);
+     on uv, remove it yourself. See
      [Forced versions](../reference/update-rules.md#forced-versions).
    - **Stay on the installed version.** It keeps resolving, and the report keeps showing the
      lag.

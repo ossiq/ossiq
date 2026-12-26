@@ -116,6 +116,18 @@ npm nests a further copy of a package when a dependent's range cannot share the 
 
 OSS IQ records the rules it writes under `ossiq:metadata` in `package.json` (npm and pnpm) or `[tool.ossiq.metadata]` (uv). While a rule still holds the recorded value, it is OSS IQ's to move: on npm and pnpm, `ossiq upgrade` retires it and writes a fresh rule for the new version. So `status` shows no `⚑ override` marker for it, the Peer Constraint Status table reads `✓ satisfied` instead of `✓ via override`, and the HTML report draws the package as a plain dependency. `ossiq info` still names the rule, as `OVERRIDE (written by OSS IQ, from package.json)`. A rule you wrote, or edited since OSS IQ did, is yours and stays flagged. The JSON export keeps `constraint_type` at `OVERRIDE` and adds `constraint_ossiq_authored`.
 
+### OSS IQ removes its own overrides once nothing needs them
+
+On npm and pnpm, `ossiq upgrade` removes an override it wrote when that override no longer keeps any package at its version. This is a step of its own, before any package moves. `status` counts these as *Overrides written by OSS IQ and no longer needed*. That is the case when:
+
+- nothing in the tree installs the package any more;
+- every package that requires it pins that exact version, as `vue-i18n` does with its `@intlify/*` family;
+- the ranges that require it start past the override's key. `"ms@2.0.0": "2.1.3"` does nothing for a package that asks for `^2.1.3`.
+
+An override stays while the declared ranges also admit another version. The lockfile alone would hold the installed one, and deleting the lockfile would let it move. So `npm ci` and `pnpm install --frozen-lockfile` keep working after the cleanup, and an install without a lockfile picks the same versions as it would have with the removed override.
+
+An override you wrote, or edited since OSS IQ did, is never removed. On uv, OSS IQ removes no `override-dependencies` entry: take it out yourself.
+
 ### Peers are held to what the package declares, overrides or not
 
 npm applies `overrides` to peer edges too. With `"typescript": "$typescript"`, npm installs the version your manifest names beside `@typescript-eslint/*` even when their peer range stops below it, and reports no `ERESOLVE`: the override silences npm's check, it does not make the pair compatible. OSS IQ reads the ranges packages *declare*, not the ones an override leaves them with, so it keeps refusing that release (see *Held by peer dependencies* in the [recommendation catalogue](../recommendations/catalogue.md#the-non-recommendations)). An override whose only job was to quiet that check can be removed.

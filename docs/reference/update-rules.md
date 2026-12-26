@@ -219,5 +219,7 @@ until you remove it. An npm that doesn't know `min-release-age-exclude` refuses 
 it is older than the cutoff, and so does pip, which has no exception to `uploaded-prior-to`. See
 [CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff).
 
-Later scans report a forced package with `ConstraintType.OVERRIDE`, so it stays visible until
-you remove the override. See [Constraints, overrides and aliases](constraints.md).
+Later scans report a forced transitive package with `ConstraintType.OVERRIDE`, so it stays visible
+while the override is there. On npm and pnpm, `ossiq upgrade`
+[removes the override once nothing needs it](constraints.md#oss-iq-removes-its-own-overrides-once-nothing-needs-them).
+On uv it stays until you remove it.

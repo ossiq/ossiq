@@ -153,6 +153,19 @@ class NpmRange:
             for comparator in comparators
         )
 
+    def pins(self, version: semver.Version) -> bool:
+        """Return whether the range names *version* exactly and so admits no other.
+
+        A range that comes down to one version by its bounds (``>=1.2.3 <=1.2.3``) is not counted.
+        """
+        return all(
+            len(comparators) == 1
+            and comparators[0].operator == Operator.EQ
+            and comparators[0].version is not None
+            and comparators[0].admits(version)
+            for comparators in self.comparator_sets
+        )
+
     def min_version(self) -> semver.Version | None:
         """Return the lowest version that satisfies the range, by node-semver's `minVersion`.
 

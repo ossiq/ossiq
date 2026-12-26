@@ -83,15 +83,18 @@ def parse_override_rules(overrides: object) -> list[OverrideRule]:
     return rules
 
 
+def override_key_admits(rule: OverrideRule, version: str) -> bool:
+    """Whether *version* sits inside the range the rule is keyed to; a rule without a key admits every version."""
+    return rule.key is None or version_satisfies_constraint(version, rule.key, ProjectPackagesRegistry.NPM)
+
+
 def override_rule_matches_version(rule: OverrideRule, version: str) -> bool:
     """Whether *version* of the rule's package counts as governed by the rule.
 
     The same test as arborist's `getNodeRule`: the version sits inside the rule's key, or already
     sits at what the rule forces.
     """
-    if rule.key is None:
-        return True
-    if version_satisfies_constraint(version, rule.key, ProjectPackagesRegistry.NPM):
+    if override_key_admits(rule, version):
         return True
     # A `$name` value follows a root dependency's spec; it is not a range to test against.
     return not rule.value.startswith("$") and version_satisfies_constraint(
@@ -174,21 +177,32 @@ def is_ossiq_rule(rule: OverrideRule, tool_overrides: Mapping[str, object]) -> b
     return not rule.scope_path and tool_overrides.get(rule.raw_key) == rule.value
 
 
-def holds_declared_ranges(version: str, specs: Iterable[str]) -> bool:
-    """Whether *version* satisfies every range in *specs*, as npm checks an installed edge.
+def override_holds_edge(rule: OverrideRule, version: str, spec: str) -> bool:
+    """Whether *rule* is what keeps a requirer on *version*, with or without a lockfile.
 
-    Unlike `version_satisfies_constraint`, a version or range this cannot read counts as not
-    satisfied: the caller keeps an override on the strength of this answer, so doubt must keep it.
+    It is when the declared range rejects *version*, or admits other versions too while the rule
+    applies to it: npm and pnpm apply a keyed rule only to a range that overlaps the key. A range
+    that pins *version* needs no rule. A version, range or key this cannot read counts as held: the
+    caller removes an override on the strength of this answer, so doubt must keep it.
 
     Args:
-        version: The installed version of a copy.
-        specs: The ranges its requirers declare for it.
+        rule: The rule governing the installed copy.
+        version: The installed version of the copy.
+        spec: The range one requirer declares for it.
     """
     try:
-        candidate = parse_loose_semver(version)
-        return all(parse_npm_range(strip_npm_alias(spec)).satisfied_by(candidate) for spec in specs)
+        installed = parse_loose_semver(version)
+        declared = parse_npm_range(strip_npm_alias(spec))
+        if not declared.satisfied_by(installed):
+            return True
+        if declared.pins(installed):
+            return False
+        if override_key_admits(rule, version):
+            return True
+        # OSS IQ keys a rule to the version it replaced, so the key overlaps a range that admits it.
+        return declared.satisfied_by(parse_loose_semver(rule.key or ""))
     except ValueError:
-        return False
+        return True
 
 
 def unneeded_ossiq_overrides(
@@ -196,10 +210,10 @@ def unneeded_ossiq_overrides(
 ) -> tuple[str, ...]:
     """Keys of the overrides OSS IQ wrote that no installed copy needs any longer.
 
-    An override is needed while it is the rule governing some copy that sits outside a range one
-    of its requirers declares: take the override away and npm would move that copy. Every other
-    OSS IQ rule governs no copy at all (its target is gone from the tree) or governs only copies
-    the declared ranges already admit, so dropping it leaves the lockfile as it is.
+    An override is needed while it holds some copy where it is: take it away, and npm or pnpm could
+    install another version once the lockfile is gone. Every other OSS IQ rule governs no copy at
+    all (its target is gone from the tree), only copies their requirers pin to that version, or
+    only ranges its key does not reach.
 
     Args:
         rules: Every rule of the manifest's `overrides` block.
@@ -214,7 +228,7 @@ def unneeded_ossiq_overrides(
         rule.raw_key
         for copy in copies
         if (rule := select_governing_rule(rules, copy.name, copy.version_installed)) is not None
-        and not holds_declared_ranges(copy.version_installed, copy.parent_constraints)
+        and any(override_holds_edge(rule, copy.version_installed, spec) for spec in copy.parent_constraints)
     }
     return tuple(
         dict.fromkeys(

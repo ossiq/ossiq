@@ -221,7 +221,7 @@ class TestNpmOverrides:
         assert bar.constraint_info.is_ossiq_authored is False
 
 
-def write_lockfile_with_override(project_dir: str, name: str, version: str) -> None:
+def write_lockfile_with_override(project_dir: str, name: str, version: str, spec: str = "^2.1.0") -> None:
     lockfile_path = Path(project_dir) / "package-lock.json"
     lockfile_content = {
         "name": "app",
@@ -234,7 +234,7 @@ def write_lockfile_with_override(project_dir: str, name: str, version: str) -> N
                 "dependencies": {"express": "^4.18.0"},
                 "overrides": {name: version},
             },
-            "node_modules/express": {"version": "4.18.2", "dependencies": {name: "^2.1.0"}},
+            "node_modules/express": {"version": "4.18.2", "dependencies": {name: spec}},
             f"node_modules/{name}": {"version": version},
         },
     }
@@ -307,7 +307,7 @@ class TestOssiqMetadataOwnership:
                 "ossiq:metadata": {"overrides": {"ms@2.1.2": "2.1.3", "ghost@1.0.0": "1.0.1"}},
             },
         )
-        write_lockfile_with_override(temp_project_dir, "ms", "2.1.3")
+        write_lockfile_with_override(temp_project_dir, "ms", "2.1.3", spec="2.1.3")
 
         assert npm.project_info().unneeded_overrides == ("ms@2.1.2", "ghost@1.0.0")
 
@@ -382,9 +382,29 @@ class TestUnneededOssiqOverrides:
         builder.build_graph("p", written)
         return builder.unneeded_overrides
 
-    def test_a_rule_whose_target_every_range_already_admits_is_redundant(self):
+    @pytest.mark.parametrize(
+        ("spec", "key"),
+        [
+            ("1.0.5", "foo@1.0.0"),  # pinned to the installed version
+            ("1.0.5", "foo@1.0.0 - 1.0.5"),  # pinned, under a family's range key
+            ("^1.0.3", "foo@1.0.0"),  # starts past the key, so npm no longer applies the rule
+        ],
+    )
+    def test_a_rule_that_holds_nothing_in_place_is_unneeded(self, spec, key):
+        written = {key: "1.0.5"}
+        lock = self.lock("1.0.5", {"dependencies": {"foo": spec}})
+        assert self.unneeded(lock, dict(written), written) == (key,)
+
+    @pytest.mark.parametrize("key", ["foo", "foo@1.0.0", "foo@^1", "foo@1.0.0 - 1.0.5", "foo@<1.0.3"])
+    def test_a_rule_on_a_range_that_admits_other_versions_is_needed(self, key):
+        # Only the rule would keep foo at 1.0.5 if the lockfile were deleted.
+        written = {key: "1.0.5"}
+        assert self.unneeded(self.lock("1.0.5"), dict(written), written) == ()
+
+    def test_one_requirer_that_would_let_the_copy_move_keeps_the_rule(self):
+        lock = self.lock("1.0.5", {"dependencies": {"foo": "1.0.5"}, "peerDependencies": {"foo": "^1.0.0"}})
         written = {"foo@1.0.0": "1.0.5"}
-        assert self.unneeded(self.lock("1.0.5"), dict(written), written) == ("foo@1.0.0",)
+        assert self.unneeded(lock, dict(written), written) == ()
 
     def test_a_rule_for_a_package_nothing_installs_is_an_orphan(self):
         written = {"ghost@1.0.0": "1.0.1"}

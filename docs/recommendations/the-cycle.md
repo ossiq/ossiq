@@ -104,4 +104,4 @@ converge in one or two rounds.
 | **No test command, no check** | Without `--test-command`, every step that installs is kept. | Set `upgrade.test-command` in `.ossiq.yaml` |
 | **`--override` is unverified by construction** | It bypasses the solver, the cooldown, the widening hold and the question. Parent-constraint compatibility is not checked. | Treat forced versions as manual changes; test them |
 | **One pass is not convergence** | The queue describes the tree as it was at `start`, not as it will be after every step. | Re-run `upgrade plan` after a session ends |
-| **Transitive picks persist** | They are written as overrides and stay until removed, and show up as `ConstraintType.OVERRIDE` on later scans. | Expect them in review; remove them when upstream catches up |
+| **Transitive picks persist** | They are written as overrides and show up as `ConstraintType.OVERRIDE` on later scans. On npm and pnpm, `ossiq upgrade` [removes them once nothing needs them](../reference/constraints.md#oss-iq-removes-its-own-overrides-once-nothing-needs-them). On uv they stay. | Expect them in review. On uv, remove them when upstream catches up |
