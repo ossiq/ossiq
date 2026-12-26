@@ -24,8 +24,8 @@ with `schema_version`; this skill reads version `1`, so stop and tell the engine
 - `warn` (exit 0): tell the engineer the `reason` and ask before you install. Install only after they agree,
   with the same `add` command.
 - `block` (exit 3): do not install. Tell the engineer the `reason`, and ask what they want. `status` says why:
-  `not_found` means the name is not on the registry (often a mistyped or invented name), `deprecated` and
-  `quarantined` are the registry's own word. Never pass `--force`.
+  `malware` means OSV lists the release as malicious, `not_found` means the name is not on the registry (often
+  a mistyped or invented name), `deprecated` and `quarantined` are the registry's own word. Never pass `--force`.
 
 Any other failure (an unreachable registry, an unreadable project) is an error with a hint: tell the engineer
 and stop. It is not a verdict, so do not install by other means.

@@ -56,7 +56,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "The install gate: judge ONE package before adding it. Returns `verdict` (allow / warn / "
             "block), `status` (maintained / winding_down / abandoned / deprecated / quarantined / "
-            "not_found / unknown), a one-line `reason` and the warning ids. On `block`, do not install "
+            "not_found / malware / unknown), a one-line `reason` and the warning ids. On `block`, do not install "
             "the package: tell the user why and ask. Reads the registry, advisories and the project's "
             "`.ossiq.yaml` for that package alone, so it is fast: it never scans the project. Takes "
             "`name@range` too, e.g. `react@^18` or `@scope/pkg@^2`."

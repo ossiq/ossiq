@@ -15,6 +15,7 @@ from packaging.version import Version
 
 from ossiq.domain.common import (
     ConstraintType,
+    CveDatabase,
     DataSourceStatus,
     DegradeReason,
     EngineContext,
@@ -25,6 +26,7 @@ from ossiq.domain.common import (
     SourceFetch,
 )
 from ossiq.domain.compatibility import CompatibilityFacts
+from ossiq.domain.cve import CVE, Severity
 from ossiq.domain.exceptions import PackageNotOnRegistry, RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.gate import GateConfig
 from ossiq.domain.package import Package
@@ -37,11 +39,13 @@ from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.risk.maintenance import MaintenanceAssessment
 from ossiq.service.agent import build_add_decide
 from ossiq.service.package import (
+    RULE_ADVISORIES_NOT_CHECKED,
     RULE_GATE_DENIED,
     RULE_LOOKALIKE,
     RULE_MAINTENANCE_ABANDONED,
     RULE_MAINTENANCE_DEPRECATED,
     RULE_MAINTENANCE_WINDING_DOWN,
+    RULE_MALWARE,
     RULE_NOT_FOUND,
     RULE_PACKAGE_DEPRECATED,
     RULE_PACKAGE_QUARANTINED,
@@ -400,7 +404,8 @@ def no_similarity_lookup():
 def prospective_sources(package: Package, releases: list[PackageVersion]) -> MagicMock:
     sources = make_sources(releases)
     serve(sources.packages_registry, package)
-    sources.cve_database.get_cves_batch.return_value.data = {}
+    sources.cve_database.get_package_advisories.return_value = SourceFetch({})
+    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
     return sources
 
 
@@ -503,7 +508,7 @@ class TestProspectiveAddOfAPrivatePackage:
         sources, detail = self.fetch(PrivateNames(patterns=("pkg",)))
 
         sources.packages_registry.fetch_downloads_recent.assert_not_called()
-        sources.cve_database.get_cves_batch.assert_not_called()
+        sources.cve_database.get_package_advisories.assert_not_called()
         assert detail.prospective_package is not None
         assert detail.prospective_package.package_url is None
 
@@ -520,14 +525,14 @@ class TestProspectiveAddOfAPrivatePackage:
         sources, detail = self.fetch(PrivateNames(patterns=("pkg",), shared_with=shared))
 
         sources.packages_registry.fetch_downloads_recent.assert_called_once_with("pkg")
-        sources.cve_database.get_cves_batch.assert_called_once()
+        sources.cve_database.get_package_advisories.assert_called_once()
         assert RULE_PRIVATE_NOT_CHECKED not in [w.rule_id for w in detail.warnings]
 
     def test_a_public_package_is_asked_everywhere(self) -> None:
         sources, detail = self.fetch(PrivateNames(patterns=("other",)))
 
         sources.packages_registry.fetch_downloads_recent.assert_called_once_with("pkg")
-        sources.cve_database.get_cves_batch.assert_called_once()
+        sources.cve_database.get_package_advisories.assert_called_once()
         assert detail.prospective_package is not None
         assert detail.prospective_package.package_url == "https://www.npmjs.com/package/pkg/"
 
@@ -547,6 +552,92 @@ def test_a_prospective_package_the_registry_refuses_names_the_unset_token() -> N
         fetch_prospective_detail("@acme/new", sources, Settings())
 
     assert "ACME_TOKEN" in (raised.value.hint or "")
+
+
+class TestProspectiveAddAgainstAdvisories:
+    """The gate judges the release it would install by every advisory of the package."""
+
+    def fetch(self, *advisories, status=DataSourceStatus.OK, requested=None, gate=None):
+        releases = [pv("1.0.0"), pv("1.1.0")]
+        sources = prospective_sources(make_package(RegistryStatus.ACTIVE, latest="1.1.0"), releases)
+        sources.gate = gate or GateConfig()
+        data = {"pkg": set(advisories)}
+        sources.cve_database.get_package_advisories.return_value = SourceFetch(data, status)
+        return fetch_prospective_detail("pkg", sources, Settings(), requested_version=requested)
+
+    def advisory(self, advisory_id: str, *versions: str) -> CVE:
+        return CVE(
+            id=advisory_id,
+            cve_ids=(),
+            source=CveDatabase.OSV,
+            package_name="pkg",
+            package_registry=ProjectPackagesRegistry.NPM,
+            summary="bad",
+            severity=Severity.CRITICAL,
+            affected_versions=versions,
+            affected_ranges=(),
+            published=None,
+            link="https://example.test",
+        )
+
+    def rules(self, detail):
+        return [w.rule_id for w in detail.warnings]
+
+    def test_one_malicious_release_is_passed_over(self) -> None:
+        detail = self.fetch(self.advisory("MAL-1", "1.1.0"))
+
+        assert recommended_of(detail) == "1.0.0"
+        assert RULE_MALWARE not in self.rules(detail)
+
+    def test_asking_for_it_is_a_stop_that_gate_allow_cannot_lift(self) -> None:
+        detail = self.fetch(self.advisory("MAL-1", "1.1.0"), requested="1.1.0", gate=GateConfig(allow=("pkg",)))
+
+        warning = next(w for w in detail.warnings if w.rule_id == RULE_MALWARE)
+        assert warning.severity == "critical"
+        assert "MAL-1" in warning.message
+
+    def test_a_wholly_malicious_package_is_a_stop(self) -> None:
+        detail = self.fetch(self.advisory("MAL-1", "1.0.0", "1.1.0"))
+
+        assert RULE_MALWARE in self.rules(detail)
+
+    def test_an_advisory_too_unlikely_to_be_exploited_does_not_push_back_to_an_old_major(self) -> None:
+        releases = [pv("1.0.0"), pv("2.0.0"), pv("3.0.0")]
+        sources = prospective_sources(make_package(RegistryStatus.ACTIVE, latest="3.0.0"), releases)
+        data = {"pkg": {self.advisory("GHSA-low", "2.0.0", "3.0.0")}}
+        sources.cve_database.get_package_advisories.return_value = SourceFetch(data)
+        sources.epss_score_database.get_epss_batch.return_value = SourceFetch({"GHSA-low": 0.001})
+
+        assert recommended_of(fetch_prospective_detail("pkg", sources, Settings())) == "3.0.0"
+
+    @pytest.mark.parametrize(
+        ("affected", "requested", "fetched"),
+        [("1.1.0", "1.1.0", False), ("1.1.0", "1.1.0", True), ("1.0.0", None, False)],
+        ids=["asked for, known from the scan", "asked for, fetched now", "installed"],
+    )
+    def test_malware_on_an_installed_package_is_a_stop(self, affected, requested, fetched) -> None:
+        record = make_record()
+        sources = make_sources([pv("1.0.0"), pv("1.1.0")])
+        malware = self.advisory("MAL-1", affected)
+        sources.packages_registry.package_info.return_value = make_package(RegistryStatus.ACTIVE, latest="1.1.0")
+        if requested is None:
+            record.cve = [malware]
+        elif not fetched:
+            record.package_advisories = [malware]
+        sources.cve_database.get_package_advisories.return_value = SourceFetch({"pkg": {malware}} if fetched else {})
+
+        detail = build_installed_detail(
+            [record], make_scan([record]), "pkg", sources, Settings(), requested_version=requested
+        )
+        decision = build_add_decide(detail, requested)
+
+        assert decision["next_action"] == "do not install"
+        assert any("MAL-1" in reason and f"version {affected}" in reason.lower() for reason in decision["reasons"])
+
+    def test_an_unreachable_osv_is_said(self) -> None:
+        detail = self.fetch(status=DataSourceStatus.UNREACHABLE)
+
+        assert RULE_ADVISORIES_NOT_CHECKED in self.rules(detail)
 
 
 class TestProspectiveAddUnderAPolicy:

@@ -28,7 +28,8 @@ from ossiq.domain.project import UnresolvedPeer
 from ossiq.domain.update_plan import PeerRepair, TransitiveImpact
 from ossiq.domain.version import VERSION_DIFF_MAJOR, VERSION_DIFF_MINOR, VERSION_DIFF_PATCH, PackageVersion
 from ossiq.risk.maintenance import NOT_MAINTAINED
-from ossiq.service.package import RULE_NOT_FOUND, PackageDetailResult, registry_status_note
+from ossiq.risk.triage import is_exploitable
+from ossiq.service.package import RULE_MALWARE, RULE_NOT_FOUND, PackageDetailResult, registry_status_note
 from ossiq.service.project.breaking_changes import (
     compute_latest_compatible_major,
     esm_interop_note,
@@ -49,7 +50,6 @@ from ossiq.service.project.next_action import (
 )
 from ossiq.solver.version_matchers import cve_affects_version, engine_compatibility
 from ossiq.strategy.compare import compare_target
-from ossiq.strategy.motive import is_qualifying_score
 
 # JSON-ready decision shape. The output is JSON, so a plain dict is the natural
 # (and lazy) carrier; the type alias documents intent without a dataclass.
@@ -116,13 +116,17 @@ def build_add_decide(detail: PackageDetailResult, requested_version: str | None 
     if detail.is_prospective:
         cves = detail.prospective_cves
         package_name = detail.prospective_name or ""
+        judged = insight.policy_checked_version if insight else None
     else:
-        cves = first.cve if first else []
         package_name = first.package_name if first else ""
+        judged = requested_version or (first.installed_version if first else None)
+        cves = first.cve if first else []
+        if first and judged and judged != first.installed_version:
+            cves = [cve for cve in first.known_advisories if cve_affects_version(cve, judged)]
 
     reasons = [warning.message for warning in detail.warnings]
     for cve in cves:
-        reasons.append(f"{cve.id} ({cve.severity}) affects latest version {latest}")
+        reasons.append(f"{cve.id} ({cve.severity}) affects version {judged}")
 
     prefer_recommended = bool(recommended and latest and recommended != latest)
     if prefer_recommended:
@@ -174,13 +178,15 @@ def build_check_decide(detail: PackageDetailResult, operation: str = "check") ->
         operation: What the payload answers for: `check`, or `add` when it reports an install.
 
     Returns:
-        `status` is `not_found`, `deprecated` or `quarantined` (the registry's word, which wins), else
+        `status` is `malware`, `not_found`, `deprecated` or `quarantined` (the registry's word, which wins), else
         changelog IQ's `maintained`, `winding_down`, `abandoned` or `deprecated`, else `unknown`.
         `reason` is the first critical warning, else the first reason of any kind, else None.
     """
     add = build_add_decide(detail)
     insight = detail.insight
-    if RULE_NOT_FOUND in add["warnings"]:
+    if RULE_MALWARE in add["warnings"]:
+        status = "malware"
+    elif RULE_NOT_FOUND in add["warnings"]:
         status = "not_found"
     elif insight and insight.registry_status in END_OF_LIFE_STATUSES:
         status = RegistryStatus.DEPRECATED.value
@@ -614,12 +620,8 @@ def build_update_decide(scan: ScanResult, update_strategy: str | None = None) ->
 
 
 def target_has_qualifying_cve(record: ScanRecord, version: str) -> bool:
-    """Whether *version* is affected by one of the installed version's qualifying CVEs.
-
-    Only the installed version's advisories are known, which is enough to tell whether a proposed
-    target still carries the same exposure.
-    """
-    return any(is_qualifying_score(cve.epss) and cve_affects_version(cve, version) for cve in record.cve)
+    """Whether *version* is malicious or affected by an exploitable CVE, the installed version's or another."""
+    return any(is_exploitable(cve) and cve_affects_version(cve, version) for cve in record.known_advisories)
 
 
 def build_update_context(

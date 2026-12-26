@@ -12,6 +12,7 @@ from ossiq.clients.common import make_session
 from ossiq.domain.common import (
     END_OF_LIFE_STATUSES,
     ConstraintType,
+    DataSourceStatus,
     ProjectPackagesRegistry,
     RegistryStatus,
     normalize_dist_name,
@@ -26,17 +27,23 @@ from ossiq.domain.project import ConstraintSource, Project
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.update_plan import RecommendationReason
 from ossiq.domain.version import PackageVersion
-from ossiq.messages import WARNING_PRIVATE_NOT_CHECKED
+from ossiq.messages import WARNING_ADVISORIES_NOT_CHECKED, WARNING_PRIVATE_NOT_CHECKED
 from ossiq.risk.maintenance import MaintenanceState
+from ossiq.risk.triage import is_exploitable
 from ossiq.service.project.mirrors import with_served_routes
 from ossiq.service.project.models import DependencyDescriptor, ScanRecord, ScanResult
-from ossiq.service.project.prefetch import prefetch_packages_info, prefetch_remote_maintenance
+from ossiq.service.project.prefetch import (
+    enrich_advisories_with_epss,
+    fetch_epss_scores,
+    prefetch_packages_info,
+    prefetch_remote_maintenance,
+)
 from ossiq.service.project.provenance import compute_version_blocks, fetch_source_level, registry_policy
 from ossiq.service.project.recommendations import apply_recommendations, clamp_recommendations
 from ossiq.service.project.records import calculate_version_age_days
 from ossiq.settings import Settings
 from ossiq.solver import dependencies_solver
-from ossiq.solver.version_matchers import is_version_range, version_satisfies_constraint
+from ossiq.solver.version_matchers import cve_affects_version, is_version_range, version_satisfies_constraint
 from ossiq.sources import project_sources
 from ossiq.sources.core import AbstractProjectSources
 from ossiq.tree.walker import DependencyWalker
@@ -55,6 +62,8 @@ RULE_MAINTENANCE_DEPRECATED = "MAINTENANCE_DEPRECATED"
 RULE_MAINTENANCE_ABANDONED = "MAINTENANCE_ABANDONED"
 RULE_MAINTENANCE_WINDING_DOWN = "MAINTENANCE_WINDING_DOWN"
 RULE_GATE_DENIED = "GATE_DENIED"
+RULE_MALWARE = "MALWARE"
+RULE_ADVISORIES_NOT_CHECKED = "ADVISORIES_NOT_CHECKED"
 
 # The names `gate.block` and `gate.warn` use in `.ossiq.yaml`, and the rule each one moves.
 GATE_SIGNALS: dict[str, str] = {
@@ -67,8 +76,8 @@ GATE_SIGNALS: dict[str, str] = {
     "cooldown": RULE_COOLDOWN_PERIOD,
 }
 
-# What `gate.allow` leaves standing: a quarantine, and the two rules `policy.exceptions` already waives.
-ALLOW_KEEPS = frozenset({RULE_PACKAGE_QUARANTINED, RULE_POLICY_VIOLATION, RULE_COOLDOWN_PERIOD})
+# What `gate.allow` leaves standing: malware, a quarantine, and the two rules `policy.exceptions` already waives.
+ALLOW_KEEPS = frozenset({RULE_MALWARE, RULE_PACKAGE_QUARANTINED, RULE_POLICY_VIOLATION, RULE_COOLDOWN_PERIOD})
 
 # changelog IQ's verdict is a probability, so only `deprecated` stops an add: a quiet but stable library
 # can read as abandoned.
@@ -149,6 +158,9 @@ class PackageInsight:
     maintenance_state: str | None = None
     # The popular package this name is easily mistaken for.
     lookalike_of: str | None = None
+    # Ids of the malicious-package advisories affecting the release being judged, and that release.
+    malware: tuple[str, ...] = ()
+    malware_version: str | None = None
 
 
 @dataclass
@@ -179,6 +191,8 @@ def build_package_insight(
     policy: Policy | None = None,
     maintenance_state: str | None = None,
     lookalike_of: str | None = None,
+    malware: tuple[str, ...] = (),
+    malware_version: str | None = None,
 ) -> PackageInsight:
     """Compute health metrics from a package's metadata and full version list.
 
@@ -217,6 +231,8 @@ def build_package_insight(
         policy_checked_version=requested_version or recommended_version,
         maintenance_state=maintenance_state,
         lookalike_of=lookalike_of,
+        malware=malware,
+        malware_version=malware_version,
     )
 
 
@@ -246,6 +262,10 @@ def evaluate_package_rules(
         gate: The project's `gate:` settings; None keeps every rule's own severity.
     """
     warnings: list[PackageWarning] = []
+
+    if insight.malware:
+        message = f"Version {insight.malware_version} is malicious ({', '.join(insight.malware)}) — do not install it"
+        warnings.append(PackageWarning(rule_id=RULE_MALWARE, message=message, severity="critical"))
 
     # A registry retiring a package is an explicit signal to look elsewhere, so these are critical
     # (they stop `add` unless forced) and come first. The note names which registry said it and why.
@@ -289,7 +309,7 @@ def evaluate_package_rules(
 
     # The user's own rule, so it stops an add like the registry's verdicts do. One warning however many
     # rules the release breaks, so the rule id appears once in the agent's `warnings` list.
-    if insight.policy_violations:
+    if insight.policy_violations and not insight.malware:
         warnings.append(
             PackageWarning(
                 rule_id=RULE_POLICY_VIOLATION,
@@ -460,6 +480,9 @@ class SolvedRelease:
     """Why each refused release is refused: the supply-chain policy, plus any `extra_blocks`."""
     policy: Policy
     reason: RecommendationReason | None
+    advisories: tuple[CVE, ...] = ()
+    """Every advisory the package has; empty when it was not asked about."""
+    advisories_status: DataSourceStatus = DataSourceStatus.OK
 
 
 def solve_release(
@@ -512,26 +535,40 @@ def solve_release(
         constraint_info=ConstraintSource(type=ConstraintType.DECLARED, source_file="", constraint_range=constraint),
         all_constraints=[],
     )
-    solver_output = dependencies_solver.solve_direct(
-        [descriptor],
-        sources.packages_registry,
-        {},
-        prereleases=sources.prereleases,
-        # Choosing from scratch, a deprecated release is never the answer - unless the registry has
-        # retired the whole package, where every release is deprecated and there is no clean one to
-        # prefer. The package-level rule stops the add then, and a forced add gets the usual pick.
-        allow_deprecated=package.is_deprecated,
-        cooldown_period=settings.cooldown_period,
-        release_cutoff=sources.release_cutoff,
-        version_blocks={name: blocks} if blocks else {},
-    )
+    advisories: tuple[CVE, ...] = ()
+    status = DataSourceStatus.OK
+    if not private.holds_back(EgressService.OSV, name):
+        fetch = sources.cve_database.get_package_advisories([package])
+        scores = fetch_epss_scores(sources.epss_score_database, fetch.data)
+        advisories = tuple(enrich_advisories_with_epss(fetch.data, scores.data).get(package.name, ()))
+        status = fetch.status
+
+    # A release with no exploitable advisory is preferred; where there is none, only malware stays ruled out.
+    exploitable = tuple(cve for cve in advisories if is_exploitable(cve))
+    for ruled_out in (exploitable, tuple(cve for cve in advisories if cve.is_malware)):
+        solver_output = dependencies_solver.solve_direct(
+            [descriptor],
+            sources.packages_registry,
+            {},
+            prereleases=sources.prereleases,
+            # Choosing from scratch, a deprecated release is never the answer - unless the registry has
+            # retired the whole package, where every release is deprecated and there is no clean one to
+            # prefer. The package-level rule stops the add then, and a forced add gets the usual pick.
+            allow_deprecated=package.is_deprecated,
+            cooldown_period=settings.cooldown_period,
+            release_cutoff=sources.release_cutoff,
+            version_blocks={name: blocks} if blocks else {},
+            cves_by_package={name: ruled_out},
+        )
+        if solver_output.recommendations:
+            break
     version = solver_output.recommendations.get(name)
     # The solver is given "0.0.0" as the installed version, and a release equal to the installed one is
     # never filtered out - a real left-pad@0.0.0 slipped through a block that way. Nothing is installed
     # here, so a pick the policy ruled out means nothing clean was left.
     if version in blocks:
         version = None
-    return SolvedRelease(version, constraint, blocks, policy, solver_output.reasons.get(name))
+    return SolvedRelease(version, constraint, blocks, policy, solver_output.reasons.get(name), advisories, status)
 
 
 def fetch_prospective_detail(
@@ -579,11 +616,6 @@ def fetch_prospective_detail(
     solved = solve_release(package, sources, settings, private, version_range)
     version_blocks, policy, constraint = solved.blocks, solved.policy, solved.constraint
 
-    cves: list[CVE] = []
-    if package.latest_version and not private.holds_back(EgressService.OSV, pkg_canonical):
-        cve_map = sources.cve_database.get_cves_batch([(package, package.latest_version)]).data
-        cves = list(cve_map.get((package.name, package.latest_version), set()))
-
     recommended_version = solved.version
     latest = package.latest_version
     in_constraint = constraint is None or (
@@ -598,6 +630,7 @@ def fetch_prospective_detail(
     # blocked one - so judging it is what turns "the policy ruled everything out" into a stop.
     judged_version = requested_version or recommended_version
     policy_violations = version_blocks.get(judged_version, ()) if judged_version else ()
+    cves = [cve for cve in solved.advisories if judged_version and cve_affects_version(cve, judged_version)]
 
     insight = build_package_insight(
         package=package,
@@ -610,12 +643,17 @@ def fetch_prospective_detail(
         policy=policy,
         maintenance_state=remote_maintenance_state(package, pkg_canonical, sources, settings, private),
         lookalike_of=remote_lookalike(pkg_canonical, sources, settings, private),
+        malware=tuple(sorted(cve.id for cve in cves if cve.is_malware)),
+        malware_version=judged_version,
     )
     warnings = evaluate_package_rules(insight, settings, name=pkg_canonical, gate=sources.gate)
     if private.holds_back(EgressService.OSV, pkg_canonical):
         # No CVEs here means OSV was never asked, which an agent would otherwise read as clean.
         message = WARNING_PRIVATE_NOT_CHECKED.format(names=pkg_canonical)
         warnings.append(PackageWarning(rule_id=RULE_PRIVATE_NOT_CHECKED, message=message, severity="warning"))
+    elif solved.advisories_status != DataSourceStatus.OK:
+        message = WARNING_ADVISORIES_NOT_CHECKED
+        warnings.append(PackageWarning(rule_id=RULE_ADVISORIES_NOT_CHECKED, message=message, severity="warning"))
 
     return PackageDetailResult(
         records=[],
@@ -791,6 +829,19 @@ def build_installed_detail(
     rec_version = record.recommended_version
     rec_age = record.recommended_version_reason.age_days if record.recommended_version_reason else None
 
+    # The scan asks for every advisory only where a newer release exists; an asked-for version can be any.
+    if (
+        requested_version
+        and not record.package_advisories
+        and not sources.private_names.holds_back(EgressService.OSV, canonical_name)
+    ):
+        fetch = sources.cve_database.get_package_advisories([package])
+        record.package_advisories = sorted(fetch.data.get(package.name, ()), key=lambda cve: cve.id)
+    judged_version = requested_version or rec_version or record.installed_version
+    malware = sorted(
+        cve.id for cve in record.known_advisories if cve.is_malware and cve_affects_version(cve, judged_version)
+    )
+
     insight = build_package_insight(
         package=package,
         versions=versions,
@@ -801,6 +852,8 @@ def build_installed_detail(
         policy=registry_policy(sources.policy, sources.packages_registry.package_registry),
         # The scan's own verdict, so `info` and `status` agree and nothing is fetched again.
         maintenance_state=record.maintenance.state if record.maintenance else None,
+        malware=tuple(malware),
+        malware_version=judged_version,
     )
     warnings = evaluate_package_rules(insight, settings, name=canonical_name, gate=sources.gate)
 
