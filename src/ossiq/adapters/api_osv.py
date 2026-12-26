@@ -5,10 +5,15 @@ import textwrap
 import requests
 
 from ossiq.clients.batch import BatchClient
-from ossiq.clients.client_osv import ECOSYSTEM_MAPPING, OsvBatchStrategy, OsvDetailsBatchStrategy
+from ossiq.clients.client_osv import (
+    ECOSYSTEM_MAPPING,
+    OsvBatchStrategy,
+    OsvDetailsBatchStrategy,
+    OsvQueryBatchStrategy,
+)
 from ossiq.clients.common import make_session
 from ossiq.domain.common import CveDatabase, SourceFetch, combine_statuses
-from ossiq.domain.cve import CVE, AffectedRange, Severity
+from ossiq.domain.cve import CVE, AffectedRange, Severity, is_malware_id
 from ossiq.domain.package import Package
 from ossiq.risk.cvss import parse_cvss_base_score
 from ossiq.settings import Settings
@@ -63,6 +68,7 @@ class CveApiOsv:
         self._strategy = OsvBatchStrategy(self.session, settings.osv_api_url)
         self._batch_client = BatchClient(self._strategy)
         self._details_batch_client = BatchClient(OsvDetailsBatchStrategy(self.session, settings.osv_api_url))
+        self._query_batch_client = BatchClient(OsvQueryBatchStrategy(self.session, settings.osv_api_url))
 
     def __repr__(self):
         return f"CveApiOsv(base_url='{self._strategy.base_url}')"
@@ -109,6 +115,38 @@ class CveApiOsv:
             combine_statuses(statuses),
         )
 
+    def get_package_advisories(self, packages: list[Package]) -> SourceFetch[dict[str, set[CVE]]]:
+        """Fetch every advisory each package has, whatever version it affects.
+
+        `querybatch` finds which packages have any, so only those cost a request of their own.
+
+        Args:
+            packages: The packages to ask about.
+
+        Returns:
+            The advisories by package name, only for packages that have some, and whether OSV delivered them.
+        """
+        if not packages:
+            return SourceFetch({})
+
+        by_name = {pkg.name: pkg for pkg in packages}
+        listed: set[str] = set()
+        for chunk_data in self._batch_client.run_batch([(pkg, None) for pkg in by_name.values()]):
+            listed.update(name for (name, _), vulns in chunk_data.items() if vulns)
+        statuses = [self._batch_client.last_summary.status]
+
+        raw: dict[str, list[dict]] = {}
+        if listed:
+            for chunk_data in self._query_batch_client.run_batch([by_name[name] for name in sorted(listed)]):
+                for name, vulns in chunk_data.items():
+                    raw.setdefault(name, []).extend(vulns)
+            statuses.append(self._query_batch_client.last_summary.status)
+
+        return SourceFetch(
+            {name: self.parse_cve_response(vulns, by_name[name], "") for name, vulns in raw.items()},
+            combine_statuses(statuses),
+        )
+
     def parse_cve_response(self, raw_vulns: list[dict], package: Package, installed_version: str) -> set[CVE]:
         cves = set()
         for cve_raw in raw_vulns:
@@ -123,7 +161,10 @@ class CveApiOsv:
                     package_name=package.name,
                     package_registry=package.registry,
                     summary=advisory_summary(cve_raw),
-                    severity=self.map_cve_severity(cve_raw.get("severity", [])),
+                    # A malware record carries no CVSS vector, so it would fall back to MEDIUM.
+                    severity=Severity.CRITICAL
+                    if any(map(is_malware_id, (cve_raw["id"], *cve_raw.get("aliases", []))))
+                    else self.map_cve_severity(cve_raw.get("severity", [])),
                     affected_versions=self.extract_affected_versions(affected),
                     published=cve_raw.get("published"),
                     link=self.build_osv_link(cve_raw["id"]),

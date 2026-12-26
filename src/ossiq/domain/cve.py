@@ -16,6 +16,11 @@ class Severity(StrEnum):
     CRITICAL = "CRITICAL"
 
 
+def is_malware_id(advisory_id: str) -> bool:
+    """Whether an advisory id is from OpenSSF's malicious-packages list."""
+    return advisory_id.startswith("MAL-")
+
+
 @dataclass(frozen=True)
 class AffectedRange:
     """One affected interval of an advisory, as OSV's range events describe it.
@@ -83,3 +88,8 @@ class CVE:
     fix_available: bool = False
     fix_versions: tuple[str, ...] = ()
     fix_age_days: int | None = None
+
+    @property
+    def is_malware(self) -> bool:
+        """Whether the advisory reports malicious code; the `MAL-` id is often only an alias."""
+        return any(map(is_malware_id, (self.id, *self.cve_ids)))

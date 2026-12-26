@@ -667,3 +667,25 @@ class TestAffectedRanges:
 
         assert cve.affected_versions == ("5.3", "5.3.1")
         assert cve.affected_ranges == (AffectedRange(fixed="5.4"),)
+
+
+class TestGetPackageAdvisories:
+    def test_only_packages_with_advisories_are_queried_in_full(self):
+        api = CveApiOsv(MagicMock())
+        listed = {("lodash", None): [{"id": "GHSA-a"}], ("react", None): []}
+        full = {"lodash": [make_osv_vuln("GHSA-a")]}
+
+        with patch.object(BatchClient, "run_batch", side_effect=[iter([listed]), iter([full])]) as run:
+            result = api.get_package_advisories([make_package("lodash"), make_package("react")])
+
+        assert [p.name for p in run.call_args_list[1].args[0]] == ["lodash"]
+        assert {name: [c.id for c in cves] for name, cves in result.data.items()} == {"lodash": ["GHSA-a"]}
+
+    def test_malware_is_critical_even_when_only_an_alias_names_it(self):
+        api = CveApiOsv(MagicMock())
+        entry = {**make_osv_vuln("GHSA-4x49"), "aliases": ["CVE-2025-59144", "MAL-2025-46974"], "severity": []}
+
+        (cve,) = api.parse_cve_response([entry], make_package("debug"), "")
+
+        assert cve.is_malware
+        assert cve.severity == Severity.CRITICAL

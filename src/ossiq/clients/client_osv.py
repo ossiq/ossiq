@@ -20,9 +20,9 @@ class OsvBatchStrategy(BatchStrategy):
     """
     BatchStrategy implementation for the OSV.dev /v1/querybatch endpoint.
 
-    prepare_item  : (Package, version) -> OSV query dict
+    prepare_item  : (Package, version or None for every version) -> OSV query dict
     perform_request: POST /querybatch with a list of query dicts
-    process_response: returns (pkg_name, version) -> list of lightweight OSV records
+    process_response: returns (pkg_name, version or None) -> list of lightweight OSV records
     next_items: enqueues only queries that have another page
     """
 
@@ -39,12 +39,12 @@ class OsvBatchStrategy(BatchStrategy):
             request_timeout=30.0,
         )
 
-    def prepare_item(self, item: tuple[Package, str]) -> dict:
+    def prepare_item(self, item: tuple[Package, str | None]) -> dict:
         pkg, version = item
-        return {
-            "package": {"name": pkg.name, "ecosystem": ECOSYSTEM_MAPPING[pkg.registry]},
-            "version": version,
-        }
+        query: dict = {"package": {"name": pkg.name, "ecosystem": ECOSYSTEM_MAPPING[pkg.registry]}}
+        if version is not None:
+            query["version"] = version
+        return query
 
     def perform_request(self, chunk: list) -> requests.Response:
         return self.session.post(
@@ -53,9 +53,11 @@ class OsvBatchStrategy(BatchStrategy):
             timeout=self.config.request_timeout,
         )
 
-    def process_response(self, source_items: list[dict], response: ChunkResult) -> dict[tuple[str, str], list[dict]]:
+    def process_response(
+        self, source_items: list[dict], response: ChunkResult
+    ) -> dict[tuple[str, str | None], list[dict]]:
         return {
-            (query["package"]["name"], query["version"]): list(result.get("vulns", []))
+            (query["package"]["name"], query.get("version")): list(result.get("vulns", []))
             for query, result in zip(source_items, response.data[0].get("results", []), strict=True)
         }
 
@@ -65,6 +67,31 @@ class OsvBatchStrategy(BatchStrategy):
             for query, result in zip(source_items, response.data[0].get("results", []), strict=True)
             if (page_token := result.get("next_page_token"))
         ]
+
+
+class OsvQueryBatchStrategy(BatchStrategy):
+    """Fetch every advisory of one package, in full, from /v1/query."""
+
+    def __init__(self, session: requests.Session, base_url: str = OSV_API):
+        self.session = session
+        self.base_url = base_url
+
+    @property
+    def config(self) -> BatchStrategySettings:
+        return BatchStrategySettings(chunk_size=1, max_retries=3, max_workers=5, request_timeout=30.0)
+
+    def prepare_item(self, item: Package) -> dict:
+        return {"package": {"name": item.name, "ecosystem": ECOSYSTEM_MAPPING[item.registry]}}
+
+    def perform_request(self, chunk: list[dict]) -> requests.Response:
+        return self.session.post(f"{self.base_url}/query", json=chunk[0], timeout=self.config.request_timeout)
+
+    def process_response(self, source_items: list[dict], response: ChunkResult) -> dict[str, list[dict]]:
+        return {source_items[0]["package"]["name"]: list(response.data[0].get("vulns", []))}
+
+    def next_items(self, source_items: list[dict], response: ChunkResult) -> list[dict]:
+        page_token = response.data[0].get("next_page_token")
+        return [{**source_items[0], "page_token": page_token}] if page_token else []
 
 
 class OsvDetailsBatchStrategy(BatchStrategy):
@@ -100,4 +127,5 @@ __all__ = (
     "BatchClient",
     "OsvBatchStrategy",
     "OsvDetailsBatchStrategy",
+    "OsvQueryBatchStrategy",
 )
