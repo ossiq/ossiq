@@ -112,7 +112,7 @@ class TestSeededFiles:
     def test_every_wheel_record_hash_is_right(self, seeded: Path):
         wheels = sorted((seeded / "packages").glob("*.whl"))
 
-        assert len(wheels) == 8
+        assert len(wheels) == 13
         for path in wheels:
             with zipfile.ZipFile(path) as archive:
                 record = next(name for name in archive.namelist() if name.endswith("/RECORD"))

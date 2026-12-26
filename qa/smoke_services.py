@@ -81,7 +81,7 @@ SCENARIO_ENV = {
 SCENARIO_KEYS = frozenset({"packages", "advisories"})
 PACKAGE_KEYS = frozenset({"name", "releases", "downloads"})
 RELEASE_KEYS = frozenset({"version", "age", "dependencies"})
-ADVISORY_KEYS = frozenset({"id", "aliases", "packages", "fixed", "epss"})
+ADVISORY_KEYS = frozenset({"id", "aliases", "packages", "introduced", "fixed", "epss"})
 AGE = re.compile(r"-(\d+)d")
 
 logger = logging.getLogger("ossiq-qa.services")
@@ -111,8 +111,9 @@ class Advisory:
     aliases: tuple[str, ...]
     packages: tuple[str, ...]
     fixed: str
-    """Every release before this one is affected."""
+    """Every release from `introduced` up to, not including, this one is affected."""
     epss: float
+    introduced: str = "0"
 
 
 @dataclass(frozen=True)
@@ -171,6 +172,7 @@ def load_scenario(path: Path) -> Scenario:
                 packages=tuple(entry["packages"]),
                 fixed=entry["fixed"],
                 epss=float(entry["epss"]),
+                introduced=entry.get("introduced", "0"),
             )
         )
     return Scenario(path.stem, tuple(packages), tuple(advisories))
@@ -234,11 +236,12 @@ def iso(moment: datetime, digits: int = 3) -> str:
 
 
 def affected_versions(advisory: Advisory, package: FixturePackage) -> list[str]:
-    return [release.version for release in package.releases if Version(release.version) < Version(advisory.fixed)]
+    introduced, fixed = Version(advisory.introduced), Version(advisory.fixed)
+    return [release.version for release in package.releases if introduced <= Version(release.version) < fixed]
 
 
 def osv_record(advisory: Advisory, scenario: Scenario) -> dict[str, Any]:
-    """The advisory as OSV serves it: affected in both ecosystems from `0` up to the fix."""
+    """The advisory as OSV serves it: affected in both ecosystems from `introduced` up to the fix."""
     by_name = {package.name: package for package in scenario.packages}
     return {
         "id": advisory.id,
@@ -251,7 +254,9 @@ def osv_record(advisory: Advisory, scenario: Scenario) -> dict[str, Any]:
         "affected": [
             {
                 "package": {"name": name, "ecosystem": ecosystem},
-                "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": advisory.fixed}]}],
+                "ranges": [
+                    {"type": "ECOSYSTEM", "events": [{"introduced": advisory.introduced}, {"fixed": advisory.fixed}]}
+                ],
                 "versions": affected_versions(advisory, by_name[name]),
             }
             for name in advisory.packages

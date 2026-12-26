@@ -281,6 +281,7 @@ against the real CLI with a scripted agent instead.
 | `npm-upgrade-all`, `pnpm-upgrade-all`, `uv-upgrade-all` | `upgrade all --yes` keeps the step whose tests pass, rolls back and skips the one whose tests fail (exit 3), and leaves no session; the pnpm case reads the agent JSON |
 | `npm-upgrade-all-clean` | A run that keeps every step exits 0, and `apply --yes` is the same command with the deprecation notice on stderr |
 | `pip-upgrade-all` | `upgrade all --yes` on a pip project: the failing step is put back in the venv and in `requirements.txt`, the other is kept |
+| `npm-override-cleanup`, `pnpm-override-cleanup` | `upgrade all` removes the OSS IQ override that holds nothing any more, keeps the one that does and the user's; a clean install and an install without a lockfile then give the same versions |
 | `uv-constrained-upgrade` | A session queues no move past a `[tool.uv]` cap, so `upgrade apply` installs instead of being refused |
 | `npm-peer-pair-upgrade` | A plugin and the host it peer-pins share one step, so `upgrade apply` installs instead of being refused |
 | `npm-peer-pair-resync` | A session that queued the pair in two steps (edited into it, as an older plan left it) is re-synced: `apply` shows both again, installs both, and the emptied step is skipped |

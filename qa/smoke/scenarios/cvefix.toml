@@ -27,6 +27,23 @@ releases = [
   { version = "1.3.0", age = "-1d" },
 ]
 
+# 1.1.0 is the nearest release past the old advisory, and the only one a new advisory affects.
+[[packages]]
+name = "ossiq-fx-newcve"
+releases = [
+  { version = "1.0.0", age = "-200d" },
+  { version = "1.1.0", age = "-100d" },
+  { version = "1.2.0", age = "-50d" },
+]
+
+# Its newest release is listed as malicious.
+[[packages]]
+name = "ossiq-fx-malware"
+releases = [
+  { version = "1.0.0", age = "-200d" },
+  { version = "1.1.0", age = "-100d" },
+]
+
 [[advisories]]
 id = "GHSA-qafx-0000-0001"
 aliases = ["CVE-2026-90001"]
@@ -40,3 +57,25 @@ aliases = ["CVE-2026-90002"]
 packages = ["ossiq-fx-lowepss"]
 fixed = "1.2.0"
 epss = 0.001
+
+[[advisories]]
+id = "GHSA-qafx-0000-0003"
+aliases = ["CVE-2026-90003"]
+packages = ["ossiq-fx-newcve"]
+fixed = "1.1.0"
+epss = 0.03
+
+[[advisories]]
+id = "GHSA-qafx-0000-0004"
+aliases = ["CVE-2026-90004"]
+packages = ["ossiq-fx-newcve"]
+introduced = "1.1.0"
+fixed = "1.2.0"
+epss = 0.03
+
+[[advisories]]
+id = "MAL-2026-90005"
+packages = ["ossiq-fx-malware"]
+introduced = "1.1.0"
+fixed = "9.0.0"
+epss = 0.0

@@ -236,6 +236,24 @@ steps = [
   { run = ["ossiq", "apply", "--override", "ms==2.1.3", "--yes", "."], locked = { ms = { equals = "2.1.3" } }, files = { "workspace/package.json" = { has = ['"overrides"'] } } },
 ]
 
+# debug 2 pins ms 2.0.0, so the ms override holds until debug 4 asks for ^2.1.3, which its key does not
+# reach. p-locate asks for p-limit ^3.0.2, so only the override keeps it off 3.1.0. npm nests that copy,
+# which `locked` does not read, so `npm ls` reports it.
+[[cases]]
+id = "npm-override-cleanup"
+project = "npm-transitive"
+why = "upgrade removes only the override that holds nothing any more, and both `npm ci` and an install without a lockfile then give the same versions"
+covers = ["GH-196"]
+steps = [
+  { run = ["npm", "install", "--ignore-scripts", "p-locate@5.0.0"] },
+  { run = ["ossiq", "apply", "--override", "ms==2.1.3", "--override", "p-limit==3.0.2", "--yes", "."], locked = { ms = { equals = "2.1.3" } }, files = { "workspace/package.json" = { has = ["ms@2.0.0", "p-limit@3.1.0"] } } },
+  { run = ["npm", "pkg", "set", "overrides.yocto-queue=0.1.0"] },
+  { run = ["npm", "install", "--ignore-scripts", "debug@4.4.1"], locked = { ms = { equals = "2.1.3" } } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--update-strategy", "security", "."], stdout = { has = ["remove overrides OSS IQ wrote that no installed copy needs (1)"] }, files = { "workspace/package.json" = { has = ["p-limit@3.1.0", "yocto-queue"], lacks = ["ms@2.0.0"] } } },
+  { run = ["sh", "-c", "npm ci --ignore-scripts && npm ls p-limit"], stdout = { has = ["p-limit@3.0.2"] }, locked = { ms = { equals = "2.1.3" } } },
+  { run = ["sh", "-c", "rm -rf node_modules package-lock.json && npm install --ignore-scripts && npm ls p-limit"], stdout = { has = ["p-limit@3.0.2"] }, locked = { ms = { at_least = "2.1.3" } } },
+]
+
 # vue pins @vue/server-renderer to its own version and the renderer peer-pins vue back. Only vue owns
 # the renderer's copy, so the pick that moves vue moves the renderer too; the old copy must not hold
 # vue below the release that fixes the renderer's CVE (3.5.42).
@@ -298,7 +316,7 @@ project = "uv-ranges"
 why = "--ignore keeps a package out of the plan and out of apply"
 covers = ["TC-U01", "TC-U02"]
 steps = [
-  { run = ["ossiq", "plan", "--ignore", "idna", "."], stdout = { has = ["urllib3"], lacks = ["idna"] } },
+  { run = ["ossiq", "plan", "--ignore", "idna", "."], stdout = { has = ["urllib3 1.26.5 →", "Still open after this plan", "idna 3.4"], lacks = ["idna 3.4 →"] } },
   { run = ["ossiq", "apply", "--ignore", "idna", "--yes", "."], locked = { idna = { equals = "3.4" }, urllib3 = { at_least = "1.26.20" } } },
 ]
 
@@ -642,6 +660,21 @@ steps = [
   { run = ["ossiq", "apply", "--override", "ms==2.1.3", "--yes", "."], locked = { ms = { equals = "2.1.3" } }, files = { "workspace/pnpm-workspace.yaml" = { has = ["overrides"] } } },
 ]
 
+[[cases]]
+id = "pnpm-override-cleanup"
+project = "pnpm-transitive"
+why = "upgrade removes only the override that holds nothing any more, and both `pnpm install --frozen-lockfile` and an install without a lockfile then give the same versions"
+covers = ["GH-196"]
+steps = [
+  { run = ["pnpm", "add", "--ignore-scripts", "p-locate@5.0.0"] },
+  { run = ["ossiq", "apply", "--override", "ms==2.1.3", "--override", "p-limit==3.0.2", "--yes", "."], locked = { ms = { equals = "2.1.3" }, p-limit = { equals = "3.0.2" } }, files = { "workspace/pnpm-workspace.yaml" = { has = ["ms@2.0.0", "p-limit@3.1.0"] } } },
+  { run = ["sh", "-c", "sed -i 's/^overrides:/&\\n  yocto-queue: 0.1.0/' pnpm-workspace.yaml"] },
+  { run = ["pnpm", "add", "--ignore-scripts", "debug@4.4.1"], locked = { ms = { equals = "2.1.3" }, p-limit = { equals = "3.0.2" } } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--update-strategy", "security", "."], stdout = { has = ["remove overrides OSS IQ wrote that no installed copy needs (1)"] }, files = { "workspace/pnpm-workspace.yaml" = { has = ["p-limit@3.1.0", "yocto-queue"], lacks = ["ms@2.0.0"] } } },
+  { run = ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"], locked = { ms = { equals = "2.1.3" }, p-limit = { equals = "3.0.2" } } },
+  { run = ["sh", "-c", "rm -rf node_modules pnpm-lock.yaml && pnpm install --ignore-scripts"], locked = { ms = { at_least = "2.1.3" }, p-limit = { equals = "3.0.2" } } },
+]
+
 # ---------------------------------------------------------------------------
 # uv: update tiers, plan / apply flags
 # ---------------------------------------------------------------------------
@@ -741,7 +774,7 @@ covers = ["TC-U01", "TC-U02"]
 steps = [
   { run = ["python", "-m", "venv", ".venv"] },
   { run = [".venv/bin/pip", "install", "--quiet", "idna==3.4", "urllib3==1.26.5"] },
-  { run = ["ossiq", "apply", "--ignore", "idna", "--ignore", "urllib3", "--yes", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, output = { has = ["No updates recommended"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } } },
+  { run = ["ossiq", "apply", "--ignore", "idna", "--ignore", "urllib3", "--yes", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, output = { has = ["Nothing to upgrade", "Still open after this plan"], lacks = ["idna 3.4 →"] }, locked = { idna = { equals = "3.4" }, urllib3 = { equals = "1.26.5" } } },
 ]
 
 [[cases]]
@@ -1917,4 +1950,36 @@ covers = ["GH-194"]
 steps = [
   { run = ["sh", "-c", "sed -i 's/\"ossiq-fx-cvefix\": \"\\^1.0.0\"/\"ossiq-fx-cvefix\": \"1.0.0\"/' package.json && npm install --package-lock-only && sed -i 's/\"ossiq-fx-cvefix\": \"1.0.0\"/\"ossiq-fx-cvefix\": \"^1.0.0\"/' package.json && npm install --package-lock-only"], locked = { ossiq-fx-cvefix = { equals = "1.0.0" } } },
   { run = ["ossiq-policy", "ossiq-security", "--answer", "exempt=no", "--git-init"], timeout = 900, stdout = { json = true, has = ['"topic": "exempt"', '"answer": "no"', '"violations": []'], lacks = ["--override", "--allow-partial", "1.2.0 →"] }, locked = { ossiq-fx-cvefix = { below = "1.2.0" } } },
+]
+
+[[cases]]
+id = "advisories-malware-npm"
+project = "cvefix-npm"
+scenario = "cvefix"
+why = "check blocks a malicious release, and passes over it for one that is not"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "check", "ossiq-fx-malware", "--format", "agent"], stdout = { json = true, has = ['"version": "1.0.0"'], lacks = ["MALWARE"] } },
+  { run = ["ossiq", "check", "ossiq-fx-malware@1.1.0", "--format", "agent"], rc = 3, stdout = { json = true, has = ['"verdict": "block"', '"status": "malware"', "MAL-2026-90005"] } },
+]
+
+[[cases]]
+id = "advisories-target-uv"
+project = "cvefix-uv"
+scenario = "cvefix"
+why = "a security fix skips the release with a new CVE, and the plan names the CVE it leaves open"
+covers = ["GH-196"]
+add_files = { "pyproject.toml" = '''[project]
+name = "cvefix-uv"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["ossiq-fx-newcve>=1.0.0", "ossiq-fx-lowepss>=1.0.0"]
+
+[[tool.uv.index]]
+url = "http://pypi:8080/simple"
+default = true
+''' }
+steps = [
+  { run = ["sh", "-c", "sed -i 's/>=1.0.0\"/==1.0.0\"/g' pyproject.toml && uv lock && sed -i 's/==1.0.0\"/>=1.0.0\"/g' pyproject.toml && uv lock"], locked = { ossiq-fx-newcve = { equals = "1.0.0" }, ossiq-fx-lowepss = { equals = "1.0.0" } } },
+  { run = ["ossiq", "upgrade", "plan", "--update-strategy", "security", "--format", "agent", "."], stdout = { json = true, has = ['"to": "1.2.0"', '"open_cves"', "GHSA-qafx-0000-0002", '"reason": "below_threshold"'], lacks = ['"to": "1.1.0"'] } },
 ]

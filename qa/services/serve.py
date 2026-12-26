@@ -6,7 +6,7 @@ It reads /scenario/data.json, which qa/smoke_services.py wrote, and answers:
 
     /simple/<p>/            PEP 691 JSON, with PEP 700 `upload-time`: what uv and pip need to apply a cutoff
     /pypi/<p>/json          PyPI's JSON API, and /pypi/<p>/<v>/json
-    /osv/v1/...             OSV `querybatch` and `vulns/<id>`
+    /osv/v1/...             OSV `querybatch`, `query` and `vulns/<id>`
     /epss                   EPSS scores
     /pypistats/..., /npm-downloads/...   download counts
     /changelogiq/v1/<eco>/bulk/packages/meta   `no_repository` for every name asked
@@ -165,14 +165,19 @@ def make_app(data: Mapping[str, Any], fallback: WsgiApp) -> WsgiApp:
     def not_found(start_response: Callable[..., Any]):
         return reply(start_response, "404 Not Found", {"message": "Not Found"})
 
+    def advisory_ids(query: dict[str, Any]) -> list[str]:
+        """The ids affecting the query's version, or every id of the package when it names none."""
+        package = query["package"]
+        name = canonical(package["name"]) if package["ecosystem"] == "PyPI" else package["name"]
+        by_version = data["osv"]["affected"].get(package["ecosystem"], {}).get(name, {})
+        if (version := query.get("version")) is not None:
+            return by_version.get(version, [])
+        return sorted({vuln_id for ids in by_version.values() for vuln_id in ids})
+
     def osv_querybatch(queries: list[dict[str, Any]]) -> dict[str, Any]:
-        affected = data["osv"]["affected"]
         results = []
         for query in queries:
-            package = query["package"]
-            ecosystem_names = affected.get(package["ecosystem"], {})
-            name = canonical(package["name"]) if package["ecosystem"] == "PyPI" else package["name"]
-            ids = ecosystem_names.get(name, {}).get(query["version"], [])
+            ids = advisory_ids(query)
             results.append(
                 {"vulns": [{"id": vuln_id, "modified": "2026-01-01T00:00:00Z"} for vuln_id in ids]} if ids else {}
             )
@@ -243,6 +248,11 @@ def make_app(data: Mapping[str, Any], fallback: WsgiApp) -> WsgiApp:
             queries = json.loads(environ["wsgi.input"].read(length))["queries"]
             record(environ, "osv", [query["package"]["name"] for query in queries])
             return reply(start_response, "200 OK", osv_querybatch(queries))
+        if path == "/osv/v1/query" and environ["REQUEST_METHOD"] == "POST":
+            query = json.loads(environ["wsgi.input"].read(int(environ.get("CONTENT_LENGTH") or 0)))
+            record(environ, "osv", [query["package"]["name"]])
+            vulns = [data["osv"]["vulns"][vuln_id] for vuln_id in advisory_ids(query)]
+            return reply(start_response, "200 OK", {"vulns": vulns})
         if match := re.fullmatch(r"/osv/v1/vulns/(.+)", path):
             vuln = data["osv"]["vulns"].get(match[1])
             return reply(start_response, "200 OK", vuln) if vuln else not_found(start_response)
