@@ -10,7 +10,8 @@ import typer
 from typer.testing import CliRunner
 
 import ossiq.settings
-from ossiq.cli import app, plan_options
+from ossiq.cli import app
+from ossiq.commands.shared import plan_options
 from ossiq.strategy.pyramid import UpdateStrategy
 
 runner = CliRunner()

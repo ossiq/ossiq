@@ -3,15 +3,13 @@
 import functools
 import importlib.metadata
 import logging
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import typer
 from rich.console import Console
 
-# A module import beside the name import below: tests redirect LEGACY_CONFIG_PATH at runtime.
 import ossiq.settings as settings_module
 from ossiq.clients import install_requests_cache, remove_legacy_cache
 from ossiq.commands.add import CommandAddOptions, command_add
@@ -20,21 +18,11 @@ from ossiq.commands.export import CommandExportOptions, command_export
 from ossiq.commands.html import CommandHtmlOptions, command_html
 from ossiq.commands.info import CommandInfoOptions, command_info
 from ossiq.commands.install import install_app, uninstall_app
-from ossiq.commands.plan import (
-    check_override_ignore_conflict,
-    check_strategy_override_ignore_conflict,
-    parse_override_specs,
-)
+from ossiq.commands.shared import StrategyOverrideOption, UpdateStrategyOption, error_boundary, resolve_strategy
 from ossiq.commands.status import CommandStatusOptions, command_status
 from ossiq.commands.update_context import CommandUpdateContextOptions, command_update_context
-from ossiq.commands.upgrade import (
-    command_upgrade,
-    command_upgrade_all,
-    command_upgrade_changelog,
-    command_upgrade_plan,
-    command_upgrade_start,
-)
-from ossiq.domain.exceptions import ApplicationError, InvalidConfiguration
+from ossiq.commands.upgrade_app import upgrade_all, upgrade_app, upgrade_plan
+from ossiq.domain.exceptions import InvalidConfiguration
 from ossiq.hook import main as hook_main
 from ossiq.mcp.server import serve as serve_mcp
 from ossiq.messages import (
@@ -50,8 +38,6 @@ from ossiq.messages import (
     ARGS_HELP_PROBE_RUNTIME,
     ARGS_HELP_SILENT,
     ARGS_HELP_STABILITY,
-    ERROR_UPGRADE_HOLD_NEEDS_REASON,
-    ERROR_UPGRADE_TO_PACKAGE,
     HELP_ADD_FORCE,
     HELP_ADD_FORMAT,
     HELP_ADD_PACKAGE_NAME,
@@ -65,167 +51,21 @@ from ossiq.messages import (
     HELP_HOOK_AGENT,
     HELP_IGNORE_PACKAGE,
     HELP_LAG_THRESHOULD,
-    HELP_OVERRIDE_PACKAGE,
     HELP_PACKAGE_NAME,
-    HELP_PIN_ALL,
     HELP_PRODUCTION_ONLY,
     HELP_REGISTRY_TYPE,
-    HELP_REWRITE_VERSIONS,
     HELP_SCHEMA_VERSION,
     HELP_STATUS_FULL,
-    HELP_STRATEGY_OVERRIDE,
     HELP_TEXT,
     HELP_UPDATE_CONTEXT_TO,
-    HELP_UPDATE_STRATEGY,
-    HELP_UPGRADE_ALL,
-    HELP_UPGRADE_ALL_YES,
-    HELP_UPGRADE_APP,
-    HELP_UPGRADE_CHANGELOG_WEB,
-    HELP_UPGRADE_FORMAT,
-    HELP_UPGRADE_INTERACTIVE,
-    HELP_UPGRADE_LIMIT,
-    HELP_UPGRADE_PACKAGE,
-    HELP_UPGRADE_SHOW_PROGRESS,
-    HELP_UPGRADE_SKIP_HOLD,
-    HELP_UPGRADE_SKIP_REASON,
-    HELP_UPGRADE_TEST_COMMAND,
-    HELP_UPGRADE_TO,
 )
-from ossiq.service.package import parse_package_spec
-from ossiq.service.update.models import PlanOptions
-from ossiq.service.upgrade import engine as upgrade_engine
-from ossiq.service.upgrade.view import UpgradeView
+from ossiq.service.package.prospective import parse_package_spec
 from ossiq.settings import Settings
-from ossiq.strategy.overrides import parse_overrides, parse_strategy
-from ossiq.strategy.pyramid import UpdateStrategy
 from ossiq.timeutil import cutoff_datetime_from_iso_date
 from ossiq.ui.system import show_error, show_settings
 
-# Declared once and reused by all six commands that accept a strategy. Hand-copied option
-# declarations were the reason a seventh command would have been easy to get subtly wrong.
-UpdateStrategyOption = Annotated[str, typer.Option("--update-strategy", help=HELP_UPDATE_STRATEGY)]
-StrategyOverrideOption = Annotated[list[str] | None, typer.Option("--strategy-override", help=HELP_STRATEGY_OVERRIDE)]
-RegistryTypeOption = Annotated[
-    Literal["npm", "pypi"] | None, typer.Option("--registry-type", "-r", help=HELP_REGISTRY_TYPE)
-]
-AllowPrereleaseOption = Annotated[
-    bool, typer.Option("--allow-prerelease", help="Include pre-release versions in drift calculations")
-]
-AllowPrereleasePackageOption = Annotated[
-    list[str] | None,
-    typer.Option("--allow-prerelease-package", help="Allow pre-release for a specific package (repeatable)"),
-]
-ProductionOption = Annotated[bool, typer.Option("--production", help=HELP_PRODUCTION_ONLY)]
-IgnoreOption = Annotated[list[str] | None, typer.Option("--ignore", "-i", help=HELP_IGNORE_PACKAGE)]
-PinAllOption = Annotated[bool, typer.Option("--pin-all", help=HELP_PIN_ALL)]
-RewriteVersionsOption = Annotated[bool, typer.Option("--rewrite-versions", help=HELP_REWRITE_VERSIONS)]
-OverrideOption = Annotated[list[str] | None, typer.Option("--override", help=HELP_OVERRIDE_PACKAGE)]
-AllowPartialOption = Annotated[bool, typer.Option("--allow-partial", help=HELP_ALLOW_PARTIAL)]
-
-
-def resolve_strategy(
-    update_strategy: str,
-    strategy_override: list[str] | None,
-    ignore: list[str] | None,
-) -> tuple[UpdateStrategy, tuple[tuple[str, UpdateStrategy], ...]]:
-    """Parse and validate a command's strategy options together.
-
-    The CLI boundary for `strategy/`'s pure parsers: turns their ValueError into
-    typer.BadParameter, and rejects a package that is both overridden and ignored.
-
-    Args:
-        update_strategy: Raw `--update-strategy` value.
-        strategy_override: Raw repeated `--strategy-override` values, or None.
-        ignore: Raw repeated `--ignore` values, or None.
-
-    Returns:
-        (run default tier, per-package override pairs).
-
-    Raises:
-        typer.BadParameter: On an unknown tier, a malformed override, or an override/ignore clash.
-    """
-    try:
-        default = parse_strategy(update_strategy)
-        overrides = parse_overrides(strategy_override)
-    except ValueError as exc:
-        raise typer.BadParameter(str(exc)) from exc
-    check_strategy_override_ignore_conflict(overrides, tuple(ignore or []))
-    return default, overrides
-
-
-def plan_options(
-    project_path: str,
-    registry_type: Literal["npm", "pypi"] | None,
-    allow_prerelease: bool,
-    allow_prerelease_package: list[str] | None,
-    production: bool,
-    update_strategy: str,
-    strategy_override: list[str] | None,
-    ignore: list[str] | None,
-    pin_all: bool,
-    rewrite_versions: bool,
-    override: list[str] | None,
-    allow_partial: bool,
-) -> PlanOptions:
-    """Validate the flags every planning command shares and build the options they plan with.
-
-    Raises:
-        typer.BadParameter: On an unknown registry or tier, a malformed `--override` or
-            `--strategy-override`, or a package that is both overridden and ignored.
-    """
-    if registry_type and registry_type.lower() not in ["npm", "pypi"]:
-        raise typer.BadParameter("Only `npm` and `pypi` allowed")
-    overrides = parse_override_specs(override)
-    check_override_ignore_conflict(overrides, tuple(ignore or []))
-    default_strategy, strategy_overrides = resolve_strategy(update_strategy, strategy_override, ignore)
-    return PlanOptions(
-        project_path=project_path,
-        registry_type=registry_type,
-        allow_prerelease=allow_prerelease,
-        allow_prerelease_packages=tuple(allow_prerelease_package or []),
-        production=production,
-        update_strategy=default_strategy,
-        strategy_overrides=strategy_overrides,
-        ignore_packages=tuple(ignore or []),
-        pin_all=pin_all,
-        rewrite_versions=rewrite_versions,
-        overrides=overrides,
-        allow_partial=allow_partial,
-    )
-
-
 app = typer.Typer()
 console = Console()
-
-
-@contextmanager
-def error_boundary(settings: Settings) -> Generator[None, None, None]:
-    """Catch domain and unexpected errors and show a Rich panel."""
-    try:
-        yield
-    except (typer.Exit, typer.Abort):
-        raise
-    except ApplicationError as exc:
-        if settings.traceback:
-            raise
-        # ApplicationError declares both as class attributes, so they're always present; the
-        # panel renders them as three parts where mcp/server.py uses exc.render()'s plain text.
-        show_error(str(exc), title=exc.title, hint=exc.hint)
-        raise typer.Exit(1) from None
-    except Exception as exc:
-        if settings.traceback:
-            raise
-        show_error(
-            f"{type(exc).__name__}: {exc}\n\n"
-            "ossiq hit an error it did not expect — this is likely a bug in ossiq, "
-            "not a problem with your project.",
-            title="Unexpected Error",
-            hint=(
-                "Re-run with --traceback to see where it failed, and please report it at "
-                "https://github.com/ossiq/ossiq/issues so it can be fixed."
-            ),
-        )
-        raise typer.Exit(1) from None
 
 
 app.add_typer(install_app, name="install")
@@ -791,285 +631,7 @@ def update_context(
         )
 
 
-upgrade_app = typer.Typer(name="upgrade", help=HELP_UPGRADE_APP, no_args_is_help=True)
 app.add_typer(upgrade_app, name="upgrade")
-
-UpgradeFormatOption = Annotated[Literal["console", "agent"], typer.Option("--format", "-f", help=HELP_UPGRADE_FORMAT)]
-UpgradeInteractiveOption = Annotated[bool, typer.Option("--interactive", help=HELP_UPGRADE_INTERACTIVE)]
-UpgradeToOption = Annotated[str | None, typer.Option("--to", help=HELP_UPGRADE_TO)]
-UpgradeShowProgressOption = Annotated[bool, typer.Option("--show-progress", help=HELP_UPGRADE_SHOW_PROGRESS)]
-
-
-def set_upgrade_progress(context: typer.Context, show_progress: bool) -> None:
-    """Make `upgrade` scan behind one spinner line, as every step scans again, unless asked for the step list."""
-    context.obj = context.obj.model_copy(update={"silent": not show_progress})
-
-
-def check_interactive(interactive: bool, output_format: str) -> None:
-    """A menu is for a person; an agent drives the subcommands."""
-    if interactive and output_format != "console":
-        raise typer.BadParameter("--interactive only works with --format console")
-
-
-@upgrade_app.command("plan")
-def upgrade_plan(
-    context: typer.Context,
-    project_path: Annotated[str, typer.Argument()] = ".",
-    registry_type: RegistryTypeOption = None,
-    allow_prerelease: AllowPrereleaseOption = False,
-    allow_prerelease_package: AllowPrereleasePackageOption = None,
-    production: ProductionOption = False,
-    update_strategy: UpdateStrategyOption = "standard",
-    strategy_override: StrategyOverrideOption = None,
-    ignore: IgnoreOption = None,
-    pin_all: PinAllOption = False,
-    rewrite_versions: RewriteVersionsOption = False,
-    override: OverrideOption = None,
-    allow_partial: AllowPartialOption = False,
-    package: Annotated[str | None, typer.Option("--package", help=HELP_UPGRADE_PACKAGE)] = None,
-    to: UpgradeToOption = None,
-    output_format: UpgradeFormatOption = "console",
-    show_progress: UpgradeShowProgressOption = False,
-):
-    """Show the steps an upgrade would take and what is held back. Changes and saves nothing."""
-    if to and package:
-        raise typer.BadParameter(ERROR_UPGRADE_TO_PACKAGE)
-    set_upgrade_progress(context, show_progress)
-    options = plan_options(
-        project_path,
-        registry_type,
-        allow_prerelease,
-        allow_prerelease_package,
-        production,
-        update_strategy,
-        strategy_override,
-        ignore,
-        pin_all,
-        rewrite_versions,
-        override,
-        allow_partial,
-    )
-    with error_boundary(context.obj):
-        command_upgrade_plan(context, options, output_format, to, package)
-
-
-@upgrade_app.command("start")
-def upgrade_start(
-    context: typer.Context,
-    project_path: Annotated[str, typer.Argument()] = ".",
-    registry_type: RegistryTypeOption = None,
-    allow_prerelease: AllowPrereleaseOption = False,
-    allow_prerelease_package: AllowPrereleasePackageOption = None,
-    production: ProductionOption = False,
-    update_strategy: UpdateStrategyOption = "standard",
-    strategy_override: StrategyOverrideOption = None,
-    ignore: IgnoreOption = None,
-    pin_all: PinAllOption = False,
-    rewrite_versions: RewriteVersionsOption = False,
-    override: OverrideOption = None,
-    allow_partial: AllowPartialOption = False,
-    package: Annotated[str | None, typer.Option("--package", help=HELP_UPGRADE_PACKAGE)] = None,
-    limit: Annotated[int | None, typer.Option("--limit", min=1, help=HELP_UPGRADE_LIMIT)] = None,
-    test_command: Annotated[str | None, typer.Option("--test-command", help=HELP_UPGRADE_TEST_COMMAND)] = None,
-    to: UpgradeToOption = None,
-    output_format: UpgradeFormatOption = "console",
-    interactive: UpgradeInteractiveOption = False,
-    show_progress: UpgradeShowProgressOption = False,
-):
-    """Queue the project's updates as steps, test the project, and show the first step."""
-    if to and package:
-        raise typer.BadParameter(ERROR_UPGRADE_TO_PACKAGE)
-    set_upgrade_progress(context, show_progress)
-    check_interactive(interactive, output_format)
-    options = plan_options(
-        project_path,
-        registry_type,
-        allow_prerelease,
-        allow_prerelease_package,
-        production,
-        update_strategy,
-        strategy_override,
-        ignore,
-        pin_all,
-        rewrite_versions,
-        override,
-        allow_partial,
-    )
-    with error_boundary(context.obj):
-        command_upgrade_start(
-            context,
-            options,
-            package=package,
-            limit=limit,
-            test_command=test_command,
-            output_format=output_format,
-            interactive=interactive,
-            to=to,
-        )
-
-
-@upgrade_app.command("all", help=HELP_UPGRADE_ALL)
-def upgrade_all(
-    context: typer.Context,
-    project_path: Annotated[str, typer.Argument()] = ".",
-    registry_type: RegistryTypeOption = None,
-    allow_prerelease: AllowPrereleaseOption = False,
-    allow_prerelease_package: AllowPrereleasePackageOption = None,
-    production: ProductionOption = False,
-    update_strategy: UpdateStrategyOption = "standard",
-    strategy_override: StrategyOverrideOption = None,
-    ignore: IgnoreOption = None,
-    pin_all: PinAllOption = False,
-    rewrite_versions: RewriteVersionsOption = False,
-    override: OverrideOption = None,
-    allow_partial: AllowPartialOption = False,
-    package: Annotated[str | None, typer.Option("--package", help=HELP_UPGRADE_PACKAGE)] = None,
-    limit: Annotated[int | None, typer.Option("--limit", min=1, help=HELP_UPGRADE_LIMIT)] = None,
-    test_command: Annotated[str | None, typer.Option("--test-command", help=HELP_UPGRADE_TEST_COMMAND)] = None,
-    to: UpgradeToOption = None,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help=HELP_UPGRADE_ALL_YES)] = False,
-    output_format: UpgradeFormatOption = "console",
-    show_progress: UpgradeShowProgressOption = False,
-):
-    """Upgrade every step in turn: install it, test it, keep it or put it back."""
-    if to and package:
-        raise typer.BadParameter(ERROR_UPGRADE_TO_PACKAGE)
-    set_upgrade_progress(context, show_progress)
-    options = plan_options(
-        project_path,
-        registry_type,
-        allow_prerelease,
-        allow_prerelease_package,
-        production,
-        update_strategy,
-        strategy_override,
-        ignore,
-        pin_all,
-        rewrite_versions,
-        override,
-        allow_partial,
-    )
-    with error_boundary(context.obj):
-        command_upgrade_all(
-            context,
-            options,
-            package=package,
-            limit=limit,
-            test_command=test_command,
-            output_format=output_format,
-            yes=yes,
-            to=to,
-        )
-
-
-@upgrade_app.command("changelog")
-def upgrade_changelog(
-    context: typer.Context,
-    project_path: Annotated[str, typer.Argument()] = ".",
-    web: Annotated[bool, typer.Option("--web", help=HELP_UPGRADE_CHANGELOG_WEB)] = False,
-    output_format: UpgradeFormatOption = "console",
-):
-    """Read the current step's changelog from changelog IQ, whole."""
-    with error_boundary(context.obj):
-        command_upgrade_changelog(context, project_path, web, output_format)
-
-
-@upgrade_app.command("skip")
-def upgrade_skip(
-    context: typer.Context,
-    project_path: Annotated[str, typer.Argument()] = ".",
-    reason: Annotated[str | None, typer.Option("--reason", help=HELP_UPGRADE_SKIP_REASON)] = None,
-    hold: Annotated[bool, typer.Option("--hold", help=HELP_UPGRADE_SKIP_HOLD)] = False,
-    output_format: UpgradeFormatOption = "console",
-    show_progress: UpgradeShowProgressOption = False,
-):
-    """Leave this step out, rolling it back first if it was applied, and show the next one."""
-    if hold and not reason:
-        raise typer.BadParameter(ERROR_UPGRADE_HOLD_NEEDS_REASON)
-    set_upgrade_progress(context, show_progress)
-    with error_boundary(context.obj):
-        command_upgrade(
-            context,
-            lambda env, path: upgrade_engine.skip(env, path, reason, hold=hold),
-            project_path,
-            output_format,
-        )
-
-
-@upgrade_app.command("status")
-def upgrade_status(
-    context: typer.Context,
-    project_path: Annotated[str, typer.Argument()] = ".",
-    output_format: UpgradeFormatOption = "console",
-    interactive: UpgradeInteractiveOption = False,
-    show_progress: UpgradeShowProgressOption = False,
-):
-    """Show the current step, and with --interactive carry on from there."""
-    set_upgrade_progress(context, show_progress)
-    check_interactive(interactive, output_format)
-    with error_boundary(context.obj):
-        command_upgrade(context, upgrade_engine.status, project_path, output_format, interactive=interactive)
-
-
-@upgrade_app.command("continue")
-def upgrade_continue(
-    context: typer.Context,
-    project_path: Annotated[str, typer.Argument()] = ".",
-    output_format: UpgradeFormatOption = "console",
-    interactive: UpgradeInteractiveOption = False,
-    show_progress: UpgradeShowProgressOption = False,
-):
-    """Keep the applied step and show the next one, or show the pending one; --interactive carries on from there."""
-    set_upgrade_progress(context, show_progress)
-    check_interactive(interactive, output_format)
-    with error_boundary(context.obj):
-        command_upgrade(context, upgrade_engine.accept, project_path, output_format, interactive=interactive)
-
-
-def add_session_command(name: str, run: Callable[..., UpgradeView], summary: str, *, scans: bool) -> None:
-    """Register an `upgrade` subcommand that takes the project path and the output format.
-
-    Args:
-        name: The subcommand.
-        run: The engine function it calls.
-        summary: Its help text.
-        scans: Whether it plans the project, and so takes `--show-progress`.
-    """
-
-    def command(
-        context: typer.Context,
-        project_path: Annotated[str, typer.Argument()] = ".",
-        output_format: UpgradeFormatOption = "console",
-    ) -> None:
-        with error_boundary(context.obj):
-            command_upgrade(context, run, project_path, output_format)
-
-    def scanning_command(
-        context: typer.Context,
-        project_path: Annotated[str, typer.Argument()] = ".",
-        output_format: UpgradeFormatOption = "console",
-        show_progress: UpgradeShowProgressOption = False,
-    ) -> None:
-        set_upgrade_progress(context, show_progress)
-        command(context, project_path, output_format)
-
-    handler = scanning_command if scans else command
-    handler.__doc__ = summary
-    upgrade_app.command(name)(handler)
-
-
-add_session_command("apply", upgrade_engine.apply, "Install the current step, then run the test command.", scans=True)
-add_session_command("test", upgrade_engine.run_tests, "Run the test command again on the applied step.", scans=False)
-add_session_command(
-    "rollback",
-    upgrade_engine.rollback,
-    "Undo the applied step and show it again, to choose once more.",
-    scans=True,
-)
-add_session_command("finish", upgrade_engine.finish, "Stop here and keep what is installed.", scans=False)
-add_session_command(
-    "abort", upgrade_engine.abort, "Put the project files back as they were at start, and end the session.", scans=False
-)
 
 
 def deprecated_alias(old: str, new: str, run: Callable[..., None]) -> Callable[..., None]:
