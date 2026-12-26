@@ -69,7 +69,7 @@ dependencies = [
   "pyyaml>=6.0.3",
   # Round-trip edits of pnpm-workspace.yaml that keep comments (pnpm/writer.py).
   "ruamel-yaml>=0.19.1",
-  # Round-trip edits of the user's pyproject.toml that keep comments and layout (api_uv.py).
+  # Round-trip edits of the user's pyproject.toml that keep comments and layout (package_managers/uv/writer.py).
   "tomlkit>=0.15.1",
   # Checks npm's registry signature on a scoped package, to tell a public mirror from a private registry.
   "cryptography >= 43.0.0",

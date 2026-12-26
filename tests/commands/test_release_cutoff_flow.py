@@ -19,7 +19,7 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from ossiq.adapters.package_managers.api_uv import exemption_instant
+from ossiq.adapters.package_managers.uv.writer import exemption_instant
 from ossiq.cli import app
 from ossiq.messages import WARNING_OVERRIDE_PAST_RELEASE_CUTOFF
 from ossiq.service.upgrade import store
