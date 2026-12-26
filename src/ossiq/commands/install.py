@@ -590,7 +590,8 @@ def hooks(
         typer.echo("--via and --dev cannot be combined: --dev always runs your checkout through uv.", err=True)
         raise typer.Exit(1)
     runner = via or detect_runner(Path(sys.executable), getattr(sys, "frozen", False), shutil.which("uvx") is not None)
-    command = resolve_invocation(runner, dev).skill_command
+    # A hook runs before every command, against a timeout: a checkout must not rebuild each time, as skills do.
+    command = f"uv run --project {shlex.quote(dev)} ossiq" if dev else resolve_invocation(runner).skill_command
     for name in targets:
         path = HOOK_INSTALLERS[name](Path(project_path), f"{command} hook --agent {name}")
         typer.echo(f"installed the ossiq hook for {name}: {path}")

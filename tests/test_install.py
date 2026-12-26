@@ -545,6 +545,15 @@ def test_install_hooks_registers_each_agent_once_and_keeps_other_hooks(tmp_path)
     assert "/hooks" in result.output
 
 
+def test_install_hooks_from_a_dev_checkout_never_rebuilds_it(tmp_path):
+    result = CliRunner().invoke(app, ["install", "hooks", "claude", str(tmp_path), "--dev", "/src/ossiq"])
+
+    assert result.exit_code == 0, result.output
+    settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
+    (group,) = settings["hooks"]["PreToolUse"]
+    assert group["hooks"][0]["command"] == "uv run --project /src/ossiq ossiq hook --agent claude"
+
+
 def test_install_hooks_refuses_an_unknown_agent(tmp_path):
     result = CliRunner().invoke(app, ["install", "hooks", "cursor", str(tmp_path)])
 
