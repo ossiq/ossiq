@@ -17,6 +17,7 @@ from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import VersionBlocks
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.update_plan import RecommendationReason
+from ossiq.risk.triage import is_exploitable
 from ossiq.solver.driver import ConflictSet
 from ossiq.solver.driver_glucose import GlucoseDriver
 from ossiq.solver.encoder import ConstraintEncoder
@@ -39,6 +40,7 @@ class TransitiveRecord(Protocol):
     version_constraint: str | None
     constraint_info: ConstraintSource
     cve: list[CVE]
+    package_advisories: list[CVE]
     version_age_days: int | None
     all_constraints: list[str]
 
@@ -458,6 +460,7 @@ def solve_direct(
     rewrite_pinned: bool = False,
     release_cutoff: ReleaseCutoff | None = None,
     version_blocks: VersionBlocks | None = None,
+    cves_by_package: dict[str, tuple[CVE, ...]] | None = None,
 ) -> SolverOutput:
     """Run HPDR solver over direct dependencies.
 
@@ -491,6 +494,7 @@ def solve_direct(
         deps,
         registry,
         engine_context,
+        cves_by_package=cves_by_package,
         prereleases=prereleases,
         allow_deprecated=allow_deprecated,
         now=_now,
@@ -563,7 +567,12 @@ def solve_transitive(
     unique_records = list({r.package_name: r for r in transitive_records}.values())
 
     # 2. Each package's advisories; SolvablePool judges every candidate against them.
-    cves_by_package: dict[str, tuple[CVE, ...]] = {r.package_name: tuple(r.cve) for r in unique_records if r.cve}
+    # shortcut: a transitive pick ignores advisories under the noise floor; the plan's open_cves names them.
+    cves_by_package: dict[str, tuple[CVE, ...]] = {
+        r.package_name: judged
+        for r in unique_records
+        if (judged := (*r.cve, *(cve for cve in r.package_advisories if is_exploitable(cve))))
+    }
 
     # 3. Convert to DepLike-compatible adapters.
     deps: list[TransitiveDependency] = [
@@ -601,5 +610,5 @@ def solve_transitive(
             keyed_overrides=True,
         )
     # Held packages never had a pick, so they cannot collide with requires-consistency drops.
-    holds = cve_holds(problem, output.recommendations, vulnerable=cves_by_package.keys())
+    holds = cve_holds(problem, output.recommendations, vulnerable={r.package_name for r in unique_records if r.cve})
     return dataclasses.replace(output, rejected={**holds, **output.rejected})

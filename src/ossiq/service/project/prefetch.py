@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
-from itertools import chain
+from typing import Any
 from urllib.parse import urlsplit
 
 from packaging.version import InvalidVersion
@@ -300,32 +300,30 @@ def cve_fix_age_days(
     return None
 
 
-def aggregate_cve_ids(cve_map: dict[tuple[str, str], set[CVE]]) -> dict[str, set[str]]:
-    """Map each primary CVE ID to a set of itself and all its alias IDs."""
-    return {cve.id: {cve.id} | set(cve.cve_ids)
-            for cves in cve_map.values() for cve in cves}  # fmt: off
+def cve_ids_of(cve: CVE) -> tuple[str, ...]:
+    return (cve.id, *cve.cve_ids)
+
+
+def fetch_epss_scores(
+    epss_client: EpssApiFirstOrg, *cve_maps: Mapping[Any, Iterable[CVE]]
+) -> SourceFetch[dict[str, float]]:
+    """Fetch the scores of every CVE id and alias in *cve_maps*, asking about each once."""
+    ids = {i for cve_map in cve_maps for cves in cve_map.values() for cve in cves for i in cve_ids_of(cve)}
+    return epss_client.get_epss_batch(ids) if ids else SourceFetch({})
+
+
+def highest_epss(cve: CVE, scores: Mapping[str, float]) -> float | None:
+    """The highest score among the CVE's id and aliases, or None when none is scored."""
+    return max((scores[i] for i in cve_ids_of(cve) if i in scores), default=None)
 
 
 def enrich_cves_with_epss_and_fix_age(
     cve_map: dict[tuple[str, str], set[CVE]],
-    epss_client: EpssApiFirstOrg,
+    scores: Mapping[str, float],
     registry: AbstractPackageRegistryApi,
     now: datetime | None,
-) -> SourceFetch[dict[tuple[str, str], set[CVE]]]:
-    """Return a copy of cve_map with EPSS scores and fix-release ages populated.
-
-    Returns:
-        The enriched map, and whether the EPSS source delivered. An unscored CVE and an
-        unreachable first.org both leave `epss` None, so the status is what separates them.
-    """
-    if not cve_map:
-        return SourceFetch({})
-
-    cve_backlink = aggregate_cve_ids(cve_map)
-    cve_ids = set(chain.from_iterable(cve_backlink.values()))
-    epss_fetch = epss_client.get_epss_batch(cve_ids)
-    epss_scores = epss_fetch.data
-
+) -> dict[tuple[str, str], set[CVE]]:
+    """Return a copy of cve_map with EPSS scores and fix-release ages populated."""
     release_cache: dict[str, tuple[PackageVersion, ...]] = {}
     enriched_map: dict[tuple[str, str], set[CVE]] = {}
 
@@ -340,24 +338,21 @@ def enrich_cves_with_epss_and_fix_age(
                     release_cache[package_name] = ()
             releases = release_cache[package_name]
 
-        enriched_cves = set()
-        for cve in cves:
-            # Cleanly gather EPSS scores for the CVE and its aliases
-            aliases = cve_backlink.get(cve.id, set())
-            cve_epss_scores = [epss_scores[aid] for aid in aliases if aid in epss_scores]
-            max_epss = max(cve_epss_scores) if cve_epss_scores else None
-
-            enriched_cves.add(
-                replace(
-                    cve,
-                    epss=max_epss,
-                    fix_age_days=cve_fix_age_days(cve, installed_version, releases, registry, now),
-                )
+        enriched_map[(package_name, installed_version)] = {
+            replace(
+                cve,
+                epss=highest_epss(cve, scores),
+                fix_age_days=cve_fix_age_days(cve, installed_version, releases, registry, now),
             )
+            for cve in cves
+        }
 
-        enriched_map[(package_name, installed_version)] = enriched_cves
+    return enriched_map
 
-    return SourceFetch(enriched_map, epss_fetch.status)
+
+def enrich_advisories_with_epss(advisories: dict[str, set[CVE]], scores: Mapping[str, float]) -> dict[str, set[CVE]]:
+    """Return a copy of the package advisories with EPSS scores; fix ages belong to installed versions only."""
+    return {key: {replace(cve, epss=highest_epss(cve, scores)) for cve in cves} for key, cves in advisories.items()}
 
 
 def package_meta(payload: object) -> PackageMeta | None:

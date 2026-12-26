@@ -268,6 +268,10 @@ class ScanRecord:
     """Build evidence behind the installed release, and whether it breaks the configured policy.
     Written only by service.project.provenance.populate_provenance; None before that step has run."""
 
+    package_advisories: list[CVE] = field(default_factory=list)
+    """Every advisory the package has, whatever version it affects: what a target release is judged by.
+    Empty when nothing newer exists or the package is not asked about."""
+
     @property
     def identity_name(self) -> str:
         """The manifest key this record answers for — `dependency_name`, else `package_name`.
@@ -281,6 +285,12 @@ class ScanRecord:
     def display_name(self) -> str:
         """How to name this record to a human — see domain.common.display_package_name."""
         return display_package_name(self.package_name, self.dependency_name)
+
+    @property
+    def known_advisories(self) -> list[CVE]:
+        """The installed version's CVEs plus the package's other advisories: what judges another release."""
+        installed = {cve.id for cve in self.cve}
+        return [*self.cve, *(cve for cve in self.package_advisories if cve.id not in installed)]
 
 
 @dataclass
@@ -305,6 +315,8 @@ class PrefetchedData:
     field here; `leave_out_unavailable` takes it out of the scan."""
     private_names: PrivateNames = field(default_factory=PrivateNames)
     """Which packages stayed off which public service in this prefetch, so `build_records` can say so."""
+    advisories: dict[str, set[CVE]] = field(default_factory=dict)
+    """Package name -> every advisory it has, asked only for packages with a newer release."""
 
 
 @dataclass

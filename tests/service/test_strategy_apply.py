@@ -192,6 +192,59 @@ class TestBuildCandidates:
         assert by_version["1.2.0"].has_cve is False
 
 
+def advisory(advisory_id: str, *versions: str, epss: float | None = 0.5) -> CVE:
+    return CVE(
+        id=advisory_id,
+        cve_ids=(),
+        source=CveDatabase.OSV,
+        package_name="pkg",
+        package_registry=ProjectPackagesRegistry.PYPI,
+        summary="bad",
+        severity=Severity.HIGH,
+        affected_versions=versions,
+        affected_ranges=(),
+        published=None,
+        link="https://example.test",
+        epss=epss,
+    )
+
+
+class TestBuildCandidatesAgainstPackageAdvisories:
+    """A target is judged by every advisory of the package, not only the installed version's."""
+
+    def build(self, installed: list[CVE], others: list[CVE]):
+        registry = make_registry({"pkg": [pv("1.1.0"), pv("1.2.0")]})
+        record = make_record("pkg", "1.0.0")
+        record.cve = installed
+        record.package_advisories = others
+        return build_candidates(record, list(registry.package_versions("pkg")), registry, now=NOW)
+
+    def test_a_release_with_a_new_exploitable_cve_is_not_clear(self) -> None:
+        built = self.build([advisory("OLD", "1.0.0")], [advisory("NEW", "1.1.0")])
+
+        assert {c.version: c.has_cve for c in built.candidates} == {"1.1.0": True, "1.2.0": False}
+
+    def test_a_clean_package_is_not_moved_onto_a_cve(self) -> None:
+        built = self.build([], [advisory("NEW", "1.2.0")])
+
+        assert [c.version for c in built.candidates] == ["1.1.0"]
+        assert [r.version for r in built.rejected] == ["1.2.0"]
+
+    def test_a_malicious_release_is_rejected_whatever_its_score(self) -> None:
+        built = self.build([advisory("OLD", "1.0.0")], [advisory("MAL-1", "1.2.0", epss=0.0)])
+
+        assert [c.version for c in built.candidates] == ["1.1.0"]
+        assert "malicious" in built.rejected[0].reason
+
+    def test_a_low_score_advisory_only_marks_the_release(self) -> None:
+        built = self.build([advisory("OLD", "1.0.0")], [advisory("LOW", "1.1.0", epss=0.001)])
+
+        assert {c.version: (c.has_cve, c.adds_advisory) for c in built.candidates} == {
+            "1.1.0": (False, True),
+            "1.2.0": (False, False),
+        }
+
+
 class TestBuildCandidatesRejections:
     """A release that clears the structural pre-filter but fails validator is recorded as a
     RejectedCandidate instead of silently disappearing (item #6)."""

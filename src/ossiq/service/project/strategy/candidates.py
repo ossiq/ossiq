@@ -9,6 +9,7 @@ from ossiq.domain.common import RUNG_ORDER, RecommendationRung, RejectedCandidat
 from ossiq.domain.policy import Policy, PolicyRule
 from ossiq.domain.version import PackageVersion
 from ossiq.risk.maintenance import DEPRECATION_NONE
+from ossiq.risk.triage import is_exploitable
 from ossiq.service.project.ladder import classify_rung as ladder_classify_rung
 from ossiq.service.project.ladder import installable_releases
 from ossiq.service.project.models import ScanRecord
@@ -17,7 +18,7 @@ from ossiq.service.project.strategy.rejections import describe_rejection, peer_h
 from ossiq.service.update_impact.simulate import DirectUpdateImpact
 from ossiq.solver.ports import RegistryReader
 from ossiq.solver.version_matchers import cve_affects_version, major_key
-from ossiq.strategy.motive import PackageFacts, is_qualifying_score
+from ossiq.strategy.motive import PackageFacts
 from ossiq.strategy.targeting import Candidate, StrategySelection
 from ossiq.timeutil import age_days_from_iso, parse_iso_datetime
 
@@ -27,7 +28,8 @@ def facts_from_record(record: ScanRecord) -> PackageFacts:
     return PackageFacts(
         package_name=record.package_name,
         installed_version=record.installed_version,
-        cve_epss_scores=tuple(cve.epss for cve in record.cve),
+        # Malware counts as unscored, so a low score cannot hide it.
+        cve_epss_scores=tuple(None if cve.is_malware else cve.epss for cve in record.cve),
         maintenance_state=record.maintenance.state if record.maintenance else None,
         is_registry_deprecated=record.is_installed_deprecated,
         deprecation_strength=record.deprecation.strength if record.deprecation else DEPRECATION_NONE,
@@ -87,8 +89,11 @@ def build_candidates(
             they empty the ladder.
         policy: Read only for its cooldown waivers, which tag a candidate `cooldown_waived`.
     """
-    # Mirrors the EXPLOITABLE_CVE motive: EPSS at or above the noise threshold, or unscored.
-    qualifying_cves = [cve for cve in record.cve if is_qualifying_score(cve.epss)]
+    # Mirrors the EXPLOITABLE_CVE motive: malware, EPSS at or above the noise threshold, or unscored.
+    qualifying_cves = [cve for cve in record.known_advisories if is_exploitable(cve)]
+    installed_ids = {cve.id for cve in record.cve}
+    installed_exploitable = any(map(is_exploitable, record.cve))
+    new_advisories = [cve for cve in record.known_advisories if cve.id not in installed_ids]
     installed_major = major_key(record.installed_version, registry.package_registry)
     transitive_by_name = transitive_by_name or {}
 
@@ -113,10 +118,23 @@ def build_candidates(
             rejected_by_rung[rung] = RejectedCandidate(version=pv.version, reason=gate_reason)
             continue
 
+        hits = [cve for cve in qualifying_cves if cve_affects_version(cve, pv.version)]
+        # Malware is never a target; a package with nothing exploitable is not moved onto something that is.
+        malware = next((cve for cve in hits if cve.is_malware), None)
+        if malware is not None or (hits and not installed_exploitable):
+            why = (
+                f"it is malicious ({malware.id})"
+                if malware
+                else f"it carries {hits[0].id}, which the installed version does not"
+            )
+            rejected_by_rung[rung] = RejectedCandidate(version=pv.version, reason=why)
+            continue
+
         candidate = Candidate(
             version=pv.version,
             rung=rung,
-            has_cve=any(cve_affects_version(cve, pv.version) for cve in qualifying_cves),
+            has_cve=bool(hits),
+            adds_advisory=any(cve_affects_version(cve, pv.version) for cve in new_advisories),
             age_days=age_days_from_iso(pv.published_date_iso, now=now),
             published_at=parse_iso_datetime(pv.published_date_iso),
             cooldown_waived=policy is not None and policy.waives(PolicyRule.COOLDOWN, record.package_name, pv.version),

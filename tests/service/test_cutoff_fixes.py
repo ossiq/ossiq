@@ -1,5 +1,6 @@
 """CVE fixes the package manager's release cutoff refuses: found once, offered as one exemption each."""
 
+import dataclasses
 from datetime import UTC, datetime
 
 from ossiq.domain.common import ProjectPackagesRegistry
@@ -40,9 +41,10 @@ def advisory(cve_id: str = "GHSA-6q48-6c7w-9gw2", epss: float | None = None, fix
     )
 
 
-def annotate(*cves: CVE, releases=RELEASES, cutoff: ReleaseCutoff | None = CUTOFF, blocked=None):
+def annotate(*cves: CVE, releases=RELEASES, cutoff: ReleaseCutoff | None = CUTOFF, blocked=None, others=()):
     record = make_record("certifi", "2026.7.22")
     record.cve = list(cves)
+    record.package_advisories = list(others)
     annotate_cutoff_held_fixes(
         [record],
         make_registry({"certifi": releases}),
@@ -70,6 +72,18 @@ class TestAnnotateCutoffHeldFixes:
 
     def test_a_suppressed_cve_never_asks_to_lift_a_cutoff(self) -> None:
         assert annotate(advisory(epss=0.001)) is None
+
+    def test_malware_counts_whatever_its_score(self) -> None:
+        assert annotate(advisory("MAL-1", epss=0.0)) is not None
+
+    def test_a_malicious_release_is_never_offered_as_the_fix(self) -> None:
+        malware = dataclasses.replace(
+            advisory("MAL-2", epss=0.0), affected_versions=("2026.10.18",), affected_ranges=()
+        )
+
+        fix = annotate(advisory(), others=[malware])
+
+        assert fix is not None and fix.version == "2026.11.20"
 
     def test_a_fix_the_cutoff_admits_needs_no_exemption(self) -> None:
         assert annotate(advisory(fixed="2026.8.1")) is None

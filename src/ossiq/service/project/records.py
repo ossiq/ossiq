@@ -139,6 +139,7 @@ def scan_record(
     remote_deprecation: DeprecationEvidence | None = None,
     is_private: bool = False,
     repository_withheld: bool = False,
+    package_advisories: set[CVE] | None = None,
 ) -> ScanRecord:
     """
     Factory to generate ScanRecord instances
@@ -230,6 +231,7 @@ def scan_record(
         # Kept even when the registry no longer lists the installed release: a vetting registry often
         # blocks a release because of its advisories, and the lockfile still installs it.
         cve=list(prefetched_cves),
+        package_advisories=sorted(package_advisories or (), key=lambda cve: cve.id),
         is_optional_dependency=is_optional_dependency,
         dependency_path=dependency_path,
         version_constraint=version_constraint,
@@ -344,6 +346,7 @@ def build_records(
             remote_deprecation=verdict_deprecation(remote, dep.canonical_name),
             is_private=prefetched.private_names.covers(dep.canonical_name),
             repository_withheld=prefetched.private_names.holds_back(EgressService.CHANGELOG_IQ, dep.canonical_name),
+            package_advisories=prefetched.advisories.get(prefetched.packages_info[dep.canonical_name].name),
         )
         for dep in descriptors
     ]

@@ -90,6 +90,9 @@ def next_action_label(record: ScanRecord, *, provenance: bool = True, cutoff_fix
     diff_index = record.versions_diff_index.diff_index
     state = record.maintenance.state if record.maintenance is not None else None
 
+    # Malicious code has no exploit score to wait for: move off it, or leave the package.
+    if any(cve.is_malware for cve in record.cve):
+        return UPDATE_IMMEDIATELY if has_writable_upgrade(record) else FIND_ALTERNATIVE
     has_active_cve = bool(record.cve) and record.epss is not None and record.epss >= EPSS_EXPLOIT_THRESHOLD
     # A fix the release cutoff refuses is still one to check: the user can exempt that release.
     if has_active_cve or (cutoff_fixes and record.cutoff_held_fix is not None):

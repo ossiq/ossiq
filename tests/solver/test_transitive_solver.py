@@ -30,6 +30,8 @@ class _FakeCVE:
     affected_versions: tuple[str, ...]
     affected_ranges: tuple[AffectedRange, ...] = ()
     package_registry: ProjectPackagesRegistry = ProjectPackagesRegistry.PYPI
+    epss: float | None = None
+    is_malware: bool = False
 
 
 @dataclass
@@ -43,6 +45,7 @@ class _FakeRecord:
     cve: list[Any]
     version_age_days: int | None
     all_constraints: list[str] = field(default_factory=list)
+    package_advisories: list[Any] = field(default_factory=list)
 
 
 def _rec(
@@ -211,6 +214,15 @@ class TestSolveTransitiveCVE:
         )
         result = solve_transitive([record], registry, {})
         assert result.recommendations == {}
+
+
+class TestSolveTransitiveAgainstPackageAdvisories:
+    def test_a_release_with_a_new_exploitable_cve_is_not_picked(self) -> None:
+        registry = _make_registry({"vuln-pkg": [_pv("1.0.0"), _pv("1.1.0"), _pv("1.2.0")]})
+        record = _rec("vuln-pkg", "1.0.0", cve_affected=["1.0.0"], age_days=100)
+        record.package_advisories = [_FakeCVE(affected_versions=("1.2.0",))]
+
+        assert solve_transitive([record], registry, {}).recommendations == {"vuln-pkg": "1.1.0"}
 
 
 class TestSolveTransitiveVeryFresh:

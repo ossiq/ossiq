@@ -37,6 +37,8 @@ class Candidate:
     has_cve: bool
     """Affected by a CVE that qualifies as UpdateMotive.EXPLOITABLE_CVE (at/above the noise
     floor, or unscored)."""
+    adds_advisory: bool = False
+    """Affected by an advisory, of any score, that the installed version does not carry."""
     age_days: int | None = None
     """Days since this release was published, or None when the registry gave no publish date."""
     published_at: datetime | None = None
@@ -273,6 +275,11 @@ def select_target(
         within_base = [c for c in clear if RUNG_ORDER[c.rung] <= RUNG_ORDER[MAX_REACH[strategy]]]
         stay = [] if UpdateMotive.END_OF_LIFE in admitted else within_base
         pick = (stay or clear or in_reach)[-1]
+
+    # A preference only: never leave the pick's rung to avoid a low-score advisory.
+    if pick.adds_advisory and not pick.has_cve:
+        if same := [c for c in clear if c.rung == pick.rung and not c.adds_advisory]:
+            pick = same[0] if strategy in MINIMAL_DIFF_TIERS else same[-1]
 
     escalation: str | None = None
     # Withheld when no reachable version is CVE-clear: widening the range would then write a

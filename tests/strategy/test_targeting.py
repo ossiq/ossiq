@@ -497,3 +497,25 @@ def test_the_latest_tier_needs_no_authorization_to_widen() -> None:
 
     assert selection.requires_widening is True
     assert selection.widening_authorized is False
+
+
+def test_a_release_on_the_same_rung_that_adds_no_advisory_is_preferred() -> None:
+    facts = make_facts(cve_epss_scores=(0.5,))
+    candidates = [
+        Candidate("1.1.0", IN_RANGE, has_cve=False, adds_advisory=True),
+        Candidate("1.2.0", IN_RANGE, has_cve=False),
+        Candidate("1.3.0", IN_RANGE, has_cve=False, adds_advisory=True),
+    ]
+
+    assert select_target(facts, UpdateStrategy.SECURITY, candidates).target_version == "1.2.0"
+    assert select_target(facts, UpdateStrategy.STANDARD, candidates).target_version == "1.2.0"
+
+
+def test_a_low_score_advisory_never_widens_the_range() -> None:
+    facts = make_facts(cve_epss_scores=(0.5,))
+    candidates = [
+        Candidate("1.1.0", IN_RANGE, has_cve=False, adds_advisory=True),
+        Candidate("2.0.0", LATEST, has_cve=False),
+    ]
+
+    assert select_target(facts, UpdateStrategy.SECURITY, candidates).target_version == "1.1.0"

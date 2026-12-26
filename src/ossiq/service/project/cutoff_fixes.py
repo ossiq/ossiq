@@ -12,10 +12,10 @@ from ossiq.domain.cve import CVE
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.provenance import VersionBlocks
 from ossiq.domain.release_cutoff import ReleaseCutoff
+from ossiq.risk.triage import is_exploitable
 from ossiq.service.project.models import ScanRecord
 from ossiq.solver.universe import filter_eligible_versions
 from ossiq.solver.version_matchers import cve_affects_version
-from ossiq.strategy.motive import is_qualifying_score
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY
 from ossiq.timeutil import parse_iso_datetime
 
@@ -75,7 +75,7 @@ def annotate_cutoff_held_fixes(
     if cutoff is None or cutoff.exception_setting is None:
         return
     for record in records:
-        cves = [cve for cve in record.cve if is_qualifying_score(cve.epss)]
+        cves = [cve for cve in record.cve if is_exploitable(cve)]
         if not cves:
             continue
         # shortcut: only the newest CANDIDATE_CAP releases are searched, so a package with more
@@ -93,7 +93,8 @@ def annotate_cutoff_held_fixes(
             )
             if registry.compare_versions(pv.version, record.installed_version) > 0
         ]
-        clear = [pv for pv in newer if not any(cve_affects_version(cve, pv.version) for cve in cves)]
+        barred = [cve for cve in record.known_advisories if is_exploitable(cve)]
+        clear = [pv for pv in newer if not any(cve_affects_version(cve, pv.version) for cve in barred)]
         if not clear or any(
             cutoff.admits(record.package_name, parse_iso_datetime(pv.published_date_iso), pv.version) for pv in clear
         ):

@@ -5,7 +5,14 @@ import time
 from datetime import datetime
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
-from ossiq.domain.common import DataCompleteness, DataSourceStatus, FetchDiagnostics, ScanStep, SourceFetch
+from ossiq.domain.common import (
+    DataCompleteness,
+    DataSourceStatus,
+    FetchDiagnostics,
+    ScanStep,
+    SourceFetch,
+    combine_statuses,
+)
 from ossiq.domain.package import Package
 from ossiq.domain.prereleases import NO_PRERELEASES, Prereleases
 from ossiq.domain.privacy import EgressService, PrivateNames
@@ -13,7 +20,9 @@ from ossiq.domain.repository import PackageMeta
 from ossiq.service.project.mirrors import confirm_mirrored, with_served_routes
 from ossiq.service.project.models import DependencyDescriptor, PrefetchedData
 from ossiq.service.project.prefetch import (
+    enrich_advisories_with_epss,
     enrich_cves_with_epss_and_fix_age,
+    fetch_epss_scores,
     prefetch_package_meta,
     prefetch_packages_info,
     prefetch_remote_maintenance,
@@ -147,16 +156,28 @@ def prefetch_scan_data(
     )
     progress.on_step_start(ScanStep.VULNERABILITIES)
     cve_fetch = sources.cve_database.get_cves_batch(unique_packages)
-    finish(ScanStep.VULNERABILITIES, cve_fetch)
+    # A recommendation is judged by what affects the target, so packages that can move are asked about whole.
+    movable = {
+        package.name: package
+        for package, version in unique_packages
+        if package.latest_version and package.latest_version != version
+    }
+    advisory_fetch = sources.cve_database.get_package_advisories([movable[name] for name in sorted(movable)])
+    finish(
+        ScanStep.VULNERABILITIES,
+        SourceFetch(
+            cve_fetch.data,
+            # Nothing asked is not an answer: it would turn an unreachable OSV into a partial one.
+            combine_statuses([cve_fetch.status, *([advisory_fetch.status] if movable else [])]),
+            cve_fetch.diagnostics.merge(advisory_fetch.diagnostics),
+        ),
+    )
 
     progress.on_step_start(ScanStep.EPSS)
-    epss_fetch = enrich_cves_with_epss_and_fix_age(
-        cve_fetch.data,
-        sources.epss_score_database,
-        sources.packages_registry,
-        now,
-    )
-    finish(ScanStep.EPSS, epss_fetch)
+    epss_fetch = fetch_epss_scores(sources.epss_score_database, cve_fetch.data, advisory_fetch.data)
+    cve_map = enrich_cves_with_epss_and_fix_age(cve_fetch.data, epss_fetch.data, sources.packages_registry, now)
+    advisories = enrich_advisories_with_epss(advisory_fetch.data, epss_fetch.data)
+    finish(ScanStep.EPSS, SourceFetch(cve_map, epss_fetch.status, epss_fetch.diagnostics))
 
     progress.on_step_start(ScanStep.VERSIONS)
     versions_since_map = prefetch_versions_since(
@@ -169,7 +190,8 @@ def prefetch_scan_data(
 
     return PrefetchedData(
         packages_info=packages_info,
-        cve_map=epss_fetch.data,
+        cve_map=cve_map,
+        advisories=advisories,
         versions_since_map=versions_since_map,
         meta=repositories_fetch.data,
         remote_maintenance=remote_verdicts,

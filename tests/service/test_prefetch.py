@@ -30,6 +30,7 @@ from ossiq.domain.version import PackageVersion
 from ossiq.service.project.models import DependencyDescriptor
 from ossiq.service.project.prefetch import (
     enrich_cves_with_epss_and_fix_age,
+    fetch_epss_scores,
     installed_versions_missing,
     package_meta,
     prefetch_package_meta,
@@ -122,6 +123,7 @@ def test_enriches_epss_and_uses_nearest_fix_release_age():
     }
     epss_client = MagicMock()
     epss_client.get_epss_batch.return_value = SourceFetch({"CVE-2024-0003": 0.75})
+    scores = fetch_epss_scores(epss_client, cve_map).data
     registry = make_registry(
         {
             "foo": [
@@ -133,10 +135,10 @@ def test_enriches_epss_and_uses_nearest_fix_release_age():
 
     result = enrich_cves_with_epss_and_fix_age(
         cve_map,
-        epss_client,
+        scores,
         registry,
         now=datetime(2025, 1, 11, tzinfo=UTC),
-    ).data
+    )
 
     enriched_fixable = next(iter(result[("foo", "1.0.0")]))
     enriched_unscored = next(iter(result[("bar", "3.0.0")]))
@@ -161,55 +163,30 @@ def test_enriches_epss_and_uses_nearest_fix_release_age():
 
 def test_uses_highest_epss_score_across_cve_aliases():
     cve = make_cve("CVE-2024-0001", aliases=("CVE-2024-0002",))
-    epss_client = MagicMock()
-    epss_client.get_epss_batch.return_value = SourceFetch(
-        {
-            "CVE-2024-0001": 0.0,
-            "CVE-2024-0002": 0.9,
-        }
-    )
-    registry = make_registry({})
+    scores = {"CVE-2024-0001": 0.0, "CVE-2024-0002": 0.9}
 
-    result = enrich_cves_with_epss_and_fix_age(
-        {("foo", "1.0.0"): {cve}},
-        epss_client,
-        registry,
-        now=None,
-    ).data
+    result = enrich_cves_with_epss_and_fix_age({("foo", "1.0.0"): {cve}}, scores, make_registry({}), now=None)
 
-    enriched = next(iter(result[("foo", "1.0.0")]))
-    assert enriched.epss == 0.9
+    assert next(iter(result[("foo", "1.0.0")])).epss == 0.9
 
 
 def test_zero_epss_score_is_not_treated_as_missing():
     cve = make_cve("CVE-2024-0001")
-    epss_client = MagicMock()
-    epss_client.get_epss_batch.return_value = SourceFetch({"CVE-2024-0001": 0.0})
-    registry = make_registry({})
 
     result = enrich_cves_with_epss_and_fix_age(
-        {("foo", "1.0.0"): {cve}},
-        epss_client,
-        registry,
-        now=None,
-    ).data
+        {("foo", "1.0.0"): {cve}}, {"CVE-2024-0001": 0.0}, make_registry({}), now=None
+    )
 
-    enriched = next(iter(result[("foo", "1.0.0")]))
-    assert enriched.epss == 0.0
+    assert next(iter(result[("foo", "1.0.0")])).epss == 0.0
 
 
 def test_missing_registry_fix_release_leaves_age_unknown():
     cve = make_cve("CVE-2024-0001", fix_versions=("1.1.0",))
-    epss_client = MagicMock()
-    epss_client.get_epss_batch.return_value = SourceFetch({})
     registry = make_registry({"foo": [make_release("1.2.0", "2025-01-01T00:00:00Z")]})
 
     result = enrich_cves_with_epss_and_fix_age(
-        {("foo", "1.0.0"): {cve}},
-        epss_client,
-        registry,
-        now=datetime(2025, 1, 11, tzinfo=UTC),
-    ).data
+        {("foo", "1.0.0"): {cve}}, {}, registry, now=datetime(2025, 1, 11, tzinfo=UTC)
+    )
 
     enriched = next(iter(result[("foo", "1.0.0")]))
     assert enriched.fix_available is True
@@ -218,33 +195,27 @@ def test_missing_registry_fix_release_leaves_age_unknown():
 
 def test_unknown_package_versions_do_not_abort_enrichment():
     cve = make_cve("CVE-2024-0001", fix_versions=("1.1.0",))
-    epss_client = MagicMock()
-    epss_client.get_epss_batch.return_value = SourceFetch({"CVE-2024-0001": 0.4})
     registry = make_registry({})
     registry.package_versions.side_effect = UnknownPackageVersion("foo")
 
     result = enrich_cves_with_epss_and_fix_age(
-        {("foo", "1.0.0"): {cve}},
-        epss_client,
-        registry,
-        now=datetime(2025, 1, 11, tzinfo=UTC),
-    ).data
+        {("foo", "1.0.0"): {cve}}, {"CVE-2024-0001": 0.4}, registry, now=datetime(2025, 1, 11, tzinfo=UTC)
+    )
 
     enriched = next(iter(result[("foo", "1.0.0")]))
     assert enriched.epss == 0.4
     assert enriched.fix_age_days is None
 
 
-def test_empty_map_does_not_call_external_services():
+def test_empty_maps_do_not_call_external_services():
     epss_client = MagicMock()
-    registry = MagicMock()
 
-    fetch = enrich_cves_with_epss_and_fix_age({}, epss_client, registry, now=None)
+    fetch = fetch_epss_scores(epss_client, {}, {})
+
     assert fetch.data == {}
     # Nothing to enrich is not a degraded EPSS source.
     assert fetch.status == DataSourceStatus.OK
     epss_client.get_epss_batch.assert_not_called()
-    registry.package_versions.assert_not_called()
 
 
 def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
@@ -256,21 +227,27 @@ def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
     sources.settings.stability = False
     sources.packages_registry.packages_info_batch.return_value = SourceFetch({})
     sources.cve_database.get_cves_batch.return_value = SourceFetch(raw_cve_map, DataSourceStatus.PARTIAL)
+    sources.cve_database.get_package_advisories.return_value = SourceFetch({})
     on_step_start = MagicMock()
     on_step_done = MagicMock()
     progress = ScanProgress(on_step_start=on_step_start, on_step_done=on_step_done)
     now = datetime(2025, 1, 11, tzinfo=UTC)
 
-    with patch(
-        "ossiq.service.project.scan.fetch.enrich_cves_with_epss_and_fix_age",
-        return_value=SourceFetch(enriched_cve_map, DataSourceStatus.RATE_LIMITED),
-    ) as enrich:
+    with (
+        patch(
+            "ossiq.service.project.scan.fetch.fetch_epss_scores",
+            return_value=SourceFetch({}, DataSourceStatus.RATE_LIMITED),
+        ),
+        patch(
+            "ossiq.service.project.scan.fetch.enrich_cves_with_epss_and_fix_age", return_value=enriched_cve_map
+        ) as enrich,
+    ):
         result = prefetch_scan_data(sources, [], now, progress)
 
     # Enrichment runs on the raw map OSV returned, not on the SourceFetch wrapper.
     enrich.assert_called_once_with(
         raw_cve_map,
-        sources.epss_score_database,
+        {},
         sources.packages_registry,
         now,
     )
@@ -334,6 +311,7 @@ def api_mode_sources(*, stability: bool = True, cutoff: datetime | None = None) 
     )
     sources.packages_registry.package_versions.return_value = []
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
+    sources.cve_database.get_package_advisories.return_value = SourceFetch({})
     sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
     return sources
 
@@ -554,6 +532,7 @@ def test_prefetch_scan_data_records_data_completeness_per_step():
 
     # OSV: host unreachable, every chunk failed.
     sources.cve_database.get_cves_batch.return_value = SourceFetch({}, DataSourceStatus.UNREACHABLE)
+    sources.cve_database.get_package_advisories.return_value = SourceFetch({}, DataSourceStatus.UNREACHABLE)
 
     # EPSS: fine, so the two degraded sources above are the only ones reported.
     sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
@@ -584,12 +563,32 @@ def test_prefetch_scan_data_completeness_is_ok_on_a_clean_run():
     )
     sources.packages_registry.package_versions.return_value = []
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
+    sources.cve_database.get_package_advisories.return_value = SourceFetch({})
     sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
 
     result = prefetch_scan_data(sources, [direct_dep], datetime(2025, 1, 11, tzinfo=UTC), MagicMock())
 
     assert result.data_completeness.overall == DataSourceStatus.OK
     assert result.data_completeness.degraded_steps == {}
+
+
+def test_prefetch_scan_data_scores_the_package_advisories():
+    sources = mock_sources()
+    sources.private_names = PrivateNames()
+    sources.prereleases = Prereleases()
+    sources.settings.stability = False
+    package = _make_package("foo", "https://github.com/org/foo")
+    package.latest_version = "2.0.0"
+    sources.packages_registry.packages_info_batch.return_value = SourceFetch({"foo": package})
+    sources.packages_registry.package_versions.return_value = []
+    sources.cve_database.get_cves_batch.return_value = SourceFetch({})
+    sources.cve_database.get_package_advisories.return_value = SourceFetch({"foo": {make_cve("CVE-2024-0009")}})
+    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({"CVE-2024-0009": 0.7})
+
+    with patch("ossiq.service.project.scan.fetch.prefetch_package_meta", return_value=SourceFetch({})):
+        result = prefetch_scan_data(sources, [_make_dep("foo", None)], datetime(2025, 1, 11, tzinfo=UTC), MagicMock())
+
+    assert [cve.epss for cve in result.advisories["foo"]] == [0.7]
 
 
 class TestApplyCutoffDatePrerelease:
@@ -663,6 +662,7 @@ def test_prefetch_scan_data_leaves_out_what_the_registry_did_not_return_and_repo
     )
     sources.packages_registry.package_versions.return_value = []
     sources.cve_database.get_cves_batch.return_value = SourceFetch({})
+    sources.cve_database.get_package_advisories.return_value = SourceFetch({})
     sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
     on_done = MagicMock()
 

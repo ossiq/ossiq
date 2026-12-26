@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ossiq.risk.maintenance import DEPRECATION_STRONG, NOT_MAINTAINED
-from ossiq.risk.triage import EPSS_NOISE_THRESHOLD
+from ossiq.risk.triage import EPSS_NOISE_THRESHOLD, is_qualifying_score
 
 
 class UpdateMotive(StrEnum):
@@ -58,12 +58,6 @@ class PackageFacts:
 
     deprecation_strength: str
     """risk.maintenance.DeprecationEvidence.strength: "none", "weak", or "strong"."""
-
-
-def is_qualifying_score(score: float | None, noise: float = EPSS_NOISE_THRESHOLD) -> bool:
-    """Whether a CVE with this EPSS score counts toward EXPLOITABLE_CVE: at/above the floor, or
-    unscored - absent evidence must not read as absent risk when the output is a write."""
-    return score is None or score >= noise
 
 
 def classify_motives(facts: PackageFacts, *, noise: float = EPSS_NOISE_THRESHOLD) -> frozenset[UpdateMotive]:

@@ -1,5 +1,6 @@
 """Tests for the shared next-action ladder (service.project.next_action)."""
 
+import dataclasses
 from datetime import UTC, datetime
 
 import pytest
@@ -505,3 +506,9 @@ class TestCutoffHeldFix:
 
     def test_a_document_written_before_the_field_existed_gets_the_old_ladder(self):
         assert next_action_label(self.held(), cutoff_fixes=False) == CONSTRAINED_CHECK_NEWER
+
+
+def test_installed_malware_needs_no_exploit_score() -> None:
+    record = make_record(cve=[dataclasses.replace(fake_cve(), id="MAL-1")])
+
+    assert next_action_label(record) == FIND_ALTERNATIVE

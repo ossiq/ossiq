@@ -126,7 +126,8 @@ def advisory() -> dict[str, Any]:
 def querybatch(request: Request) -> Response:
     """OSV's batch answer: one result per query, the advisory only for an affected version."""
     queries = request.get_json()["queries"]
-    results = [{"vulns": [{"id": ADVISORY}]} if q["version"] in AFFECTED else {} for q in queries]
+    # A query without a version asks for the package's every advisory.
+    results = [{"vulns": [{"id": ADVISORY}]} if q.get("version") in (None, *AFFECTED) else {} for q in queries]
     return Response(json.dumps({"results": results}), content_type="application/json")
 
 
@@ -163,6 +164,7 @@ def serve_scenario(httpserver: HTTPServer, monkeypatch: MonkeyPatch, *, epss: fl
     httpserver.expect_request("/npm/minimist").respond_with_json(npm_packument(now))
     httpserver.expect_request("/osv/querybatch", method="POST").respond_with_handler(querybatch)
     httpserver.expect_request(f"/osv/vulns/{ADVISORY}").respond_with_json(advisory())
+    httpserver.expect_request("/osv/query", method="POST").respond_with_json({"vulns": [advisory()]})
     httpserver.expect_request("/epss").respond_with_json(
         {"status": "OK", "data": [{"cve": CVE_ID, "epss": str(epss), "percentile": "0.5"}]}
     )

@@ -107,6 +107,9 @@ WARNING_PRIVATE_NOT_CHECKED = (
     "Private packages are not checked against public advisories, so a clean result for them means nothing: "
     "{names}. To check them, add `osv` to `registries.share-private-names-with` in `.ossiq.yaml`."
 )
+WARNING_ADVISORIES_NOT_CHECKED = (
+    "OSV did not answer in full, so known vulnerabilities and malware were not checked. Run the check again."
+)
 WARNING_REQUIREMENTS_UNREAD = (
     "The index gave no dependencies for {names}, so updates that move them, or that they constrain, "
     "were checked without them. Run with `--debug` to see why."
@@ -202,6 +205,13 @@ WARNING_STRATEGY_OVERRIDE_SHADOWED_BY_OVERRIDE = (
     "--strategy-override {package}: ignored — --override forces an exact version for this package."
 )
 
+HELP_PLAN_OPEN_CVES_HEADER = "Still open after this plan — {count} advisories:"
+HELP_PLAN_OPEN_CVE_REASONS = {
+    "below_threshold": "too unlikely to be exploited to move for",
+    "held": "the plan does not take the fix",
+    "no_fix": "no fixed release",
+}
+HELP_PLAN_OPEN_CVES_HINT = "To take a fix: ossiq upgrade plan --to '<package>@<range with the fix>'"
 HELP_PLAN_HIGHER_TIER_FOOTER = "{count} more update{plural} available under --update-strategy {tier}."
 
 HELP_OVERRIDE_PACKAGE = (

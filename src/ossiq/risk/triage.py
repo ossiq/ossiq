@@ -29,6 +29,18 @@ never silently dropped."""
 EPSS_EXPLOIT_THRESHOLD = 0.10
 """At or above a 10% chance of exploitation the vulnerability is treated as an active threat."""
 
+
+def is_qualifying_score(score: float | None, noise: float = EPSS_NOISE_THRESHOLD) -> bool:
+    """Whether a CVE with this EPSS score counts toward EXPLOITABLE_CVE: at/above the floor, or
+    unscored - absent evidence must not read as absent risk when the output is a write."""
+    return score is None or score >= noise
+
+
+def is_exploitable(cve: CVE) -> bool:
+    """Whether a CVE rules a release out: malicious code, or a score that qualifies."""
+    return cve.is_malware or is_qualifying_score(cve.epss)
+
+
 ACTION_EVICT = "evict"
 ACTION_PATCH = "patch"
 ACTION_REFACTOR = "refactor"

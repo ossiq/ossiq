@@ -86,6 +86,7 @@ class _FakeTransitiveRecord:
         self.version_constraint: str | None = None
         self.constraint_info = ConstraintSource(type=ConstraintType.DECLARED, source_file="pyproject.toml")
         self.cve: list[CVE] = []
+        self.package_advisories: list[CVE] = []
         self.version_age_days: int | None = None
         self.all_constraints: list[str] = []
 
