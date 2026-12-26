@@ -79,7 +79,7 @@ The JSON Schema ships with OSS IQ as `ossiq/data/project_config_v1.schema.json`.
 | `upgrade.test-command` | A non-empty string | Shell command `ossiq upgrade` runs before the first step and after every install. It runs in your shell from the project directory. The `--test-command` flag beats it |
 | `upgrade.holds` | A list of `package` and `reason` | Packages every `upgrade plan`, `upgrade start` and `upgrade all` leaves where they are. `ossiq upgrade skip --hold` [adds one](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs); delete the entry to release it |
 | `gate.block`, `gate.warn` | A list of `deprecated`, `abandoned`, `winding-down`, `lookalike`, `single-version`, `single-maintainer`, `cooldown` | Which signals stop `ossiq check` and `ossiq add` and which only warn. See [Tune the install gate](../how-to/set-a-supply-chain-policy.md#tune-the-install-gate) |
-| `gate.allow`, `gate.deny` | A list of package names or globs | Names the gate waves through despite their health signals, or always blocks |
+| `gate.allow`, `gate.deny` | A list of package names or globs | Names the gate waves through despite their health signals, or always blocks. `gate.allow` never lifts malware, a quarantine or a name the registry does not have |
 | `http.pool-size` | A whole number, `1` or more | Connections OSS IQ keeps open to each server. Used only when no flag, environment variable or config file sets the pool size |
 
 A rule is off unless its block is present. Each entry under `policy.exceptions` takes these keys:

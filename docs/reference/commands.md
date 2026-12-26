@@ -98,6 +98,10 @@ With a range, `check` judges the newest release inside it, and the version it pr
 
 A `gate` block in `.ossiq.yaml` can [change what blocks](../how-to/set-a-supply-chain-policy.md#tune-the-install-gate).
 
+A release that OSV lists as malicious is a `block` with status `malware`. `gate.allow` does not lift it.
+`check` and `add` also pass over a release with an exploitable CVE (EPSS of 0.005 or more, or no score) while
+another release has none. When OSV does not answer, the verdict is at least `warn`, with the rule `ADVISORIES_NOT_CHECKED`.
+
 A critical warning gives `block`, and `check` exits with status 3. Any other warning, a CVE on the
 release or a recommendation older than the latest release gives `warn`. The
 [catalogue](../recommendations/catalogue.md#the-add-decision--install--install-with-caution--do-not-install)
@@ -228,7 +232,7 @@ before they change anything.
 
 | Subcommand | What it does |
 |---|---|
-| `plan` | Shows every step `start` would queue, and what the plan holds back. Saves nothing |
+| `plan` | Shows every step `start` would queue, what the plan holds back, and the advisories it leaves open. Saves nothing |
 | `start` | Plans the project, runs the test command once as a baseline, queues the steps and shows the first one |
 | `all` | [Runs every step in turn](#upgrade-all): installs, tests, and keeps the step or rolls it back and skips it |
 | `status` | Shows the current step: its preview while it is pending, its test result once applied |
@@ -249,7 +253,7 @@ stdout, and npm, uv and the test command write to stderr instead.
 | The options of [`upgrade plan`](#plan-and-apply), except `--yes` | `start`, `all` | Choose the project, the tier and the packages the plan covers. Every later step plans again with the same options |
 | `--test-command CMD` | `start`, `all` | Shell command that checks the project. It runs before the first step and after every install. A failing baseline stops the command. Default: `upgrade.test-command` in [`.ossiq.yaml`](configuration.md#project-policy-file) |
 | `--limit N` | `start`, `all` | Queue only the first `N` steps. Default: `upgrade.limit` in `.ossiq.yaml` |
-| `--package NAME` | `start`, `all` | Queue only the step of one direct dependency |
+| `--package NAME` | `plan`, `start`, `all` | Queue only the step of one direct dependency |
 | `--to NAME@RANGE` | `plan`, `start`, `all` | [Move one installed package into a version range](../how-to/upgrade-step-by-step.md#upgrade-one-package-to-a-version), direct or not, with what has to move with it. Not with `--package` |
 | `--yes`, `-y` | `all` | Do not ask before starting, and end the session when the run is over, keeping what was upgraded |
 | `--interactive` | `start`, `status` | Carry on as a menu. Needs `--format console` |
@@ -448,6 +452,9 @@ Two substitutions are made:
 
 - **MCP server** — registered as `uv run --project <path> ossiq mcp`, so the server always runs your current working tree. `--project` keeps the working directory the agent starts the server in, so a tool call without `project_path` scans that directory, not the checkout.
 - **SKILL.md** — every command in the skill text runs `uvx --from <path> --no-cache ossiq`. The `--no-cache` flag makes `uvx` rebuild from source on each call, so the agent picks up your edits without a reinstall.
+
+`install hooks --dev` writes `uv run --project <path> ossiq hook` instead. A hook runs before every command and
+has a 10-second timeout, so it must not rebuild the checkout.
 
 To switch back to the released package, re-run the command without `--dev`.
 

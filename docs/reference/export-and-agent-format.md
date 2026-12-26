@@ -231,7 +231,7 @@ object that answers "may I install this?". It carries no `next_action`. Read `ve
 | `registry`, `package` | The registry (`npm` or `pypi`) and the package name |
 | `version` | The version to install: the recommended one, or null when none qualifies |
 | `verdict` | `allow`, `warn` or `block`. A critical warning gives `block`, any other warning or a CVE gives `warn` |
-| `status` | `not_found`, `deprecated` or `quarantined` (the registry's verdict, which wins), else changelog IQ's `maintained`, `winding_down`, `abandoned` or `deprecated`, else `unknown` |
+| `status` | `malware` (OSV lists the version as malicious), else `not_found`, `deprecated` or `quarantined` (the registry's verdict), else changelog IQ's `maintained`, `winding_down`, `abandoned` or `deprecated`, else `unknown` |
 | `reason` | One line: the first critical warning, else the first reason of any kind, else null |
 | `warnings` | The rule ids that fired, such as `LOOKALIKE` |
 | `installed` | `add` only. The version asked of the package manager, or null when the package was blocked or no version was picked |
@@ -288,6 +288,11 @@ and is omitted when there are none. Each fix has `package`, `installed`, `fix`, 
 `refused_by`, `cutoff`, `exception_setting` and the `command` that exempts only that release.
 Running the command lifts the user's own cutoff for that release, so an agent asks the user first.
 Every `ossiq upgrade --format agent` response carries the same list, empty when nothing is held.
+
+Every `ossiq upgrade --format agent` response also has `open_cves`: the advisories that still affect a
+package once the plan is applied. Each has `package`, `version` (the one it will have), `ids`,
+`severity`, `epss`, `fix_versions` and `reason`: `below_threshold` (EPSS under 0.005), `held` (a fix
+exists and the plan does not take it) or `no_fix`.
 
 ### Runtime
 

@@ -181,11 +181,11 @@ gate:
 `allow` and `deny` take names and globs over names, without regard to case:
 
 - **`allow`** drops the warnings above and a registry deprecation, such as npm's on `request`. It never
-  lifts a missing name or a quarantine. Your [supply-chain rules](#choose-the-rules) and the cooldown
+  lifts malware, a missing name or a quarantine. Your [supply-chain rules](#choose-the-rules) and the cooldown
   still apply; waive them with an [exception](#allow-a-known-exception). CVEs still give `warn`.
 - **`deny`** blocks the name, even when `allow` matches it too.
 
-A missing name, a quarantine and a registry deprecation block whatever `block` and `warn` say. The gate
+Malware, a missing name, a quarantine and a registry deprecation block whatever `block` and `warn` say. The gate
 decides installs only. It doesn't change what `upgrade plan` and the `upgrade` steps recommend.
 
 ## What a policy does not do

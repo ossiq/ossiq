@@ -65,6 +65,17 @@ OSS IQ orders the steps by:
 | `--package NAME` | Queue only the step of one direct dependency, at the version the plan picks |
 | `--to NAME@RANGE` | [Move one package to a version you need](#upgrade-one-package-to-a-version) |
 
+## See what a plan leaves open
+
+`upgrade plan` ends with *Still open after this plan*. It lists each advisory that the plan leaves in
+place, with one of three reasons:
+
+- Too unlikely to be exploited to move for.
+- A fix exists, and the plan does not take it.
+- No release fixes it.
+
+To take a fix, aim `--to` at a range that contains it.
+
 ## Upgrade one package to a version
 
 When you need a feature from a newer release, aim `--to` at the range. The package can be one you

@@ -27,10 +27,20 @@ version parsing. This page lists every verdict it returns at each tier.
 | Cooldown | `--cooldown-period`, 7 days by default. Releases younger than the cooldown leave the candidates, unless the tier admits a CVE or end-of-life motive for the package |
 | Release cutoff | uv's `exclude-newer`, pnpm's `minimumReleaseAge`, npm's `min-release-age` or `before`, or pip's `uploaded-prior-to`, when the project sets one. Releases published after the cutoff leave the candidates whatever the motive, because the package manager refuses to install them. A package or release that the package manager's own exclude list names keeps its releases. A CVE fix among them is offered to you as an exception: see [CVE fixes past the release cutoff](#cve-fixes-past-the-release-cutoff) |
 
-Two words recur in the tables. A release is *CVE-clear* when none of the exploitable CVEs found
-for the installed version affects it. A release is *aged* when it is at least as old as the
+Two words recur in the tables. A release is *CVE-clear* when no exploitable advisory of the package
+affects it, whether or not that advisory affects the installed version. A release is *aged* when it is at least as old as the
 cooldown; a release with no publish date counts as aged, though a uv `exclude-newer` or a pip
 `uploaded-prior-to` still holds it back (see [Update rules](../reference/update-rules.md)).
+
+Before the tiers choose, two kinds of release leave the candidates, and the plan says why:
+
+- A release that OSV lists as malicious.
+- A release with an exploitable CVE, when the installed version has none.
+
+An advisory below the EPSS noise floor rules nothing out. For a direct dependency, when the pick
+carries one that the installed version does not, OSS IQ takes another release on the same rung that
+adds none: the nearest at `security` and `deprecation`, the newest at the other tiers. It never
+widens a range to avoid one.
 
 The rung says where a release sits relative to the range your manifest declares:
 
@@ -116,7 +126,7 @@ the step.
 On uv, OSS IQ records each exception it writes in `[tool.ossiq.metadata] exclude-newer-package`.
 Once your own `exclude-newer` covers the fix, the next update OSS IQ installs in the project
 removes the exception and its record. The `override-dependencies` pin that `--override` added for
-a transitive package stays, like every other `--override` pin: a package that requires a lower
+a transitive package stays, like every other `--override` pin on uv: a package that requires a lower
 range would otherwise take the fix back. OSS IQ never removes an entry you wrote, or one you
 changed after OSS IQ wrote it.
 

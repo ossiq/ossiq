@@ -27,6 +27,9 @@ Which tier admits which:
 
 ## Three deliberate asymmetries
 
+**Malicious code counts as exploitable, whatever its score.** OSV lists a malicious release or package
+under a `MAL-` id. OSS IQ treats it as critical and never recommends it.
+
 **An unscored CVE counts as exploitable.** [`risk/triage.py`](https://github.com/ossiq/ossiq/blob/main/src/ossiq/risk/triage.py)
 drops unscored CVEs; this module promotes them. The difference is what the two are for: triage is
 *advisory* — a human reads it and decides. The motive set gates *writes*. Recommending a version

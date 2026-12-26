@@ -62,8 +62,8 @@ The agent runs `ossiq check <package> --format agent` and follows the verdict:
   installed.
 - `warn`: it tells you the reason and installs only after you agree.
 - `block`: it installs nothing, tells you the reason, and asks what you want. The `status` says why:
-  `not_found` (often a mistyped or invented name), or `deprecated` or `quarantined` (the registry's
-  own word). The agent never passes `--force`.
+  `malware` (OSV lists it as malicious), `not_found` (often a mistyped or invented name), or `deprecated`
+  or `quarantined` (the registry's own word). The agent never passes `--force`.
 
 `request` is deprecated on npm, so with this prompt the agent stops and quotes npm's note. Any other
 failure, such as an unreachable registry, also stops it: the agent tells you and installs nothing by
@@ -92,7 +92,7 @@ reports their CVEs as unknown, never as clean. To act on the answer, ask for `os
 ```
 
 The agent plans at the `security` tier, which moves the smallest set of packages that clears the
-CVEs. It shows you the plan, then runs [the session loop](#the-session-loop). Two cases stop it until
+exploitable CVEs. It shows you the plan, then runs [the session loop](#the-session-loop). Two cases stop it until
 you answer:
 
 - **A fix that your release cutoff holds back.** uv `exclude-newer`, pnpm `minimumReleaseAge` or npm
@@ -104,6 +104,10 @@ you answer:
 - **Incomplete vulnerability data.** When OSS IQ refuses to plan because advisory data is missing, the
   agent stops and tells you. It passes `--allow-partial` only if you ask, because a plan built on
   missing data can look clean when it is not.
+
+The `security` tier moves only for CVEs with an EPSS of 0.005 or more, or with no score. The agent tells
+you which CVEs the plan leaves open (`open_cves`) and why. To fix one, ask for it, and the agent plans
+`--to <package>@<range>`.
 
 In its report, the agent names the CVEs the steps cleared. It never calls the project free of CVEs.
 
