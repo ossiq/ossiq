@@ -12,14 +12,16 @@ from unittest.mock import MagicMock, call
 import pytest
 from packaging.version import Version
 
-from ossiq.domain.common import EngineContext, ProjectPackagesRegistry, SourceFetch
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.cve import CVE
+from ossiq.domain.diagnostics import SourceFetch
 from ossiq.domain.exceptions import PackageManagerExecutionError
 from ossiq.domain.package import Package
 from ossiq.domain.policy import Policy
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import PrivateNames
 from ossiq.domain.project import InstalledCopy, PeerRequirement
+from ossiq.domain.runtime import EngineContext
 from ossiq.domain.update_plan import ConfigHold, UpdateEntry, UpdatePlan
 from ossiq.domain.version import VERSION_DIFF_MAJOR, PackageVersion, PeerDependency
 from ossiq.service.update.models import PlanOptions
@@ -27,7 +29,7 @@ from ossiq.service.upgrade import target
 from ossiq.service.upgrade.view import Outcome, UpgradeView
 from ossiq.settings import Settings
 from ossiq.strategy.pyramid import UpdateStrategy
-from tests.service.test_update import make_cve, make_record
+from tests.service.update.helpers import make_cve, make_record
 
 
 def release(version: str, *, published: str = "2024-01-01T00:00:00Z", deprecated: bool = False, node: str = "") -> Any:

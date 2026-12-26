@@ -1,33 +1,22 @@
-"""Tests for CVE enrichment in service/project/prefetch.py."""
+"""Tests for the prefetch helpers behind a scan."""
 
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from packaging.version import Version
 from pytest_httpserver import HTTPServer
 
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.domain.common import (
-    ConstraintType,
-    CveDatabase,
-    DataSourceStatus,
-    DegradeReason,
-    ProjectPackagesRegistry,
-    RegistryCredential,
-    ScanStep,
-    SourceFetch,
-)
-from ossiq.domain.cve import CVE, Severity
+from ossiq.domain.common import ProjectPackagesRegistry, RegistryCredential
+from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason, SourceFetch
 from ossiq.domain.exceptions import PackageNotOnRegistry, RegistryAuthError, UnableLoadPackage, UnknownPackageVersion
 from ossiq.domain.package import Package
 from ossiq.domain.prereleases import Prereleases
-from ossiq.domain.privacy import EgressService, PrivateNames
-from ossiq.domain.project import ConstraintSource, Dependency
+from ossiq.domain.project import Dependency
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.repository import RepositoryStatus
 from ossiq.domain.version import PackageVersion
-from ossiq.service.project.models import DependencyDescriptor
 from ossiq.service.project.prefetch import (
     enrich_cves_with_epss_and_fix_age,
     fetch_epss_scores,
@@ -39,34 +28,10 @@ from ossiq.service.project.prefetch import (
     registry_moves,
     unread_requirement_releases,
 )
-from ossiq.service.project.scan import ScanProgress
-from ossiq.service.project.scan.fetch import apply_cutoff_date, prefetch_scan_data
+from ossiq.service.project.scan.fetch import apply_cutoff_date
 from ossiq.settings import Settings
-from tests.service.test_strategy_apply import make_record
-
-
-def make_cve(
-    cve_id: str,
-    *,
-    aliases: tuple[str, ...] = (),
-    fix_versions: tuple[str, ...] = (),
-    package_name: str = "foo",
-) -> CVE:
-    return CVE(
-        id=cve_id,
-        cve_ids=aliases,
-        source=CveDatabase.OSV,
-        package_name=package_name,
-        package_registry=ProjectPackagesRegistry.PYPI,
-        summary="Test vulnerability",
-        severity=Severity.HIGH,
-        affected_versions=("1.0.0",),
-        affected_ranges=(),
-        published="2024-01-01T00:00:00Z",
-        link=f"https://osv.dev/{cve_id}",
-        fix_available=bool(fix_versions),
-        fix_versions=fix_versions,
-    )
+from tests.service.prefetch.helpers import make_cve, make_dep, make_package
+from tests.service.strategy.helpers import make_record
 
 
 def make_release(version: str, published: str | None) -> PackageVersion:
@@ -77,24 +42,6 @@ def make_release(version: str, published: str | None) -> PackageVersion:
         declared_dependencies={},
         published_date_iso=published,
     )
-
-
-@pytest.fixture(autouse=True)
-def no_repository_lookup():
-    """Every scan asks changelog IQ for repository facts; no scan in this file may reach it for real."""
-    with patch("ossiq.service.project.scan.fetch.prefetch_package_meta", return_value=SourceFetch({})):
-        yield
-
-
-def mock_sources() -> MagicMock:
-    """Sources whose registry serves every package from its default index, as a scan with no routing sees it."""
-    sources = MagicMock()
-    sources.packages_registry.registry_url = sources.packages_registry.registry_url_for.return_value = (
-        "https://registry.test"
-    )
-    sources.packages_registry.package_registry = ProjectPackagesRegistry.NPM
-    sources.settings.cutoff_date = None
-    return sources
 
 
 def make_registry(versions_by_package: dict[str, list[PackageVersion]]) -> MagicMock:
@@ -216,151 +163,6 @@ def test_empty_maps_do_not_call_external_services():
     # Nothing to enrich is not a degraded EPSS source.
     assert fetch.status == DataSourceStatus.OK
     epss_client.get_epss_batch.assert_not_called()
-
-
-def test_prefetch_scan_data_enriches_cves_after_osv_fetch():
-    raw_cve_map = {("foo", "1.0.0"): set()}
-    enriched_cve_map = {("foo", "1.0.0"): {make_cve("CVE-2024-0001")}}
-    sources = mock_sources()
-    sources.private_names = PrivateNames()
-    sources.prereleases = Prereleases()
-    sources.settings.stability = False
-    sources.packages_registry.packages_info_batch.return_value = SourceFetch({})
-    sources.cve_database.get_cves_batch.return_value = SourceFetch(raw_cve_map, DataSourceStatus.PARTIAL)
-    sources.cve_database.get_package_advisories.return_value = SourceFetch({})
-    on_step_start = MagicMock()
-    on_step_done = MagicMock()
-    progress = ScanProgress(on_step_start=on_step_start, on_step_done=on_step_done)
-    now = datetime(2025, 1, 11, tzinfo=UTC)
-
-    with (
-        patch(
-            "ossiq.service.project.scan.fetch.fetch_epss_scores",
-            return_value=SourceFetch({}, DataSourceStatus.RATE_LIMITED),
-        ),
-        patch(
-            "ossiq.service.project.scan.fetch.enrich_cves_with_epss_and_fix_age", return_value=enriched_cve_map
-        ) as enrich,
-    ):
-        result = prefetch_scan_data(sources, [], now, progress)
-
-    # Enrichment runs on the raw map OSV returned, not on the SourceFetch wrapper.
-    enrich.assert_called_once_with(
-        raw_cve_map,
-        {},
-        sources.packages_registry,
-        now,
-    )
-    assert result.cve_map == enriched_cve_map
-    cve_status = DataSourceStatus.PARTIAL
-    assert on_step_start.call_args_list == [
-        call(ScanStep.PACKAGES),
-        call(ScanStep.REPOSITORIES),
-        call(ScanStep.VULNERABILITIES),
-        call(ScanStep.EPSS),
-        call(ScanStep.VERSIONS),
-    ]
-    # Every outcome now carries its diagnostics: the status says the step degraded, the
-    # diagnostics say why, and the renderer needs both to name a cause.
-    assert [(args[0], args[1]) for args, _ in on_step_done.call_args_list] == [
-        (ScanStep.PACKAGES, DataSourceStatus.OK),
-        (ScanStep.REPOSITORIES, DataSourceStatus.OK),
-        (ScanStep.VULNERABILITIES, cve_status),
-        (ScanStep.EPSS, DataSourceStatus.RATE_LIMITED),
-    ]
-    assert result.data_completeness.status_for(ScanStep.EPSS) == DataSourceStatus.RATE_LIMITED
-
-
-def _make_dep(canonical_name: str, dependency_path: list[str] | None) -> DependencyDescriptor:
-    return DependencyDescriptor(
-        name=canonical_name,
-        canonical_name=canonical_name,
-        version="1.0.0",
-        is_optional=False,
-        dependency_path=dependency_path,
-        version_constraint=None,
-        constraint_info=ConstraintSource(type=ConstraintType.DECLARED, source_file="pyproject.toml"),
-    )
-
-
-def _make_package(name: str, repo_url: str) -> Package:
-    return Package(
-        registry=ProjectPackagesRegistry.PYPI,
-        name=name,
-        latest_version=None,
-        next_version=None,
-        repo_url=repo_url,
-    )
-
-
-def api_mode_sources(*, stability: bool = True, cutoff: datetime | None = None) -> MagicMock:
-    """Sources for a scan with two direct dependencies, one of them off GitHub, and one transitive."""
-    sources = mock_sources()
-    sources.private_names = PrivateNames()
-    sources.prereleases = Prereleases()
-    sources.settings.stability = stability
-    sources.settings.cutoff_date = cutoff
-    sources.settings.changelogiq_api_url = "http://changelogiq.test"
-    sources.settings.http_pool_size = 16
-    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
-        {
-            "foo": _make_package("foo", "https://github.com/org/foo"),
-            "gl": _make_package("gl", "https://gitlab.com/org/gl"),
-            "bar": _make_package("bar", "https://github.com/org/bar"),
-        }
-    )
-    sources.packages_registry.package_versions.return_value = []
-    sources.cve_database.get_cves_batch.return_value = SourceFetch({})
-    sources.cve_database.get_package_advisories.return_value = SourceFetch({})
-    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
-    return sources
-
-
-API_MODE_DEPS = [_make_dep("foo", None), _make_dep("gl", None), _make_dep("bar", ["foo"])]
-
-
-def prefetch_with_changelogiq_patched(sources: MagicMock, progress: ScanProgress | None = None):
-    with (
-        patch("ossiq.service.project.scan.fetch.prefetch_package_meta", return_value=SourceFetch({})) as meta,
-        patch("ossiq.service.project.scan.fetch.prefetch_remote_maintenance") as remote,
-    ):
-        remote.return_value = SourceFetch({"foo": "verdict"}, DataSourceStatus.PARTIAL)
-        result = prefetch_scan_data(
-            sources, API_MODE_DEPS, datetime(2025, 1, 11, tzinfo=UTC), progress or ScanProgress()
-        )
-    return result, meta, remote
-
-
-def test_prefetch_scan_data_asks_about_every_package_and_for_the_verdicts_of_direct_ones():
-    on_start, on_done = MagicMock(), MagicMock()
-    progress = ScanProgress(on_step_start=on_start, on_step_done=on_done)
-
-    result, meta, remote = prefetch_with_changelogiq_patched(api_mode_sources(), progress)
-
-    meta.assert_called_once_with("npm", ["foo", "gl", "bar"], "http://changelogiq.test", 16)
-    remote.assert_called_once_with("npm", ["foo", "gl"], "http://changelogiq.test", 16)
-    assert result.meta == {}
-    assert result.remote_maintenance == {"foo": "verdict"}
-    assert result.data_completeness.status_for(ScanStep.MAINTENANCE) == DataSourceStatus.PARTIAL
-    assert [args[0] for args, _ in on_done.call_args_list[:3]] == [
-        ScanStep.PACKAGES,
-        ScanStep.REPOSITORIES,
-        ScanStep.MAINTENANCE,
-    ]
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [{"stability": False}, {"cutoff": datetime(2025, 1, 11, tzinfo=UTC)}],
-    ids=["--no-stability", "--cutoff-date"],
-)
-def test_prefetch_scan_data_reads_facts_but_no_verdicts(changes):
-    result, meta, remote = prefetch_with_changelogiq_patched(api_mode_sources(**changes))
-
-    meta.assert_called_once()
-    remote.assert_not_called()
-    assert result.remote_maintenance is None
-    assert ScanStep.MAINTENANCE not in result.data_completeness.by_step
 
 
 class TestPackageMeta:
@@ -513,84 +315,6 @@ class TestPrefetchRemoteMaintenance:
         assert fetch.status is DataSourceStatus.OK
 
 
-def test_prefetch_scan_data_records_data_completeness_per_step():
-    """B4: the report's actual scenario, end to end through prefetch_scan_data — a firewalled
-    OSV host and a rate-limited changelog IQ must show up in the result's data_completeness, not
-    just vanish into an empty-looking but "successful" cve_map/meta.
-    """
-    direct_dep = _make_dep("foo", dependency_path=None)
-    sources = mock_sources()
-    sources.private_names = PrivateNames()
-    sources.prereleases = Prereleases()
-    sources.settings.stability = False
-    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
-        {
-            "foo": _make_package("foo", "https://github.com/org/foo"),
-        }
-    )
-    sources.packages_registry.package_versions.return_value = []
-
-    # OSV: host unreachable, every chunk failed.
-    sources.cve_database.get_cves_batch.return_value = SourceFetch({}, DataSourceStatus.UNREACHABLE)
-    sources.cve_database.get_package_advisories.return_value = SourceFetch({}, DataSourceStatus.UNREACHABLE)
-
-    # EPSS: fine, so the two degraded sources above are the only ones reported.
-    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
-
-    # changelog IQ: rate limited mid-fetch.
-    with patch(
-        "ossiq.service.project.scan.fetch.prefetch_package_meta",
-        return_value=SourceFetch({}, DataSourceStatus.RATE_LIMITED),
-    ):
-        result = prefetch_scan_data(sources, [direct_dep], datetime(2025, 1, 11, tzinfo=UTC), MagicMock())
-
-    assert result.data_completeness.status_for(ScanStep.REPOSITORIES) == DataSourceStatus.RATE_LIMITED
-    assert result.data_completeness.status_for(ScanStep.VULNERABILITIES) == DataSourceStatus.UNREACHABLE
-    assert result.data_completeness.status_for(ScanStep.EPSS) == DataSourceStatus.OK
-    assert result.data_completeness.overall == DataSourceStatus.RATE_LIMITED
-
-
-def test_prefetch_scan_data_completeness_is_ok_on_a_clean_run():
-    direct_dep = _make_dep("foo", dependency_path=None)
-    sources = mock_sources()
-    sources.private_names = PrivateNames()
-    sources.prereleases = Prereleases()
-    sources.settings.stability = False
-    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
-        {
-            "foo": _make_package("foo", "https://github.com/org/foo"),
-        }
-    )
-    sources.packages_registry.package_versions.return_value = []
-    sources.cve_database.get_cves_batch.return_value = SourceFetch({})
-    sources.cve_database.get_package_advisories.return_value = SourceFetch({})
-    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
-
-    result = prefetch_scan_data(sources, [direct_dep], datetime(2025, 1, 11, tzinfo=UTC), MagicMock())
-
-    assert result.data_completeness.overall == DataSourceStatus.OK
-    assert result.data_completeness.degraded_steps == {}
-
-
-def test_prefetch_scan_data_scores_the_package_advisories():
-    sources = mock_sources()
-    sources.private_names = PrivateNames()
-    sources.prereleases = Prereleases()
-    sources.settings.stability = False
-    package = _make_package("foo", "https://github.com/org/foo")
-    package.latest_version = "2.0.0"
-    sources.packages_registry.packages_info_batch.return_value = SourceFetch({"foo": package})
-    sources.packages_registry.package_versions.return_value = []
-    sources.cve_database.get_cves_batch.return_value = SourceFetch({})
-    sources.cve_database.get_package_advisories.return_value = SourceFetch({"foo": {make_cve("CVE-2024-0009")}})
-    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({"CVE-2024-0009": 0.7})
-
-    with patch("ossiq.service.project.scan.fetch.prefetch_package_meta", return_value=SourceFetch({})):
-        result = prefetch_scan_data(sources, [_make_dep("foo", None)], datetime(2025, 1, 11, tzinfo=UTC), MagicMock())
-
-    assert [cve.epss for cve in result.advisories["foo"]] == [0.7]
-
-
 class TestApplyCutoffDatePrerelease:
     """D6 reproduction: the cutoff-date override of latest_version picks pre-releases."""
 
@@ -648,35 +372,6 @@ class TestApplyCutoffDatePrerelease:
             )
 
         assert package.latest_version == "2.14.0b1"
-
-
-def test_prefetch_scan_data_leaves_out_what_the_registry_did_not_return_and_reports_it():
-    kept, gone, blocked = (_make_dep(name, dependency_path=None) for name in ("kept", "gone", "blocked"))
-    sources = mock_sources()
-    sources.private_names = PrivateNames()
-    sources.prereleases = Prereleases()
-    sources.settings.stability = False
-    failed = {"gone": DegradeReason.NOT_FOUND, "blocked": DegradeReason.REJECTED}
-    sources.packages_registry.packages_info_batch.return_value = SourceFetch(
-        {"kept": _make_package("kept", "https://github.com/org/kept")}, DataSourceStatus.PARTIAL, failed=failed
-    )
-    sources.packages_registry.package_versions.return_value = []
-    sources.cve_database.get_cves_batch.return_value = SourceFetch({})
-    sources.cve_database.get_package_advisories.return_value = SourceFetch({})
-    sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
-    on_done = MagicMock()
-
-    result = prefetch_scan_data(
-        sources, [kept, gone, blocked], datetime(2025, 1, 11, tzinfo=UTC), ScanProgress(on_step_done=on_done)
-    )
-
-    assert result.unavailable == failed
-    assert list(result.packages_info) == ["kept"]
-    assert result.data_completeness.status_for(ScanStep.PACKAGES) == DataSourceStatus.PARTIAL
-    assert on_done.call_args_list[0].args[:2] == (ScanStep.PACKAGES, DataSourceStatus.PARTIAL)
-    # OSV is asked only about what the registry delivered.
-    asked = sources.cve_database.get_cves_batch.call_args.args[0]
-    assert [pkg.name for pkg, _ in asked] == ["kept"]
 
 
 class TestPrefetchPackagesInfoStopRule:
@@ -759,7 +454,7 @@ class TestPrefetchPackagesInfoStopRule:
         failed = {"@acme/lib": DegradeReason.UNAUTHORIZED}
         registry = self.registry(failed, routes={"@acme/lib": self.ACME})
         registry.packages_info_batch.return_value = SourceFetch(
-            {"a": _make_package("a", "x")}, DataSourceStatus.PARTIAL, failed=failed
+            {"a": make_package("a", "x")}, DataSourceStatus.PARTIAL, failed=failed
         )
 
         with pytest.raises(RegistryAuthError) as raised:
@@ -773,7 +468,7 @@ class TestPrefetchPackagesInfoStopRule:
         failed = {"@acme/secret": DegradeReason.REJECTED}
         registry = self.registry(failed, routes={"@acme/lib": self.ACME, "@acme/secret": self.ACME})
         registry.packages_info_batch.return_value = SourceFetch(
-            {"@acme/lib": _make_package("@acme/lib", "x")}, DataSourceStatus.PARTIAL, failed=failed
+            {"@acme/lib": make_package("@acme/lib", "x")}, DataSourceStatus.PARTIAL, failed=failed
         )
 
         assert prefetch_packages_info(registry, ["@acme/lib", "@acme/secret"]).failed == failed
@@ -783,7 +478,7 @@ class TestPrefetchPackagesInfoStopRule:
         failed = {"@acme/lib": DegradeReason.REJECTED}
         registry = self.registry(failed, routes={"@acme/lib": self.ACME})
         registry.packages_info_batch.return_value = SourceFetch(
-            {"a": _make_package("a", "x")}, DataSourceStatus.PARTIAL, failed=failed
+            {"a": make_package("a", "x")}, DataSourceStatus.PARTIAL, failed=failed
         )
 
         assert prefetch_packages_info(registry, ["a", "@acme/lib"]).failed == failed
@@ -817,7 +512,7 @@ class TestPrefetchPackagesInfoStopRule:
     def test_a_registry_that_delivered_something_does_not_stop_the_scan(self):
         registry = MagicMock()
         registry.packages_info_batch.return_value = SourceFetch(
-            {"a": _make_package("a", "x")}, DataSourceStatus.PARTIAL, failed={"b": DegradeReason.REJECTED}
+            {"a": make_package("a", "x")}, DataSourceStatus.PARTIAL, failed={"b": DegradeReason.REJECTED}
         )
 
         assert prefetch_packages_info(registry, ["a", "b"]).failed == {"b": DegradeReason.REJECTED}
@@ -835,8 +530,8 @@ class TestInstalledVersionsMissing:
         return make_release(version, "2024-01-01T00:00:00Z")
 
     def test_names_the_installed_release_the_registry_no_longer_lists(self):
-        deps = [_make_dep("listed", None), _make_dep("blocked", None)]
-        infos = {"listed": _make_package("listed", "x"), "blocked": _make_package("blocked", "x")}
+        deps = [make_dep("listed", None), make_dep("blocked", None)]
+        infos = {"listed": make_package("listed", "x"), "blocked": make_package("blocked", "x")}
         # `blocked` is installed at 1.0.0, but its metadata starts at 1.1.0.
         since = {
             ("listed", "1.0.0"): [self.release("1.0.0"), self.release("2.0.0")],
@@ -846,8 +541,8 @@ class TestInstalledVersionsMissing:
         assert installed_versions_missing(deps, infos, since) == ["blocked@1.0.0"]
 
     def test_names_nothing_when_every_installed_release_is_listed(self):
-        deps = [_make_dep("listed", None)]
-        infos = {"listed": _make_package("listed", "x")}
+        deps = [make_dep("listed", None)]
+        infos = {"listed": make_package("listed", "x")}
 
         assert installed_versions_missing(deps, infos, {("listed", "1.0.0"): [self.release("1.0.0")]}) == []
 
@@ -884,50 +579,6 @@ class TestRegistryMoves:
         ]
 
         assert registry_moves(nodes, self.route) == []
-
-
-class TestPrivateNamesStayOffPublicServices:
-    """`foo` is the private package: a direct dependency beside `gl` (direct) and `bar` (transitive)."""
-
-    @staticmethod
-    def prefetch(private: PrivateNames):
-        sources = api_mode_sources()
-        sources.private_names = private
-        with (
-            patch("ossiq.service.project.scan.fetch.prefetch_package_meta", return_value=SourceFetch({})) as meta,
-            patch(
-                "ossiq.service.project.scan.fetch.prefetch_remote_maintenance", return_value=SourceFetch({})
-            ) as remote,
-        ):
-            result = prefetch_scan_data(sources, API_MODE_DEPS, datetime(2025, 1, 11, tzinfo=UTC), ScanProgress())
-        osv_names = sorted(package.name for package, _ in sources.cve_database.get_cves_batch.call_args.args[0])
-        return result, sorted(meta.call_args.args[1]), remote.call_args.args[1], osv_names
-
-    def test_a_private_package_reaches_neither_changelog_iq_nor_osv(self):
-        result, meta_names, maintenance, osv_names = self.prefetch(PrivateNames(patterns=("foo",)))
-
-        assert meta_names == ["bar", "gl"]
-        assert maintenance == ["gl"]
-        assert osv_names == ["bar", "gl"]
-        assert result.private_names.covers("foo")
-
-    def test_sharing_with_a_service_sends_it_the_private_names_again(self):
-        shared = frozenset({EgressService.CHANGELOG_IQ, EgressService.OSV})
-
-        _, meta_names, maintenance, osv_names = self.prefetch(PrivateNames(patterns=("foo",), shared_with=shared))
-
-        assert meta_names == ["bar", "foo", "gl"]
-        assert maintenance == ["foo", "gl"]
-        assert osv_names == ["bar", "foo", "gl"]
-
-    def test_sharing_with_one_service_leaves_the_others_closed(self):
-        private = PrivateNames(patterns=("foo",), shared_with=frozenset({EgressService.OSV}))
-
-        _, meta_names, maintenance, osv_names = self.prefetch(private)
-
-        assert "foo" not in meta_names
-        assert maintenance == ["gl"]
-        assert osv_names == ["bar", "foo", "gl"]
 
 
 class TestUnreadRequirementReleases:

@@ -14,7 +14,7 @@ from ossiq.service.upgrade.env import UpgradeEnv
 from ossiq.service.upgrade.models import StepStatus
 from ossiq.service.upgrade.view import Outcome
 from ossiq.strategy.pyramid import UpdateStrategy
-from tests.service.test_update import make_cve, make_record
+from tests.service.update.helpers import make_cve, make_record
 from tests.service.upgrade.helpers import Project, current, env_for, options, start
 
 

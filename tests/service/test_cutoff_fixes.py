@@ -8,7 +8,7 @@ from ossiq.domain.cve import CVE, AffectedRange, CveDatabase, Severity
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.service.project.cutoff_fixes import annotate_cutoff_held_fixes, distinct_ids, exemption_command
-from tests.service.test_strategy_apply import make_record, make_registry, pv
+from tests.service.strategy.helpers import make_record, make_registry, pv
 
 CUTOFF = ReleaseCutoff(
     "uv exclude-newer",
