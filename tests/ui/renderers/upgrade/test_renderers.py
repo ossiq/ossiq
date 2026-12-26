@@ -136,6 +136,7 @@ def test_agent_output_has_the_same_top_level_keys_in_every_state(capsys) -> None
             "commands",
             "held_cve_fixes",
             "holds",
+            "open_cves",
         )
     }
 

@@ -25,6 +25,7 @@ from ossiq.service.update.holds import (
     split_user_override_holds,
 )
 from ossiq.service.update.models import PlanOptions
+from ossiq.service.update.open_cves import open_cves
 from ossiq.service.update.overrides import apply_forced_overrides
 from ossiq.settings import Settings
 from ossiq.sources import project_sources
@@ -136,6 +137,7 @@ def build_update_plan(
         held_by_config=[hold for hold in holds if normalize_dist_name(hold.package) in scanned_names],
         peer_repairs=list(scan_result.peer_repairs),
         unneeded_overrides=scan_result.unneeded_overrides,
+        open_cves=open_cves(all_records, direct + transitive),
         # A package this plan forces is already being exempted; offering it again would repeat the question.
         held_cve_fixes=[
             r.cutoff_held_fix

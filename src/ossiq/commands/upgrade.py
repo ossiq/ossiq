@@ -249,7 +249,11 @@ def aim(
 
 
 def command_upgrade_plan(
-    ctx: typer.Context, options: PlanOptions, output_format: Literal["console", "agent"], to: str | None = None
+    ctx: typer.Context,
+    options: PlanOptions,
+    output_format: Literal["console", "agent"],
+    to: str | None = None,
+    package: str | None = None,
 ) -> None:
     """Show the steps and the holds, and save nothing."""
 
@@ -258,7 +262,7 @@ def command_upgrade_plan(
         if isinstance(aimed, UpgradeView):
             return aimed
         planned, plan_options, moves = aimed
-        return opening.plan(env, plan_options, planned=planned, moves=moves)
+        return opening.plan(env, plan_options, planned=planned, moves=moves, package=package)
 
     run_engine(ctx, output_format, show)
 

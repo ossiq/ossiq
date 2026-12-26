@@ -25,6 +25,7 @@ from ossiq.domain.common import (
     UpdateStrategy,
     display_package_name,
 )
+from ossiq.domain.cve import Severity
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import PolicyHold
 
@@ -43,6 +44,30 @@ class ImpactKind(StrEnum):
     rewrites (keyed to that copy), so the tree stays consistent instead of splitting."""
     PEER = "peer"
     """npm only: an installed package peer-requires a range the candidate falls outside of."""
+
+
+class OpenReason(StrEnum):
+    """Why a plan leaves a CVE in place."""
+
+    BELOW_THRESHOLD = "below_threshold"
+    """EPSS under the noise floor, so no tier moves a package for it alone."""
+    HELD = "held"
+    """A fix is published, and the plan does not take it: a tier, a range, a cooldown or a hold is in the way."""
+    NO_FIX = "no_fix"
+    """The advisory names no fixed release."""
+
+
+@dataclass(frozen=True)
+class OpenCve:
+    """One advisory that still affects a package once the plan is applied."""
+
+    package: str
+    version: str
+    ids: tuple[str, ...]
+    severity: Severity
+    epss: float | None
+    fix_versions: tuple[str, ...]
+    reason: OpenReason
 
 
 @dataclass(frozen=True)
@@ -276,6 +301,8 @@ class UpdatePlan:
     # Keys of the overrides OSS IQ wrote that no installed copy needs any longer. Applying a whole plan
     # drops them; `only` leaves them out, so a step that moves packages never does.
     unneeded_overrides: tuple[str, ...] = ()
+    # Advisories that still affect the tree after the plan, so it never reads as having fixed everything.
+    open_cves: list[OpenCve] = field(default_factory=list)
 
     @property
     def all_entries(self) -> list[UpdateEntry]:

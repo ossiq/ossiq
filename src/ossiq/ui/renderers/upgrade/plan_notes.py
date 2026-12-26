@@ -24,6 +24,9 @@ from ossiq.messages import (
     HELP_PLAN_HIGHER_TIER_FOOTER,
     HELP_PLAN_NEW_DEP_FRESH_WARNING,
     HELP_PLAN_NEW_DEP_HELD_BY_MANAGER,
+    HELP_PLAN_OPEN_CVE_REASONS,
+    HELP_PLAN_OPEN_CVES_HEADER,
+    HELP_PLAN_OPEN_CVES_HINT,
 )
 from ossiq.ui.renderers.impact_utils import (
     cutoff_fix_lines,
@@ -48,6 +51,7 @@ def render_plan_notes(console: Console, plan: UpdatePlan) -> None:
     render_forced_warning(console, plan)
     render_new_dependencies(console, plan)
     render_holds(console, plan)
+    render_open_cves(console, plan)
     render_higher_tier_footer(console, plan)
 
 
@@ -69,6 +73,20 @@ def render_held_cve_fixes(console: Console, plan: UpdatePlan) -> None:
     console.print(f"[yellow]{escape(lines[0])}[/yellow]")
     for line in lines[1:]:
         console.print(escape(line), soft_wrap=True)
+    console.print()
+
+
+def render_open_cves(console: Console, plan: UpdatePlan) -> None:
+    """List the advisories that stay after the plan, and why."""
+    if not plan.open_cves:
+        return
+    console.print(f"[yellow]{HELP_PLAN_OPEN_CVES_HEADER.format(count=len(plan.open_cves))}[/yellow]")
+    for cve in plan.open_cves:
+        score = "unscored" if cve.epss is None else f"EPSS {cve.epss:.4f}"
+        fix = f", fixed in {', '.join(cve.fix_versions)}" if cve.fix_versions else ""
+        line = f"  {cve.package} {cve.version}  {cve.ids[0]} {cve.severity} {score}{fix} — "
+        console.print(escape(line + HELP_PLAN_OPEN_CVE_REASONS[cve.reason]), soft_wrap=True)
+    console.print(escape(HELP_PLAN_OPEN_CVES_HINT), soft_wrap=True)
     console.print()
 
 

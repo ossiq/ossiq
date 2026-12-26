@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +12,8 @@ from unittest.mock import MagicMock, call
 import pytest
 from packaging.version import Version
 
-from ossiq.domain.common import EngineContext, ProjectPackagesRegistry
+from ossiq.domain.common import EngineContext, ProjectPackagesRegistry, SourceFetch
+from ossiq.domain.cve import CVE
 from ossiq.domain.exceptions import PackageManagerExecutionError
 from ossiq.domain.package import Package
 from ossiq.domain.policy import Policy
@@ -25,7 +27,7 @@ from ossiq.service.upgrade import target
 from ossiq.service.upgrade.view import Outcome, UpgradeView
 from ossiq.settings import Settings
 from ossiq.strategy.pyramid import UpdateStrategy
-from tests.service.test_update import make_record
+from tests.service.test_update import make_cve, make_record
 
 
 def release(version: str, *, published: str = "2024-01-01T00:00:00Z", deprecated: bool = False, node: str = "") -> Any:
@@ -57,6 +59,9 @@ class World:
         self.one_copy = False
         self.files: tuple[str, ...] = ()
         self.install: Any = None
+        # Advisories on the installed version, and every advisory of a package.
+        self.cves: dict[str, list[CVE]] = {}
+        self.advisories: dict[str, list[CVE]] = {}
 
     def sources(self) -> MagicMock:
         sources = MagicMock()
@@ -68,6 +73,10 @@ class World:
         sources.packages_manager.installer_caps.return_value = {}
         sources.packages_manager.snapshot_files.return_value = self.files
         sources.packages_manager.execute_update.side_effect = self.install
+        sources.cve_database.get_package_advisories.side_effect = lambda packages: SourceFetch(
+            {p.name: set(self.advisories[p.name]) for p in packages if p.name in self.advisories}
+        )
+        sources.epss_score_database.get_epss_batch.return_value = SourceFetch({})
         registry = sources.packages_registry
         registry.package_registry = ProjectPackagesRegistry.NPM
         registry.one_copy_per_name = self.one_copy
@@ -109,6 +118,7 @@ class World:
                 InstalledCopy(version=copy, edges=(), constraint_info=record.constraint_info)
                 for copy in self.copies.get(name, [])
             ]
+            record.cve = self.cves.get(name, [])
             records.append(record)
         scan = SimpleNamespace(
             production_packages=[r for r in records if r.package_name not in self.transitive],
@@ -116,7 +126,8 @@ class World:
             transitive_packages=[r for r in records if r.package_name in self.transitive],
             engine_context=EngineContext(versions={"node": "20.0.0"}),
         )
-        return self.sources(), scan, SimpleNamespace(held_by_config=self.held)
+        plan = UpdatePlan("demo", ".", "NPM", "npm", [], [], held_by_config=self.held)
+        return self.sources(), scan, plan
 
 
 @pytest.fixture(autouse=True)
@@ -194,6 +205,23 @@ def test_the_older_clean_release_wins_over_a_refused_newer_one() -> None:
     world = vite_world(release("1.5.0"), release("1.6.0", node=">=22"))
 
     assert moves(aim(world, "vite@^1")) == {"vite": "1.5.0"}
+
+
+def advisory(advisory_id: str, *versions: str) -> CVE:
+    return dataclasses.replace(
+        make_cve("vite"), id=advisory_id, package_registry=ProjectPackagesRegistry.NPM, affected_versions=versions
+    )
+
+
+def test_a_malicious_release_is_refused_by_name_and_the_cve_stays_open() -> None:
+    world = vite_world(release("2.0.0"))
+    world.advisories["vite"] = [advisory("MAL-1", "2.0.0")]
+    world.cves["vite"] = [advisory("GHSA-old", "1.0.0")]
+
+    result = aim(world, "vite@^2")
+
+    assert "it is malicious (MAL-1)" in blocked_message(result)
+    assert [cve.ids[0] for cve in result.plan.open_cves] == ["GHSA-old"]
 
 
 def test_an_unmet_peer_of_the_target_moves_with_it() -> None:

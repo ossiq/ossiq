@@ -826,11 +826,14 @@ def upgrade_plan(
     rewrite_versions: RewriteVersionsOption = False,
     override: OverrideOption = None,
     allow_partial: AllowPartialOption = False,
+    package: Annotated[str | None, typer.Option("--package", help=HELP_UPGRADE_PACKAGE)] = None,
     to: UpgradeToOption = None,
     output_format: UpgradeFormatOption = "console",
     show_progress: UpgradeShowProgressOption = False,
 ):
     """Show the steps an upgrade would take and what is held back. Changes and saves nothing."""
+    if to and package:
+        raise typer.BadParameter(ERROR_UPGRADE_TO_PACKAGE)
     set_upgrade_progress(context, show_progress)
     options = plan_options(
         project_path,
@@ -847,7 +850,7 @@ def upgrade_plan(
         allow_partial,
     )
     with error_boundary(context.obj):
-        command_upgrade_plan(context, options, output_format, to)
+        command_upgrade_plan(context, options, output_format, to, package)
 
 
 @upgrade_app.command("start")

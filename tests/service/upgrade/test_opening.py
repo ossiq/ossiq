@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any, cast
 
 import pytest
@@ -13,6 +14,7 @@ from ossiq.service.upgrade.env import UpgradeEnv
 from ossiq.service.upgrade.models import StepStatus
 from ossiq.service.upgrade.view import Outcome
 from ossiq.strategy.pyramid import UpdateStrategy
+from tests.service.test_update import make_cve, make_record
 from tests.service.upgrade.helpers import Project, current, env_for, options, start
 
 
@@ -192,3 +194,23 @@ def test_proposal_shows_the_steps_start_would_queue_and_saves_nothing(project: P
     assert view.outcome is Outcome.PLANNED and view.lists_steps
     assert len(cast(Any, view.session).steps) == 1 and cast(Any, view.session).test_command == "true"
     assert not store.exists(project.root)
+
+
+def with_open_cves(project: Project) -> None:
+    """Give both packages a CVE on the installed version that the planned move clears."""
+    for name in ("vite", "zod"):
+        record = make_record(name, "1.0.0", "2.0.0")
+        record.cve = [dataclasses.replace(make_cve(name), id=f"GHSA-{name}", affected_versions=("1.0.0",))]
+        project.records.append(record)
+
+
+def still_open(view: Any) -> list[str]:
+    return [cve.package for cve in view.plan.open_cves]
+
+
+def test_a_move_left_out_of_the_queue_keeps_its_cve_open(project: Project) -> None:
+    with_open_cves(project)
+
+    assert still_open(opening.plan(env_for(project), options(project))) == []
+    assert still_open(opening.plan(env_for(project), options(project), package="vite")) == ["zod"]
+    assert still_open(start(project, limit=1)) == ["zod"]

@@ -12,6 +12,7 @@ from ossiq.domain.exceptions import UpgradeSessionError
 from ossiq.domain.update_plan import UpdatePlan
 from ossiq.messages import HELP_PLAN_NO_RECOMMENDATIONS, HELP_PLAN_NO_RECOMMENDATIONS_FOR_TIER
 from ossiq.service.update.models import PlanOptions
+from ossiq.service.update.open_cves import open_cves_after
 from ossiq.service.upgrade import store
 from ossiq.service.upgrade.describe import pending_view
 from ossiq.service.upgrade.env import Planned, UpgradeEnv
@@ -40,7 +41,7 @@ def require_no_session(root: Path) -> None:
 
 def nothing_to_do(plan: UpdatePlan) -> UpgradeView:
     """The view of a plan that queues no step; it carries the plan, so what is held back still shows."""
-    if plan.all_entries or plan.peer_repairs or plan.has_holds:
+    if plan.all_entries or plan.peer_repairs or plan.has_holds or plan.open_cves:
         message = "Nothing to upgrade at this tier."
     elif plan.strategy == DEFAULT_STRATEGY:
         message = HELP_PLAN_NO_RECOMMENDATIONS
@@ -77,7 +78,7 @@ def queue_session(
         UpgradeSessionError: The package manager does not support upgrade sessions.
     """
     planned = planned or env.plan(options)
-    sources, scan, _ = planned
+    sources, scan, plan = planned
     queued = queue_steps(planned, package=package, moves=moves, limit=limit)
     manager = sources.packages_manager
     session = UpgradeSession(
@@ -93,7 +94,9 @@ def queue_session(
             for i, (packages, removes) in enumerate(queued, 1)
         ),
     )
-    return session, planned
+    # A run for one package, a limit or a target leaves moves out, and their advisories stay open.
+    moved = {package.move_key for packages, _ in queued for package in packages}
+    return session, (sources, scan, open_cves_after(plan, scan, moved))
 
 
 def configured_session(
@@ -150,7 +153,12 @@ def open_session(env: UpgradeEnv, session: UpgradeSession, planned: Planned) -> 
 
 
 def plan(
-    env: UpgradeEnv, options: PlanOptions, planned: Planned | None = None, *, moves: Mapping[str, str] | None = None
+    env: UpgradeEnv,
+    options: PlanOptions,
+    planned: Planned | None = None,
+    *,
+    moves: Mapping[str, str] | None = None,
+    package: str | None = None,
 ) -> UpgradeView:
     """Show every step `start` would queue and what the plan holds back, saving nothing.
 
@@ -159,6 +167,7 @@ def plan(
         options: The project and the tier to plan with.
         planned: A plan the caller already made, so the project is not scanned twice.
         moves: Show only the steps that move one of these packages (target mode).
+        package: Show only the step of this direct package.
 
     Returns:
         A PLANNED view, or a NOTHING_TO_DO one when the plan has no moves.
@@ -166,7 +175,7 @@ def plan(
     Raises:
         UpgradeSessionError: The package manager does not support upgrade sessions.
     """
-    session, planned = queue_session(env, options, moves=moves, planned=planned)
+    session, planned = queue_session(env, options, package=package, moves=moves, planned=planned)
     if not session.steps:
         return nothing_to_do(planned[2])
     return UpgradeView(Outcome.PLANNED, session, None, plan=planned[2], lists_steps=True)

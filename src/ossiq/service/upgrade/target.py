@@ -47,12 +47,13 @@ from ossiq.service.project.models import ScanRecord
 from ossiq.service.project.prefetch import prefetch_packages_info
 from ossiq.service.project.provenance import registry_policy
 from ossiq.service.update.models import PlanOptions
+from ossiq.service.update.open_cves import open_cves_after
 from ossiq.service.update.plan import plan_from_scan
 from ossiq.service.upgrade.env import Planned
 from ossiq.service.upgrade.models import StepPackage
 from ossiq.service.upgrade.queue import queue_steps, step_plan
 from ossiq.service.upgrade.view import Outcome, UpgradeView
-from ossiq.solver.version_matchers import engine_mismatch_reason, version_satisfies_constraint
+from ossiq.solver.version_matchers import cve_affects_version, engine_mismatch_reason, version_satisfies_constraint
 from ossiq.sources.project_sources import ProjectSources
 from ossiq.strategy.pyramid import RecommendationRung, tier_reaches
 from ossiq.timeutil import age_days_from_iso, parse_iso_datetime
@@ -100,7 +101,9 @@ def pick_release(
     release = next((r for r in versions if r.version == newest), None)
     cutoff = sources.release_cutoff
     published = parse_iso_datetime(release.published_date_iso) if release else None
-    if newest in solved.blocks:
+    if hit := next((c for c in solved.advisories if c.is_malware and cve_affects_version(c, newest)), None):
+        reason = f"it is malicious ({hit.id})"
+    elif newest in solved.blocks:
         reason = "; ".join(solved.blocks[newest])
     elif release is not None and release.is_deprecated:
         reason = "it is deprecated"
@@ -300,7 +303,8 @@ def moves_for(planned: Planned, spec: str) -> tuple[dict[str, str], dict[str, st
 
 
 def blocked(planned: Planned, message: str, outcome: Outcome = Outcome.BLOCKED) -> UpgradeView:
-    return UpgradeView(outcome, None, None, message=message, attention=outcome is Outcome.BLOCKED, plan=planned[2])
+    plan = open_cves_after(planned[2], planned[1], ())
+    return UpgradeView(outcome, None, None, message=message, attention=outcome is Outcome.BLOCKED, plan=plan)
 
 
 def dry_run(

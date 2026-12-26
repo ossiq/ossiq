@@ -101,6 +101,12 @@ class TestUpgradePlan:
         assert not store.exists(project.root)
         assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
 
+    def test_package_shows_only_that_step(self, project) -> None:
+        result = runner.invoke(app, ["upgrade", "plan", str(project.root), "--package", "zod"])
+
+        assert result.exit_code == 0, result.output
+        assert "zod 1.0.0 → 2.0.0" in result.output and "vite 1.0.0 → 2.0.0" not in result.output
+
     def test_the_agent_format_prints_one_json_document(self, project) -> None:
         result = runner.invoke(app, ["upgrade", "plan", str(project.root), "--format", "agent"])
 

@@ -128,6 +128,7 @@ def view_payload(view: UpgradeView) -> dict[str, Any]:
         "holds": [{"package": hold.package, "reason": hold.reason} for hold in view.plan.held_by_config]
         if view.plan
         else [],
+        "open_cves": [dataclasses.asdict(cve) for cve in view.plan.open_cves] if view.plan else [],
     }
 
 

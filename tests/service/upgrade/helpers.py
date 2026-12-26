@@ -77,6 +77,7 @@ class Project:
         self.widening: set[str] = set()
         self.breaking: set[str] = set()
         self.unneeded: tuple[str, ...] = ()
+        self.records: list[Any] = []
         self.strategy = DEFAULT_STRATEGY
         (root / "package.json").write_text(json.dumps(installed))
 
@@ -115,7 +116,7 @@ class Project:
             packages_registry=SimpleNamespace(difference_versions=lambda a, b: SimpleNamespace(diff_index=5)),
         )
         scan = SimpleNamespace(
-            production_packages=[], optional_packages=[], transitive_packages=[], packages_registry="NPM"
+            production_packages=self.records, optional_packages=[], transitive_packages=[], packages_registry="NPM"
         )
         return sources, scan, plan
 
