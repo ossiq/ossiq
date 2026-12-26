@@ -12,21 +12,16 @@ import json
 
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
-from ossiq.domain.common import (
-    ConstraintType,
-    CveDatabase,
-    EngineContext,
-    EngineContextSource,
-    ModuleSystem,
-    RejectedCandidate,
-)
+from ossiq.domain.common import ConstraintType, CveDatabase
 from ossiq.domain.compatibility import CompatibilityFacts
 from ossiq.domain.cve import CVE, AffectedRange, Severity
+from ossiq.domain.holds import RejectedCandidate
 from ossiq.domain.packages_manager import PackageManagerCli
 from ossiq.domain.project import ConstraintSource
+from ossiq.domain.runtime import EngineContext, EngineContextSource, ModuleSystem
 from ossiq.domain.version import PackageVersion, VersionsDifference
-from ossiq.service.agent import build_update_context
-from ossiq.service.package import PackageDetailResult
+from ossiq.service.agent.update_context import build_update_context
+from ossiq.service.package.models import PackageDetailResult
 from ossiq.service.project.models import ScanRecord
 from ossiq.settings import Settings
 

@@ -9,7 +9,8 @@ from typing import Any
 
 from ossiq.domain.changelog import RangeChangelog
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.service.agent import AGENT_SCHEMA_VERSION, held_cve_fix_summary
+from ossiq.service.agent.schema import AGENT_SCHEMA_VERSION
+from ossiq.service.agent.summaries import held_cve_fix_summary
 from ossiq.service.upgrade.models import StepPackage, StepStatus, UpgradeSession, UpgradeStep
 from ossiq.service.upgrade.view import PackagePreview, StepPreview, UpgradeView
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
