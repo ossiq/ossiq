@@ -1,0 +1,19 @@
+{
+  "name": "smoke-npm-widen",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "array-unique": "^0.2.1",
+    "inherits": "2.0.1 - 2.0.3",
+    "is-extglob": "1.x",
+    "isarray": "^0.0.1 || ^1.0.0",
+    "object-assign": ">=4.0.1 <4.1.0",
+    "wrappy": "<=1.0.1"
+  },
+  "devDependencies": {
+    "is-number": "^6.0.0"
+  },
+  "peerDependencies": {
+    "is-number": "^6.0.0"
+  }
+}

@@ -247,6 +247,9 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `pip-classic` | `requirements.txt` with `idna==3.4` | pip detection |
 | `pip-pinned` | `requirements.txt` with `idna==3.4`, `urllib3==1.26.5` | pip scan, `add`, and `upgrade` into a venv |
 | `pip-constrained` | `requirements.txt` with `-c constraints.txt` and `idna>=3.4`; `constraints.txt` caps `idna<3.8` | pip intersects a `-c` range with every requirement: the scan takes 3.7 as installed and recommends nothing past the cap |
+| `uv-widen`, `npm-widen`, `pnpm-widen`, `pip-widen` | One package per kind of range that has to widen: a cap (`toml>=0.9,<0.10`), `<=`, `==2.3.*`, `1.x`, a hyphen range, a `\|\|` range, a `0.x` caret, a peer range, a `catalog:` entry, one that a peer range shares, `~=` beside `!=`, and a requirement in single quotes | what a step writes past a range. All but `sqlparse` (a CVE fixed past its cap) published their last release between 2016 and 2021, so a case names the exact range. OSS IQ counts most of them as abandoned, which lets every tier but `security` widen: use `--no-stability` to see drift alone |
+| `npm-alias`, `pnpm-alias` | `is-number ^7.0.0` beside `is-number-v6: npm:is-number@^6.0.0`, and aliases of `object-assign` (`~4.0.1`) and `wrappy` (`^1.0.1`) | a step rewrites the range inside an alias, in range and past it, and leaves the plain copy alone |
+| `npm-specs` | `mkdirp: legacy`, `is-number-v6: npm:is-number@^6.0.0`, `isarray >=9`, `sibling: workspace:*`, no lockfile | what the registry can resolve without a lockfile, and what it can't |
 | `pylock` | `pyproject.toml` and `pylock.toml` with `idna>=3.0`, `urllib3~=1.26.5` | a project OSS IQ can scan but not change |
 | `npm-upgrade`, `pnpm-upgrade` | `semver ^5.7.1` (CVE), `escape-string-regexp ^4.0.0`; `test.js` and `fix/test.js` | two upgrade steps: one that passes, one that breaks the test at the latest tier |
 | `uv-upgrade` | `idna~=3.4` (CVE), `packaging~=21.3`; `[tool.uv] constraint-dependencies` caps `pyparsing<=3.3.3`, which packaging 21 brings; `check.py` and `fix/check.py` | the same two steps for uv; the cap keeps a new pyparsing release from adding a third |
@@ -283,6 +286,17 @@ against the real CLI with a scripted agent instead.
 | `pip-upgrade-all` | `upgrade all --yes` on a pip project: the failing step is put back in the venv and in `requirements.txt`, the other is kept |
 | `npm-override-cleanup`, `pnpm-override-cleanup` | `upgrade all` removes the OSS IQ override that holds nothing any more, keeps the one that does and the user's; a clean install and an install without a lockfile then give the same versions |
 | `uv-constrained-upgrade` | A session queues no move past a `[tool.uv]` cap, so `upgrade apply` installs instead of being refused |
+| `*-widen-latest`, `pnpm-widen-catalog`, `pip-widen` | A move past a range widens it in the style it was written in, and the package manager accepts the result |
+| `*-widen-next` | A widened range doesn't freeze the package: the step installs exactly its pick, and the next release arrives at the standard tier with no manifest change |
+| `uv-widen-security` | A CVE fix past a cap leaves a range, not a pin |
+| `npm-widen-no-lock` | The ranges suggested without a lockfile are the ones `npm-widen-latest` writes |
+| `pnpm-tag` | A package declared as `latest` stays put while another package's step installs. The plan and its agent JSON list the tag that becomes a pin |
+| `npm-held` | A package under `upgrade.holds` stays although it has a CVE, `status` and the plan give the reason, and the other package still moves |
+| `*-raise-caps-*` | `upgrade.raise-caps-to` in `.ossiq.yaml` beats the package manager's default, `--raise-caps-to` beats the file and lasts for the session, and the package manager accepts the result |
+| `pip-widen-fresh` | A widened range in `requirements.txt` ends at the version picked: a new venv gets that version although a newer one is out, and a later run raises the range again |
+| `npm-plan-ranges`, `uv-plan-ranges` | `upgrade plan` shows the range each `⚠` step writes, and `upgrade all` then writes that range |
+| `npm-alias`, `pnpm-alias`, `npm-alias-override` | A step and `--override` install the new version under the alias and keep the alias |
+| `npm-no-lock-specs` | A tag and an alias are read without a lockfile, and an entry no release answers is left out by name |
 | `npm-peer-pair-upgrade` | A plugin and the host it peer-pins share one step, so `upgrade apply` installs instead of being refused |
 | `npm-peer-pair-resync` | A session that queued the pair in two steps (edited into it, as an older plan left it) is re-synced: `apply` shows both again, installs both, and the emptied step is skipped |
 | `upgrade-menu`, `upgrade-guards`, `upgrade-config`, `upgrade-scope`, `upgrade-no-tests`, `upgrade-nothing`, `upgrade-baseline-fails`, `upgrade-no-session`, `upgrade-corrupt`, `upgrade-changelog` | What does not depend on the package manager, on `npm-upgrade` |
@@ -433,6 +447,7 @@ and the network are then removed.
 | `cvefix-pip` | pip has no exception, so no fix is held out; `apply --override` warns that the package manager will refuse, real pip does, and the venv stays at `1.0.0` |
 | `npm-prerelease-range` | A release whose requirement only a release candidate satisfies (nuxt 4.7.1 and `unenv`) is recommended with no flag, and real npm installs it; a beta no range names is not offered |
 | `npm-prerelease-flag` | `--allow-prerelease-package` offers the pre-releases of the package it names and no other; `--allow-prerelease` offers all |
+| `uv-local-version`, `pip-local-version` | A range that widens for a build such as `2.0.0+cu118` ends at `2.0.0`, because only `==` may name a local version. uv and pip then read the manifest and install that build |
 | `cvefix-lowepss-uv` | A CVE with an EPSS of 0.001 holds out no fix |
 | `cvefix-nocutoff-uv`, `-pnpm`, `-npm` | With the cutoff off nothing is held, and `1.3.0` is recommended |
 | `scoped-npm`, `scoped-pnpm` | A scope is asked at its own registry with its own token (npm reads it from the project `.npmrc`, pnpm from the user's, since it ignores a `${VAR}` credential in a project file). alice reads all three packages and the private ones are named as not checked against public advisories; bob is refused `@acme/secret` (a 403), which is left out of the report; an unset token or a wrong one stops the scan with "Registry Refused Access" and a hint naming the cause. No `@acme/*` name reaches a public service. All steps share one HTTP cache, so a response is never replayed to another login. npm also checks that a lockfile made against another host is named, that `--debug` never prints the token, and that an installed version the registry doesn't list is reported |

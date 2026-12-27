@@ -1,0 +1,12 @@
+{
+  "name": "smoke-npm-specs",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "is-number-v6": "npm:is-number@^6.0.0",
+    "isarray": ">=9",
+    "mkdirp": "legacy",
+    "object-assign": "^4.0.1",
+    "sibling": "workspace:*"
+  }
+}

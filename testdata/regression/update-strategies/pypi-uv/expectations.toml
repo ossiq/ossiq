@@ -6,8 +6,7 @@
 # tiers is the strategy alone.
 
 ecosystem = "pypi"
-# Releases after this date are invisible. Chosen so docutils 0.22rc5 is visible
-# (21 days old) while 0.22 final is not yet published.
+# Releases after this date are invisible.
 cutoff_date = "2025-07-15"
 cooldown_period = 7
 
@@ -32,7 +31,7 @@ advisories = [
   "GHSA-27jp-wm6q-gp25", "GHSA-2m57-hf25-phgg", "GHSA-3496-9g83-7v6x", "GHSA-cfqr-cjx5-5jcm",
   "GHSA-f2ff-p2ww-7p4p", "GHSA-prg7-hcfm-mfcr", "GHSA-pwgv-4x5q-6m9f", "GHSA-rrm6-wvj7-cwh2",
   "PYSEC-2023-87", "PYSEC-2026-1940", "PYSEC-2026-3696", "PYSEC-2026-3697", "PYSEC-2026-3698",
-  "PYSEC-2026-3699", "PYSEC-2026-3923",
+  "PYSEC-2026-3699", "PYSEC-2026-3923", "GHSA-xmww-55xg-h3vc",
 ]
 security = { recommended = "0.5.3", widening = true, escalation = true }
 standard = { recommended = "0.5.3", widening = true, escalation = true }
@@ -62,12 +61,13 @@ latest = { recommended = "3.2.3", widening = true }
 cutting-edge = { recommended = "3.2.3", widening = true }
 
 # Drift only, with a release candidate of the excluded upper bound. PEP 440:
-# `<0.22` does not admit 0.22rc5, so taking it widens the range.
-[packages.docutils]
-installed = "0.20.1"
-declared = ">=0.20,<0.22"
+# `<0.8` does not admit 0.8.0rc2, so taking it widens the range. The release
+# candidate is from 2023 and 0.8.0 never followed.
+[packages.defusedxml]
+installed = "0.6.0"
+declared = ">=0.6,<0.8"
 advisories = []
 security = { withheld = true }
-standard = { recommended = "0.21.2" }
-latest = { recommended = "0.21.2" }
-cutting-edge = { recommended = "0.22rc5", widening = true }
+standard = { recommended = "0.7.1" }
+latest = { recommended = "0.7.1" }
+cutting-edge = { recommended = "0.8.0rc2", widening = true }

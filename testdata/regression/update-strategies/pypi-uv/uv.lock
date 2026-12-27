@@ -12,12 +12,12 @@ wheels = [
 ]
 
 [[package]]
-name = "docutils"
-version = "0.20.1"
+name = "defusedxml"
+version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/1f/53/a5da4f2c5739cf66290fac1431ee52aff6851c7c8ffd8264f13affd7bcdd/docutils-0.20.1.tar.gz", hash = "sha256:f08a4e276c3a1583a86dce3e34aba3fe04d02bba2dd51ed16106244e8a923e3b", size = 2058365, upload-time = "2023-05-16T23:39:19.748Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/5f/f8aa58ca0cf01cbcee728abc9d88bfeb74e95e6cb4334cfd5bed5673ea77/defusedxml-0.6.0.tar.gz", hash = "sha256:f684034d135af4c6cbb949b8a4d2ed61634515257a67299e5f940fbaa34377f5", size = 62670, upload-time = "2019-04-17T21:11:06.199Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/26/87/f238c0670b94533ac0353a4e2a1a771a0cc73277b88bff23d3ae35a256c1/docutils-0.20.1-py3-none-any.whl", hash = "sha256:96f387a2c5562db4476f09f13bbab2192e764cac08ebbf3a34a95d9b1e4a59d6", size = 572666, upload-time = "2023-05-16T23:39:15.976Z" },
+    { url = "https://files.pythonhosted.org/packages/06/74/9b387472866358ebc08732de3da6dc48e44b0aacd2ddaa5cb85ab7e986a2/defusedxml-0.6.0-py2.py3-none-any.whl", hash = "sha256:6687150770438374ab581bb7a1b327a847dd9c5749e396102de3fad4e8a3ef93", size = 23690, upload-time = "2019-04-17T21:11:02.771Z" },
 ]
 
 [[package]]
@@ -44,7 +44,7 @@ version = "1.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "attrs" },
-    { name = "docutils" },
+    { name = "defusedxml" },
     { name = "idna" },
     { name = "pyparsing" },
     { name = "sqlparse" },
@@ -53,7 +53,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "attrs", specifier = "==23.1.0" },
-    { name = "docutils", specifier = ">=0.20,<0.22" },
+    { name = "defusedxml", specifier = ">=0.6,<0.8" },
     { name = "idna", specifier = ">=3.0,<4" },
     { name = "pyparsing", specifier = ">=2.4,<3" },
     { name = "sqlparse", specifier = ">=0.4,<0.5" },

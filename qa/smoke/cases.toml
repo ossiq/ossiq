@@ -94,10 +94,11 @@ steps = [
 [[cases]]
 id = "status-no-lock"
 project = "uv-no-lock"
-why = "a PEP 621 project before its first lock is scanned"
-covers = ["TC-G03"]
+why = "a PEP 621 project before its first lock is scanned, and a range that admits the latest release is left alone"
+covers = ["TC-G03", "GH-196"]
 steps = [
-  { run = ["ossiq", "status", "."], stdout = { has = ["Registry: PYPI", "idna"] } },
+  { run = ["ossiq", "status", "."], stdout = { has = ["Registry: PYPI", "Production: 1"], lacks = ["Widening", "==3."] } },
+  { run = ["ossiq", "status", "--format", "agent", "."], stdout = { json = true, has = ['"package": "idna"'] } },
 ]
 
 [[cases]]
@@ -1982,4 +1983,299 @@ default = true
 steps = [
   { run = ["sh", "-c", "sed -i 's/>=1.0.0\"/==1.0.0\"/g' pyproject.toml && uv lock && sed -i 's/==1.0.0\"/>=1.0.0\"/g' pyproject.toml && uv lock"], locked = { ossiq-fx-newcve = { equals = "1.0.0" }, ossiq-fx-lowepss = { equals = "1.0.0" } } },
   { run = ["ossiq", "upgrade", "plan", "--update-strategy", "security", "--format", "agent", "."], stdout = { json = true, has = ['"to": "1.2.0"', '"open_cves"', "GHSA-qafx-0000-0002", '"reason": "below_threshold"'], lacks = ['"to": "1.1.0"'] } },
+]
+
+[[cases]]
+id = "npm-held"
+project = "npm-semver"
+why = "a package under upgrade.holds keeps its version although it has a CVE, status and the plan say why, and the other package still moves"
+covers = ["GH-196"]
+add_files = { ".ossiq.yaml" = "version: 1\nupgrade:\n  holds:\n    - package: semver\n      reason: 5.7.2 breaks our parser\n    - package: not-in-this-project\n      reason: left over\n" }
+steps = [
+  { run = ["ossiq", "status", "."], stdout = { has = ["held in .ossiq.yaml: 5.7.2 breaks our parser"] } },
+  { run = ["ossiq", "upgrade", "plan", "."], stdout = { has = ["Held by .ossiq.yaml", "5.7.2 breaks our parser"], lacks = ["not-in-this-project"] } },
+  { run = ["ossiq", "upgrade", "plan", "--format", "agent", "."], stdout = { json = true, has = ['"reason": "5.7.2 breaks our parser"'], lacks = ["not-in-this-project"] } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "."], locked = { semver = { equals = "5.7.1" }, ms = { at_least = "2.1.0" } }, declared = { semver = { equals = "^5.7.1" } } },
+]
+
+# ---------------------------------------------------------------------------
+# A package declared in several places, and pnpm tags
+# ---------------------------------------------------------------------------
+
+[[cases]]
+id = "uv-group-pin"
+project = "uv-group-pin"
+why = "an exact pin in a dev group holds six although [project] admits anything newer, and uv still locks"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--yes", "."], output = { lacks = ["Update Failed"] }, locked = { six = { equals = "1.16.0" }, idna = { at_least = "3.10" } }, declared = { idna = { equals = ">=3.4" } } },
+  { run = ["uv", "lock", "--check"] },
+]
+
+[[cases]]
+id = "npm-peer-pin"
+project = "npm-peer-pin"
+why = "a dev pin beside a wider peer range holds ms, and npm ci accepts the result"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--yes", "."], locked = { ms = { equals = "2.1.0" } } },
+  { run = ["npm", "ci", "--ignore-scripts"] },
+]
+
+[[cases]]
+id = "pnpm-tag"
+project = "pnpm-tag"
+why = "a package declared as latest stays put while another package's step installs, and the tag becomes a pin, which the plan says first"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "plan", "--ignore", "ms", "."], stdout = { has = ["ms  latest → 2.1.0"] } },
+  { run = ["ossiq", "upgrade", "plan", "--ignore", "ms", "--format", "agent", "."], stdout = { json = true, has = ['"pinned_tags"', '"from": "latest"', '"to": "2.1.0"'] } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "--ignore", "ms", "."], locked = { debug = { at_least = "4.4.0" }, ms = { equals = "2.1.0" } }, declared = { ms = { equals = "2.1.0" } } },
+  { run = ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"] },
+]
+
+# ---------------------------------------------------------------------------
+# Ranges that have to widen
+# ---------------------------------------------------------------------------
+# The step raises a cap at its own precision instead of writing an exact version. All packages here but
+# sqlparse published their last release between 2016 and 2021, so a case names the exact range written:
+# toml 0.10.2, sortedcontainers 2.4.0, appdirs 1.4.4, object-assign 4.1.1, wrappy 1.0.2, inherits 2.0.4,
+# is-extglob 2.1.1, isarray 2.0.5, array-unique 0.3.2, is-number 7.0.0. OSS IQ counts most of them as
+# abandoned, which lets even the standard tier widen; --no-stability takes that motive away.
+
+[[cases]]
+id = "uv-widen-latest"
+project = "uv-widen"
+why = "every kind of capped range is widened in the style it was written in, clause order, marker, single quotes and a second section included, and uv accepts the result"
+covers = ["TC-U05", "GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], output = { lacks = ["Update Failed"] }, locked = { toml = { equals = "0.10.2" }, sortedcontainers = { equals = "2.4.0" }, appdirs = { equals = "1.4.4" }, sqlparse = { at_least = "0.5.4" } }, declared = { toml = { equals = ">=0.9,<0.11" }, sortedcontainers = { equals = "==2.4.*" }, appdirs = { equals = ">=1.4,<=1.4.4" }, sqlparse = { changed = true, pinned = false } }, files = { "workspace/pyproject.toml" = { has = ["\"toml>=0.9,<0.11 ; python_version >= '3.8'\"", "'appdirs>=1.4,<=1.4.4'", 'dev = ["toml>=0.9"]'] } } },
+  { run = ["uv", "lock", "--check"] },
+]
+
+[[cases]]
+id = "uv-widen-next"
+project = "uv-widen"
+why = "a widened range does not freeze the package: the step installs exactly the version it picked, and the next release in the new range arrives at the standard tier with no manifest change"
+covers = ["TC-U05", "GH-196"]
+steps = [
+  { run = ["ossiq", "--no-stability", "upgrade", "all", "--package", "toml", "--yes", "."], locked = { toml = { equals = "0.9.6" } }, declared = { toml = { equals = ">=0.9,<0.10" } } },
+  { run = ["ossiq", "--cutoff-date", "2019-12-01", "upgrade", "all", "--package", "toml", "--update-strategy", "latest", "--yes", "."], locked = { toml = { equals = "0.10.0" } }, declared = { toml = { equals = ">=0.9,<0.11" } } },
+  { run = ["ossiq", "--no-stability", "upgrade", "all", "--package", "toml", "--yes", "."], locked = { toml = { equals = "0.10.2" } }, declared = { toml = { equals = ">=0.9,<0.11" } } },
+]
+
+[[cases]]
+id = "uv-widen-security"
+project = "uv-widen"
+why = "a CVE fix past the cap, at the tier that moves nothing else, leaves a range behind and not a pin"
+covers = ["TC-U06", "GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "security", "--yes", "."], locked = { sqlparse = { at_least = "0.5.0" }, toml = { equals = "0.9.6" } }, declared = { sqlparse = { changed = true, pinned = false }, toml = { equals = ">=0.9,<0.10" } } },
+]
+
+[[cases]]
+id = "npm-widen-latest"
+project = "npm-widen"
+why = "every kind of npm range is widened in the style it was written in, a peer range keeps the major it had, and npm ci accepts the result"
+covers = ["TC-U08", "GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], output = { lacks = ["Update Failed"] }, locked = { object-assign = { equals = "4.1.1" }, wrappy = { equals = "1.0.2" }, inherits = { equals = "2.0.4" }, is-extglob = { equals = "2.1.1" }, isarray = { equals = "2.0.5" }, array-unique = { equals = "0.3.2" }, is-number = { equals = "7.0.0" } }, declared = { object-assign = { equals = ">=4.0.1 <4.2.0" }, wrappy = { equals = "<=1.0.2" }, inherits = { equals = "2.0.1 - 2.0.4" }, is-extglob = { equals = "2.x" }, isarray = { equals = "^0.0.1 || ^1.0.0 || ^2.0.5" }, array-unique = { equals = "^0.3.2" }, is-number = { equals = "^7.0.0" } }, files = { "workspace/package.json" = { has = ['"is-number": "^6.0.0 || ^7.0.0"'] } } },
+  { run = ["npm", "ci", "--ignore-scripts"] },
+]
+
+[[cases]]
+id = "npm-widen-next"
+project = "npm-widen"
+why = "as uv-widen-next: exactly the version picked although the new range admits a newer one, then that one at the standard tier with no manifest change"
+covers = ["TC-U08", "GH-196"]
+steps = [
+  { run = ["ossiq", "--cutoff-date", "2016-12-01", "upgrade", "all", "--package", "object-assign", "--update-strategy", "latest", "--yes", "."], locked = { object-assign = { equals = "4.1.0" } }, declared = { object-assign = { equals = ">=4.0.1 <4.2.0" } } },
+  { run = ["ossiq", "--no-stability", "upgrade", "all", "--package", "object-assign", "--yes", "."], locked = { object-assign = { equals = "4.1.1" } }, declared = { object-assign = { equals = ">=4.0.1 <4.2.0" } } },
+]
+
+[[cases]]
+id = "npm-widen-no-lock"
+project = "npm-widen"
+why = "without a lockfile the suggested ranges are the ones npm-widen-latest writes, and a 0.x caret that leaves out the newest release is listed"
+covers = ["GH-196"]
+steps = [
+  { run = ["rm", "package-lock.json"] },
+  { run = ["ossiq", "export", "--output", "export.json", "."], files = { "workspace/export.json" = { has = ['"suggested_constraint":">=4.0.1 <4.2.0"', '"suggested_constraint":"2.x"', '"suggested_constraint":"^0.3.2"', '"suggested_constraint":"^0.0.1 || ^1.0.0 || ^2.0.5"'], lacks = ['"suggested_constraint":"4.1.1"'] } } },
+]
+
+[[cases]]
+id = "pnpm-widen-catalog"
+project = "pnpm-widen"
+why = "a capped range in a pnpm catalog is widened in pnpm-workspace.yaml, a catalog entry that peerDependencies uses keeps the major it had, and the frozen lockfile still installs"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], output = { lacks = ["Update Failed"] }, locked = { object-assign = { equals = "4.1.1" }, is-number = { equals = "7.0.0" } }, declared = { object-assign = { equals = ">=4.0.1 <4.2.0" }, is-number = { equals = "^6.0.0 || ^7.0.0" } }, files = { "workspace/package.json" = { has = ['"object-assign": "catalog:"', '"is-number": "catalog:"'] } } },
+  { run = ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"] },
+]
+
+[[cases]]
+id = "pip-widen"
+project = "pip-widen"
+why = "a widened range in requirements.txt ends at the version picked, an exclusion beside a ~= survives, and the venv holds those versions"
+covers = ["GH-196"]
+steps = [
+  { run = ["python", "-m", "venv", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "toml==0.9.6", "sortedcontainers==2.3.0"] },
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, locked = { toml = { equals = "0.10.2" }, sortedcontainers = { equals = "2.4.0" } }, declared = { toml = { equals = ">=0.9,<=0.10.2" }, sortedcontainers = { equals = "~=2.4.0,!=2.3.1,<=2.4.0" } } },
+]
+
+[[cases]]
+id = "pip-widen-fresh"
+project = "pip-widen"
+why = "pip has no lockfile, so a fresh install must not go past the version the step picked, although a newer one is out; the range is still raised by a later run"
+covers = ["GH-196"]
+steps = [
+  { run = ["python", "-m", "venv", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "toml==0.9.6", "sortedcontainers==2.3.0"] },
+  { run = ["ossiq", "--cutoff-date", "2019-12-01", "upgrade", "all", "--package", "toml", "--update-strategy", "latest", "--yes", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, locked = { toml = { equals = "0.10.0" } }, declared = { toml = { equals = ">=0.9,<=0.10.0" } } },
+  { run = ["python", "-m", "venv", "--clear", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "-r", "requirements.txt"], locked = { toml = { equals = "0.10.0" } } },
+  { run = ["ossiq", "upgrade", "all", "--package", "toml", "--update-strategy", "latest", "--yes", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, locked = { toml = { equals = "0.10.2" } }, declared = { toml = { equals = ">=0.9,<=0.10.2" } } },
+]
+
+[[cases]]
+id = "pip-raise-caps-line"
+project = "pip-widen"
+why = "upgrade.raise-caps-to in .ossiq.yaml beats what pip does by default"
+covers = ["GH-196"]
+add_files = { ".ossiq.yaml" = "version: 1\nupgrade:\n  raise-caps-to: line\n" }
+steps = [
+  { run = ["python", "-m", "venv", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "toml==0.9.6", "sortedcontainers==2.3.0"] },
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, locked = { toml = { equals = "0.10.2" } }, declared = { toml = { equals = ">=0.9,<0.11" }, sortedcontainers = { equals = "~=2.4.0,!=2.3.1" } } },
+]
+
+[[cases]]
+id = "uv-raise-caps-major"
+project = "uv-widen"
+why = "raise-caps-to: major lifts a cap to the next major, leaves a range that names one line in its line, and uv accepts the result"
+covers = ["GH-196"]
+add_files = { ".ossiq.yaml" = "version: 1\nupgrade:\n  raise-caps-to: major\n" }
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], locked = { toml = { equals = "0.10.2" }, appdirs = { equals = "1.4.4" } }, declared = { toml = { equals = ">=0.9,<1" }, appdirs = { equals = ">=1.4,<2" }, sortedcontainers = { equals = "==2.4.*" } } },
+  { run = ["uv", "lock", "--check"] },
+]
+
+[[cases]]
+id = "uv-raise-caps-flag"
+project = "uv-widen"
+why = "--raise-caps-to beats .ossiq.yaml, and a session keeps it: the plan made again before the step writes the same range"
+covers = ["GH-196"]
+add_files = { ".ossiq.yaml" = "version: 1\nupgrade:\n  raise-caps-to: major\n" }
+steps = [
+  { run = ["ossiq", "upgrade", "start", "--package", "toml", "--update-strategy", "latest", "--raise-caps-to", "version", "."], stdout = { has = ["→ >=0.9,<=0.10.2"] } },
+  { run = ["ossiq", "upgrade", "apply", "."], locked = { toml = { equals = "0.10.2" } }, declared = { toml = { equals = ">=0.9,<=0.10.2" } } },
+  { run = ["uv", "lock", "--check"] },
+]
+
+[[cases]]
+id = "npm-raise-caps-version"
+project = "npm-widen"
+why = "raise-caps-to: version ends every widened npm range at the version picked, except a peer range, which is a promise to the project's users"
+covers = ["GH-196"]
+add_files = { ".ossiq.yaml" = "version: 1\nupgrade:\n  raise-caps-to: version\n" }
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], locked = { object-assign = { equals = "4.1.1" }, is-extglob = { equals = "2.1.1" } }, declared = { object-assign = { equals = ">=4.0.1 <=4.1.1" }, is-extglob = { equals = "2.x <=2.1.1" }, is-number = { equals = "^7.0.0 <=7.0.0" } }, files = { "workspace/package.json" = { has = ['"is-number": "^6.0.0 || ^7.0.0"'] } } },
+  { run = ["npm", "ci", "--ignore-scripts"] },
+]
+
+[[cases]]
+id = "npm-plan-ranges"
+project = "npm-widen"
+why = "`upgrade plan` shows the range each widening step writes, on the console and as JSON, without touching a file, and the run then writes that range"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "plan", "--update-strategy", "latest", "."], stdout = { has = [">=4.0.1 <4.1.0   → >=4.0.1 <4.2.0", "^6.0.0           → ^7.0.0", "^6.0.0           → ^6.0.0 || ^7.0.0"] } },
+  { run = ["ossiq", "upgrade", "plan", "--update-strategy", "latest", "--format", "agent", "."], stdout = { json = true, has = ['"range_changes"', '"to": ">=4.0.1 <4.2.0"', '"to": "2.x"'] } },
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], declared = { object-assign = { equals = ">=4.0.1 <4.2.0" }, is-extglob = { equals = "2.x" } } },
+]
+
+[[cases]]
+id = "uv-plan-ranges"
+project = "uv-widen"
+why = "the default tier widens for a package that reached its end of life, and the plan shows those ranges before anything is written"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "plan", "."], stdout = { has = [">=0.9,<0.10   → >=0.9,<0.11", ">=1.4,<=1.4.3 → >=1.4,<=1.4.4", "==2.3.*       → ==2.4.*"] } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "."], declared = { toml = { equals = ">=0.9,<0.11" }, appdirs = { equals = ">=1.4,<=1.4.4" }, sortedcontainers = { equals = "==2.4.*" } } },
+]
+
+# A build with a local version (`2.0.0+cu118`): PEP 440 admits one after `==` only.
+
+[[cases]]
+id = "pip-local-version"
+project = "cvefix-pip"
+scenario = "local-version"
+why = "a range that has to widen for a build with a local version ends at its public version, so pip can read requirements.txt and installs that build"
+covers = ["GH-196"]
+add_files = { "requirements.txt" = "ossiq-fx-capped>=1.0,<2\nossiq-fx-compatible~=1.0\n" }
+steps = [
+  { run = ["python", "-m", "venv", ".venv"] },
+  { run = [".venv/bin/pip", "install", "--quiet", "-r", "requirements.txt"], locked = { ossiq-fx-capped = { equals = "1.0.0+cu118" }, ossiq-fx-compatible = { equals = "1.0.0+cu118" } } },
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], env = { PATH = "/work/.venv/bin:/opt/ossiq-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }, output = { lacks = ["Update Failed"] }, locked = { ossiq-fx-capped = { equals = "2.0.0+cu118" }, ossiq-fx-compatible = { equals = "2.0.0+cu118" } }, declared = { ossiq-fx-capped = { equals = ">=1.0,<=2.0.0" }, ossiq-fx-compatible = { equals = "~=2.0,<=2.0.0" } } },
+]
+
+[[cases]]
+id = "uv-local-version"
+project = "cvefix-uv"
+scenario = "local-version"
+why = "as pip-local-version, on uv, whose ranges follow their own cap and not the version picked"
+covers = ["GH-196"]
+add_files = { "pyproject.toml" = "[project]\nname = \"smoke-local-version\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\ndependencies = [\"ossiq-fx-capped<=1.0\", \"ossiq-fx-compatible~=1.0.0\"]\n\n[[tool.uv.index]]\nurl = \"http://pypi:8080/simple\"\ndefault = true\n" }
+steps = [
+  { run = ["uv", "lock"], locked = { ossiq-fx-capped = { equals = "1.0.0+cu118" }, ossiq-fx-compatible = { equals = "1.0.0+cu118" } } },
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], output = { lacks = ["Update Failed"] }, locked = { ossiq-fx-capped = { equals = "2.0.0+cu118" }, ossiq-fx-compatible = { equals = "2.0.0+cu118" } }, declared = { ossiq-fx-capped = { equals = "<=2.0.0" }, ossiq-fx-compatible = { equals = "~=2.0.0" } } },
+  { run = ["uv", "lock", "--check"] },
+]
+
+# ---------------------------------------------------------------------------
+# npm aliases, and specifiers only a lockfile resolves
+# ---------------------------------------------------------------------------
+# is-number 6.0.0 and 7.0.0, wrappy 1.0.2, object-assign 4.0.1 and 4.1.1 are the last of their lines, and
+# mkdirp's `legacy` tag points at 0.5.6, the last 0.x.
+
+[[cases]]
+id = "npm-alias"
+project = "npm-alias"
+why = "a step rewrites the range inside an alias and installs it under the alias, in range and past it, beside a plain copy of the same package"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "--no-stability", "upgrade", "all", "--yes", "."], locked = { wrappy-v1 = { equals = "1.0.2" }, is-number-v6 = { equals = "6.0.0" } }, declared = { wrappy-v1 = { equals = "npm:wrappy@^1.0.2" }, is-number-v6 = { equals = "npm:is-number@^6.0.0" } } },
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], locked = { is-number-v6 = { equals = "7.0.0" }, is-number = { equals = "7.0.0" }, object-assign-v4 = { equals = "4.1.1" } }, declared = { is-number-v6 = { equals = "npm:is-number@^7.0.0" }, is-number = { equals = "^7.0.0" }, object-assign-v4 = { equals = "npm:object-assign@~4.1.1" } } },
+  { run = ["npm", "ci", "--ignore-scripts"] },
+]
+
+[[cases]]
+id = "pnpm-alias"
+project = "pnpm-alias"
+why = "as npm-alias, on pnpm"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "--no-stability", "upgrade", "all", "--yes", "."], locked = { wrappy-v1 = { equals = "1.0.2" }, is-number-v6 = { equals = "6.0.0" } }, declared = { wrappy-v1 = { equals = "npm:wrappy@^1.0.2" }, is-number-v6 = { equals = "npm:is-number@^6.0.0" } } },
+  { run = ["ossiq", "upgrade", "all", "--update-strategy", "latest", "--yes", "."], locked = { is-number-v6 = { equals = "7.0.0" }, is-number = { equals = "7.0.0" }, object-assign-v4 = { equals = "4.1.1" } }, declared = { is-number-v6 = { equals = "npm:is-number@^7.0.0" }, object-assign-v4 = { equals = "npm:object-assign@~4.1.1" } } },
+  { run = ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"] },
+]
+
+[[cases]]
+id = "npm-alias-override"
+project = "npm-alias"
+why = "--override on an alias keeps the alias; a bare version would install whatever package has the alias's name"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--package", "is-number-v6", "--override", "is-number-v6==7.0.0", "--yes", "."], locked = { is-number-v6 = { equals = "7.0.0" } }, declared = { is-number-v6 = { equals = "npm:is-number@7.0.0" } } },
+]
+
+[[cases]]
+id = "npm-no-lock-specs"
+project = "npm-specs"
+why = "without a lockfile a tag and an alias are read from the registry, and what no registry version answers is left out by name instead of stopping the scan"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "status", "."], output = { has = ["is-number-v6", "mkdirp", "sibling", "isarray"] } },
+  { run = ["ossiq", "export", "--output", "export.json", "."], report = "export.json", packages = { mkdirp = { installed_version = { equals = "0.5.6" } }, is-number = { installed_version = { equals = "6.0.0" } }, isarray = { package_name = { missing = true } } }, files = { "workspace/export.json" = { has = ['"suggested_constraint":"npm:is-number@^7.0.0"'] } } },
 ]

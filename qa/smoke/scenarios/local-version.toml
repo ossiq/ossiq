@@ -1,0 +1,18 @@
+# Builds with a local version (`2.0.0+cu118`), as PyTorch's index and company indexes publish them.
+#
+# PEP 440 admits one after `==` only, so a range OSS IQ widens to reach such a build must not name it:
+# `<=2.0.0+cu118` is no specifier, and `<=2.0.0` admits the build.
+
+[[packages]]
+name = "ossiq-fx-capped"
+releases = [
+  { version = "1.0.0+cu118", age = "-200d" },
+  { version = "2.0.0+cu118", age = "-30d" },
+]
+
+[[packages]]
+name = "ossiq-fx-compatible"
+releases = [
+  { version = "1.0.0+cu118", age = "-200d" },
+  { version = "2.0.0+cu118", age = "-30d" },
+]

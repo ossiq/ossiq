@@ -271,6 +271,15 @@ class PnpmEcosystem(NpmEcosystem):
     name = "pnpm"
     toolchain = "pnpm"
 
+    def declared_specs(self, project: Path) -> dict[str, str]:
+        """The ranges of package.json, with a `catalog:` dependency read from the default catalog."""
+        workspace = project / "pnpm-workspace.yaml"
+        settings = (yaml.safe_load(workspace.read_text(encoding="utf-8")) or {}) if workspace.is_file() else {}
+        # shortcut: named catalogs (`catalog:react18`) are not resolved; read `catalogs` when a case uses one.
+        catalog = settings.get("catalog") or {}
+        specs = super().declared_specs(project)
+        return {name: str(catalog[name]) if spec == "catalog:" else spec for name, spec in specs.items()}
+
     def locked_versions(self, project: Path) -> dict[str, str]:
         lock = yaml.safe_load((project / "pnpm-lock.yaml").read_text(encoding="utf-8")) or {}
         versions: dict[str, str] = {}
@@ -283,7 +292,8 @@ class PnpmEcosystem(NpmEcosystem):
         importer = (lock.get("importers") or {}).get(".") or {}
         for section in ("dependencies", "devDependencies", "optionalDependencies"):
             for name, meta in (importer.get(section) or {}).items():
-                versions[name] = str(meta["version"]).split("(")[0]
+                # An alias is locked as `is-number@7.0.0`, a plain dependency as `7.0.0`.
+                versions[name] = str(meta["version"]).split("(")[0].rpartition("@")[2]
         return versions
 
 

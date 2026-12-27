@@ -1,0 +1,14 @@
+{
+  "name": "smoke-npm-peer-pin",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "semver": "^5.7.1"
+  },
+  "devDependencies": {
+    "ms": "2.1.0"
+  },
+  "peerDependencies": {
+    "ms": ">=2.0.0 <3"
+  }
+}

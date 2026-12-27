@@ -17,7 +17,7 @@ cooldown_period = 7
 [packages.semver]
 installed = "5.7.1"
 declared = "^5.7.1"
-advisories = ["GHSA-c2qf-rxjj-qqgw"]
+advisories = ["GHSA-c2qf-rxjj-qqgw", "GHSA-rfgr-cjwv-66j6"]
 security = { recommended = "5.7.2" }
 standard = { recommended = "5.7.2" }
 latest = { recommended = "7.6.3", widening = true }

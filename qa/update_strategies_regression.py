@@ -13,7 +13,8 @@ checks:
      cutting-edge, nothing is downgraded, and the widening flag agrees with a reference range
      check (`packaging` for PEP 440, npm's prerelease rule on top of `univers`).
   3. Surfaces agree: plan's steps and its widening table, the agent JSON and what `upgrade all` actually
-     wrote all match the export, and `export`/`status`/`upgrade plan` leave the project untouched.
+     wrote all match the export, the manifest ends up with the ranges the plan showed, and
+     `export`/`status`/`upgrade plan` leave the project untouched.
 
 Releases after a project's `cutoff_date` are invisible to OSS IQ, and the runtime, config file and
 maintenance signals are pinned as well, so a result moves only when OSS IQ's code changes or an
@@ -41,6 +42,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -183,6 +185,11 @@ class NpmEcosystem(Ecosystem):
         return semver.Version.parse(version).prerelease is not None
 
     def admits(self, spec: str, version: str) -> bool:
+        if spec.startswith("npm:"):  # an alias: its range follows the last `@`
+            spec = spec.rpartition("@")[2]
+        # A dist-tag names no range, so a lockfile may hold any version under it. `v1.2.3` is a version.
+        if re.fullmatch(r"(?!v\d)[A-Za-z][\w.-]*", spec):
+            return True
         # univers parses the range grammar but skips npm's prerelease rule: a prerelease only
         # matches a comparator that names a prerelease of the same major.minor.patch, so `^12.0.0`
         # rejects 13.0.0-0 although it sorts below 13.0.0.
@@ -591,6 +598,8 @@ class PlanSections:
 
     updates: Mapping[str, tuple[str, ...]]
     widening: Mapping[str, tuple[str, ...]]
+    ranges: Mapping[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
+    """Each declared range the plan says it rewrites, as (from, to)."""
 
 
 def parse_widening(stdout: str, ecosystem: Ecosystem) -> dict[str, tuple[str, ...]]:
@@ -628,7 +637,12 @@ def parse_plan(agent_stdout: str, console_stdout: str, ecosystem: Ecosystem) -> 
         for package in step["packages"]
         if not package["is_repair"]
     }
-    return PlanSections(updates=updates, widening=parse_widening(console_stdout, ecosystem))
+    ranges = {
+        ecosystem.key(package["name"]): tuple((change["from"], change["to"]) for change in package["range_changes"])
+        for step in document.get("steps") or ()
+        for package in step["packages"]
+    }
+    return PlanSections(updates=updates, widening=parse_widening(console_stdout, ecosystem), ranges=ranges)
 
 
 @dataclass(frozen=True)
@@ -935,7 +949,25 @@ def surface_checks(fixture: Fixture, run: TierRun, declared_before: Mapping[str,
                     package=key,
                 )
             )
+        if run.applied is not None and run.plan is not None and key in declared_before:
+            checks.append(
+                verdict(
+                    fixture,
+                    "plan-shows-the-range-written",
+                    range_problems(eco, run.plan.ranges.get(key, ()), declared_before[key], run.applied.declared[key]),
+                    tier=tier.name,
+                    package=key,
+                )
+            )
     return checks
+
+
+def range_problems(eco: Ecosystem, shown: Sequence[tuple[str, str]], before: str, after: str) -> list[str]:
+    """The manifest must end up with the range the plan showed, or unchanged when it showed none."""
+    expected = [written for declared, written in shown if eco.same_spec(declared, before)] or [before]
+    if any(eco.same_spec(after, spec) for spec in expected):
+        return []
+    return [f"the plan showed {before!r} -> {' or '.join(map(repr, expected))}, the manifest says {after!r}"]
 
 
 def plan_problems(plan: PlanSections, tier: TierContract, key: str, pkg: Observed) -> list[str]:

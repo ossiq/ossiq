@@ -1,0 +1,14 @@
+{
+  "name": "smoke-pnpm-widen",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "object-assign": "catalog:"
+  },
+  "devDependencies": {
+    "is-number": "catalog:"
+  },
+  "peerDependencies": {
+    "is-number": "catalog:"
+  }
+}

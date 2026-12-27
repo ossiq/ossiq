@@ -1,0 +1,11 @@
+{
+  "name": "smoke-npm-alias",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "is-number": "^7.0.0",
+    "is-number-v6": "npm:is-number@^6.0.0",
+    "object-assign-v4": "npm:object-assign@~4.0.1",
+    "wrappy-v1": "npm:wrappy@^1.0.1"
+  }
+}

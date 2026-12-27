@@ -52,8 +52,14 @@ PLAN_AGENT = json.dumps(
             {
                 "step": 1,
                 "packages": [
-                    {"name": "semver", "is_repair": False, "from": "5.7.1", "to": "5.7.2"},
-                    {"name": "peer", "is_repair": True, "from": "", "to": "~1.2.0"},
+                    {
+                        "name": "semver",
+                        "is_repair": False,
+                        "from": "5.7.1",
+                        "to": "5.7.2",
+                        "range_changes": [{"from": "^5.7.1", "to": "^5.7.2"}],
+                    },
+                    {"name": "peer", "is_repair": True, "from": "", "to": "~1.2.0", "range_changes": []},
                 ],
             }
         ]
@@ -111,6 +117,10 @@ def test_committed_fixtures_match_their_expectations(fixture_dir: Path) -> None:
         ("^2.0.0", "3.0.0-canary.1", False),
         ("^13.0.0-0", "13.0.0-1", True),
         ("^3.0.0-canary.1", "3.0.0-canary.202508261828", True),
+        # a dist-tag names no range
+        ("latest", "2.1.0", True),
+        ("next-11", "11.0.0-rc.1", True),
+        ("v1.0.0", "1.1.1", False),
     ],
 )
 def test_npm_admits_follows_npm_semantics(spec: str, version: str, admitted: bool) -> None:
@@ -148,8 +158,23 @@ def test_parse_plan_reads_the_moves_of_the_steps_and_the_widening_table() -> Non
     sections = regression.parse_plan(PLAN_AGENT, PLAN_OUTPUT, regression.NpmEcosystem())
 
     assert sections.updates == {"semver": ("semver", "5.7.1", "5.7.2")}
+    assert sections.ranges["semver"] == (("^5.7.1", "^5.7.2"),)
     assert set(sections.widening) == {"minimist"}
     assert "0.2.4" in sections.widening["minimist"]
+
+
+@pytest.mark.parametrize(
+    "shown, after, agrees",
+    [
+        ([("^1.0.0", "^2.0.0")], "^2.0.0", True),
+        ([("^1.0.0", "^2.0.0")], "2.0.0", False),
+        ([("^1.0.0", "^2.0.0")], "^1.0.0", False),
+        ([], "^1.0.0", True),
+        ([], "^2.0.0", False),  # written without having been shown
+    ],
+)
+def test_the_manifest_has_to_say_what_the_plan_showed(shown: list[tuple[str, str]], after: str, agrees: bool) -> None:
+    assert (regression.range_problems(regression.NpmEcosystem(), shown, "^1.0.0", after) == []) is agrees
 
 
 def test_parse_plan_of_a_plan_with_no_steps_has_no_moves() -> None:
