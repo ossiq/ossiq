@@ -300,6 +300,22 @@ def test_signer_workflow_filenames_are_documented() -> None:
     assert not undocumented, f"these signer workflows are not in {VERIFY_DOC.relative_to(PROJECT_ROOT)}: {undocumented}"
 
 
+@pytest.mark.parametrize(
+    "path",
+    [VERIFY_DOC, PROJECT_ROOT / "RELEASE.md", *reusable_build_files()],
+    ids=lambda path: path.name,
+)
+def test_every_published_verify_command_pins_the_release_tag(path: Path) -> None:
+    """Without `--source-ref`, an older release or a branch build passes as the version asked for."""
+    text = path.read_text(encoding="utf-8")
+    signers = re.findall(r"--signer-workflow ossiq/ossiq/\.github/workflows/reusable-build-", text)
+
+    assert signers, f"{path.name} no longer shows a verify command"
+    assert len(re.findall(r"--source-ref refs/tags/v", text)) == len(signers), (
+        f"a `gh attestation verify` command in {path.name} lacks `--source-ref refs/tags/v...`"
+    )
+
+
 def test_no_secret_other_than_github_token_reaches_a_third_party_action() -> None:
     """A custom PAT was once handed to a third-party action on pull-request runs."""
     violations: list[str] = []

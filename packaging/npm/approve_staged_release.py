@@ -593,12 +593,13 @@ def stage_list_payload(path: Path | None) -> tuple[object | None, str]:
         return None, raw
 
 
-def verify_attestation(tarball: Path, repo: str) -> CommandResult:
-    """Check a tarball against the provenance `reusable-build-npm.yml` signed.
+def verify_attestation(tarball: Path, repo: str, version: str) -> CommandResult:
+    """Check a tarball against the provenance `reusable-build-npm.yml` signed for a release.
 
     Args:
         tarball: The .tgz to verify.
         repo: `owner/name` the attestation belongs to.
+        version: The release whose tag it must have been built from.
 
     Returns:
         The captured result.
@@ -613,6 +614,9 @@ def verify_attestation(tarball: Path, repo: str) -> CommandResult:
             repo,
             "--signer-workflow",
             SIGNER_WORKFLOW,
+            # The same workflow signs every release, so its signature alone passes an older build.
+            "--source-ref",
+            f"refs/tags/v{version}",
         )
     )
 
@@ -689,12 +693,13 @@ def check_attestations(plan: ApprovalPlan, tarball_dir: Path, repo: str) -> tupl
                 Diagnostic(DiagnosticKind.ATTESTATION_FAILED, f"{step.tarball} is not in the artifact", True)
             )
             continue
-        result = verify_attestation(tarball, repo)
+        result = verify_attestation(tarball, repo, plan.version)
         if result.returncode != 0:
             diagnostics.append(
                 Diagnostic(
                     DiagnosticKind.ATTESTATION_FAILED,
-                    f"{step.tarball} is not the artifact {SIGNER_WORKFLOW} signed:\n      {result.stderr.strip()}",
+                    f"{step.tarball} is not the artifact {SIGNER_WORKFLOW} signed for v{plan.version}:\n"
+                    f"      {result.stderr.strip()}",
                     True,
                 )
             )

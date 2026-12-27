@@ -14,7 +14,8 @@
 #
 # Consumers verify with:
 #   gh attestation verify ossiq-cli-X.Y.Z.tgz --repo ossiq/ossiq \
-#     --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-npm.yml
+#     --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-npm.yml \
+#     --source-ref refs/tags/vX.Y.Z
 name: reusable / build npm packages
 
 on:

@@ -8,7 +8,8 @@
 #
 # Consumers verify with:
 #   gh attestation verify <artifact> --repo ossiq/ossiq \
-#     --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-dist.yml
+#     --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-dist.yml \
+#     --source-ref refs/tags/vX.Y.Z
 #
 # This filename is therefore public API — see docs/how-to/verifying-a-release.md.
 #

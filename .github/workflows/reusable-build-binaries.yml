@@ -5,7 +5,8 @@
 #
 # Consumers verify with:
 #   gh attestation verify ossiq-<target>.tar.gz --repo ossiq/ossiq \
-#     --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-binaries.yml
+#     --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-binaries.yml \
+#     --source-ref refs/tags/vX.Y.Z
 #
 # The matrix is deliberately INTERNAL and this workflow takes no inputs. If the caller
 # matrixed over it, `runner` would become a workflow_call input, and a caller could then

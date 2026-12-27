@@ -3,7 +3,7 @@
 The script is loaded by path: `packaging/` is not an importable package, and the name would
 collide with the `packaging` distribution anyway.
 
-Only the pure core is covered. The I/O layer shells out to `gh` and `npm`, and the shape of
+Mostly the pure core is covered. The I/O layer shells out to `gh` and `npm`, and the shape of
 `npm stage list --json` is undocumented -- which is exactly why `parse_stage_list` has to
 survive payloads nobody has seen, and why that is where the tests concentrate.
 """
@@ -11,9 +11,10 @@ survive payloads nobody has seen, and why that is where the tests concentrate.
 import importlib.util
 import itertools
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -342,3 +343,28 @@ def test_manual_fallback_lists_every_package_in_approval_order() -> None:
         assert package in rendered
     assert rendered.index(f"{LAUNCHER}@{VERSION}") > rendered.index(f"@ossiq/cli-win32-x64@{VERSION}")
     assert "unexpected" in rendered
+
+
+def test_a_tarball_attested_for_another_tag_blocks_the_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same workflow signs every release, so its signature alone would pass an older build."""
+    plan = approve.build_plan(approve.expected_packages(manifest()), staged(), version=VERSION)
+    for step in plan.steps:
+        (tmp_path / step.tarball).touch()
+
+    def gh_with_attestations_for(tag: str) -> Callable[[Sequence[str]], Any]:
+        def run(args: Sequence[str]) -> Any:
+            accepted = "--source-ref" not in args or args[args.index("--source-ref") + 1] == f"refs/tags/{tag}"
+            return approve.CommandResult(tuple(args), 0 if accepted else 1, "", "" if accepted else "wrong ref")
+
+        return run
+
+    monkeypatch.setattr(approve, "run_command", gh_with_attestations_for("v0.1.13"))
+    older = approve.check_attestations(plan, tmp_path, approve.DEFAULT_REPO)
+    monkeypatch.setattr(approve, "run_command", gh_with_attestations_for(f"v{VERSION}"))
+    matching = approve.check_attestations(plan, tmp_path, approve.DEFAULT_REPO)
+
+    assert [item.kind for item in older] == [approve.DiagnosticKind.ATTESTATION_FAILED] * len(plan.steps)
+    assert plan.with_diagnostics(older).blocked
+    assert matching == ()

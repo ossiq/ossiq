@@ -412,8 +412,8 @@ where to look.
 
 ### The reusable workflow filenames are public API
 
-Consumers verify with
-`gh attestation verify ... --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-*.yml`.
+Consumers verify with `gh attestation verify ... --source-ref refs/tags/vX.Y.Z
+--signer-workflow ossiq/ossiq/.github/workflows/reusable-build-*.yml`.
 Renaming one silently breaks every published verification command. If you must rename,
 update `docs/how-to/verifying-a-release.md` in the same change — a test asserts the two
 agree — and note the change in the release notes.
@@ -429,20 +429,30 @@ actually being claimed:
 # PyPI
 pip download --no-deps --only-binary :all: ossiq==X.Y.Z
 gh attestation verify ossiq-X.Y.Z-py3-none-any.whl --repo ossiq/ossiq \
-  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-dist.yml
+  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-dist.yml \
+  --source-ref refs/tags/vX.Y.Z
 
 # Binaries
 gh release download vX.Y.Z --repo ossiq/ossiq --pattern 'ossiq-*.tar.gz' --pattern SHA256SUMS
 sha256sum -c SHA256SUMS
 gh attestation verify ossiq-linux-x64.tar.gz --repo ossiq/ossiq \
-  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-binaries.yml
+  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-binaries.yml \
+  --source-ref refs/tags/vX.Y.Z
 
-# npm
-npm audit signatures
-npm pack @ossiq/cli@X.Y.Z
-gh attestation verify ossiq-cli-X.Y.Z.tgz --repo ossiq/ossiq \
-  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-npm.yml
+# npm: the launcher, and a platform package, which holds the binary
+npm pack @ossiq/cli@X.Y.Z @ossiq/cli-linux-x64@X.Y.Z
+for f in ossiq-cli-*.tgz; do
+  gh attestation verify "$f" --repo ossiq/ossiq \
+    --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-npm.yml \
+    --source-ref refs/tags/vX.Y.Z
+done
+
+# npm's own signatures and provenance; this only works in a project that installs the package
+(cd "$(mktemp -d)" && npm install @ossiq/cli@X.Y.Z && npm audit signatures)
 ```
+
+Keep `--source-ref`. The build workflows also sign older releases and manual runs on a branch,
+and without it those files pass as this release.
 
 ### SLSA Source track
 
@@ -734,7 +744,8 @@ gh run download <binaries-run-id> --repo ossiq/ossiq -n npm-tarballs
 #    the staging job's own verify step, so this is the only check there is
 for f in npm/*.tgz; do
   gh attestation verify "$f" --repo ossiq/ossiq \
-    --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-npm.yml
+    --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-npm.yml \
+    --source-ref refs/tags/vX.Y.Z
 done
 
 # 3. Platform packages FIRST - the launcher pins their exact versions. The `./` matters:
