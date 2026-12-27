@@ -26,7 +26,13 @@ Then loop, one step at a time, never skipping ahead:
    - A message that starts "The install was refused" means the package manager refused the step. OSS IQ has put
      the manifest and the lockfile back. Do not run `apply` again: run
      `{{ossiq}} upgrade skip --reason "<the message>" --format agent` and tell the engineer at the end.
-4. `{{ossiq}} upgrade rollback --format agent` puts an applied step back to its preview. `commands` in every
+4. If a command is cut off before it answers, such as by a shell timeout, make sure it is no longer running. Then
+   run `{{ossiq}} upgrade status --format agent` and read `step.status`:
+   - `AWAITING_TEST`: the step is installed, but its tests did not finish. Run `{{ossiq}} upgrade test --format agent`
+     with a longer timeout, and go on from 2 or 3. If it is cut off again, stop and tell the engineer.
+   - `INTERRUPTED`: an install or an undo did not finish. Run `{{ossiq}} upgrade rollback --format agent`, then
+     `apply` or `skip` the step again.
+5. `{{ossiq}} upgrade rollback --format agent` puts an applied step back to its preview. `commands` in every
    response lists what makes sense next.
 
 `outcome` is `COMPLETED` once every step is kept or skipped; run `{{ossiq}} upgrade finish --format agent` to

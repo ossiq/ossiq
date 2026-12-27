@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 from ossiq.cli import app
 from ossiq.commands import install
 from ossiq.commands.install import SKILL_FRAGMENTS, SKILL_NAMES, Invocation, Runner
+from ossiq.service.upgrade.models import APPLIED
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = {name: f"# {name}\nbody\n" for name in SKILL_NAMES}
@@ -372,7 +373,13 @@ FRAGMENTS_OF = {
     "ossiq-upgrade": {"no_raw_installs", "session_loop"},
 }
 RULES_OF = {
-    "ossiq-add": ["run the gate and follow its verdict", "Never pass `--force`", "ask before you install"],
+    "ossiq-add": [
+        "run the gate and follow its verdict",
+        "Never pass `--force`",
+        "ask before you install",
+        # `status` cannot name a block that .ossiq.yaml caused.
+        "Tell the engineer the `reason`, which says why",
+    ],
     "ossiq-status": ["changes no file", "never report them as free of CVEs"],
     "ossiq-security": [
         "--update-strategy security",
@@ -402,6 +409,11 @@ def test_each_skill_states_its_own_rules(rendered, name):
     text = normalize(rendered[name])
     for rule in RULES_OF[name]:
         assert rule in text
+
+
+@pytest.mark.parametrize("name", ["ossiq-security", "ossiq-upgrade"])
+def test_the_session_loop_names_every_state_that_waits_for_the_agent(rendered, name):
+    assert [status for status in APPLIED if f"`{status}`" not in rendered[name]] == []
 
 
 @pytest.mark.parametrize("name", SKILL_NAMES)

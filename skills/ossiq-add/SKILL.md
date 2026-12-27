@@ -23,9 +23,11 @@ with `schema_version`; this skill reads version `1`, so stop and tell the engine
   `version` it installed.
 - `warn` (exit 0): tell the engineer the `reason` and ask before you install. Install only after they agree,
   with the same `add` command.
-- `block` (exit 3): do not install. Tell the engineer the `reason`, and ask what they want. `status` says why:
-  `malware` means OSV lists the release as malicious, `not_found` means the name is not on the registry (often
-  a mistyped or invented name), `deprecated` and `quarantined` are the registry's own word. Never pass `--force`.
+- `block` (exit 3): do not install. Tell the engineer the `reason`, which says why, and ask what they want.
+  Never pass `--force`. Some blocks have a `status` of their own: `malware` means OSV lists the release as
+  malicious, `not_found` means the name is not on the registry (often a mistyped or invented name),
+  `quarantined` is the registry's word, and `deprecated` is the registry's or changelog IQ's. Any other
+  `status`, even `maintained`, does not clear the package: a rule in the project's `.ossiq.yaml` can block it too.
 
 Any other failure (an unreachable registry, an unreadable project) is an error with a hint: tell the engineer
 and stop. It is not a verdict, so do not install by other means.
