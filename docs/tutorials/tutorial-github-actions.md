@@ -1,5 +1,5 @@
 ---
-title: Set up a GitHub Actions quality gate
+title: GitHub Actions quality gate for dependencies and CVEs
 description: "Build a GitHub Actions workflow that scans every pull request with OSS IQ and fails it on known CVEs or dependencies that are too far behind."
 ---
 

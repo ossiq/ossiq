@@ -1,5 +1,5 @@
 ---
-title: Held updates
+title: Dependency cooldown, release cutoffs and held updates
 description: "Why OSS IQ holds an update back: the cooldown, your package manager's release cutoff, the runtime a release needs, and constraints that someone else controls."
 ---
 
@@ -23,8 +23,10 @@ To get past a hold, see [Resolve a blocked update](../how-to/resolve-blocked-upd
 
 ## Cooldown
 
-**OSS IQ treats the age of a release as a quarantine. It recommends no release younger than the
-cooldown period, unless the installed version has a CVE or the package is end-of-life.**
+**A dependency cooldown is a waiting period between the day a release is published and the day you
+install it.** It gives others time to find a malicious or broken release before it reaches you. OSS IQ
+recommends no release younger than the cooldown period, unless the installed version has a CVE or the
+package is end-of-life.
 
 The cooldown period is `--cooldown-period`, 7 days by default.
 
@@ -33,7 +35,8 @@ The cooldown period is `--cooldown-period`, 7 days by default.
 A supply-chain attack can ride on a freshly published release. An attacker compromises a
 maintainer account and pushes a malicious version, and automated update tooling distributes it
 before anyone notices. The cooldown withholds a release until it has survived in public for a
-while.
+while. For how these attacks work, see
+[The Poisoned Well](https://ossiq.dev/journal/the-poisoned-well-ai-supply-chain-attacks.html).
 
 The wait applies to both kinds of dependency:
 
@@ -53,18 +56,17 @@ A direct dependency skips the wait when the tier you run admits an `exploitable_
 `end_of_life` motive for it. [Motives](../recommendations/update-pyramid.md#motives) defines both. A transitive
 package skips the wait when its installed version carries a CVE.
 
-The plan shows every skipped wait. A package whose installed version carries a CVE gets a `CVE`
-tag, and a pick younger than the cooldown gets this note:
+The plan doesn't say when it skipped the wait. It marks a step `CVE` when the installed version of a
+package in that step carries a CVE, whatever the age of the new release. To see that age, run
+`ossiq info <package>`. Its *Recommended* line ends with it, for example `(36 days old)`.
 
-```text
-↳ cooldown bypassed — installed version has a known CVE or is end-of-life
-```
-
-To decide by hand, you have two options:
+To decide by hand, you have three options:
 
 - `--update-strategy security` limits the run to the nearest release that clears the CVE.
 - `--override <package>==<version>` forces a release you have vetted. It bypasses the solver and
   the cooldown.
+- A `cooldown` exception in `.ossiq.yaml` lifts the wait for a package, or only for the versions you
+  name. See [Allow a known exception](../how-to/set-a-supply-chain-policy.md#allow-a-known-exception).
 
 ### New transitive dependencies sit outside the cooldown
 

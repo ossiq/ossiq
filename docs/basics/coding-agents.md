@@ -1,5 +1,5 @@
 ---
-title: Set up your coding agent
+title: Dependency skills and MCP server for Claude Code, Codex and Copilot
 description: "Install four OSS IQ skills for Claude Code, OpenAI Codex or GitHub Copilot, add the hook that denies raw installs, and ask for a skill by name."
 ---
 

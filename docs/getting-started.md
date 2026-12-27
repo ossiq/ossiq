@@ -1,5 +1,5 @@
 ---
-title: Get started
+title: Install OSS IQ and scan an npm, pnpm, uv or pip project
 description: "Install OSS IQ, scan your project, and read which packages to keep, update or replace, in your terminal or through your coding agent."
 ---
 

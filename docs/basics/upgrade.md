@@ -1,5 +1,5 @@
 ---
-title: Upgrade your dependencies
+title: Upgrade npm and Python dependencies one tested step at a time
 description: "Preview the updates OSS IQ recommends, then install them one step at a time. Your tests run after each step, and a step that fails is rolled back."
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: npm and pnpm projects
+title: How OSS IQ upgrades npm and pnpm projects
 description: "How OSS IQ tells an npm project from a pnpm one, which files and registry it reads, and what upgrade and add write and run for each package manager."
 ---
 

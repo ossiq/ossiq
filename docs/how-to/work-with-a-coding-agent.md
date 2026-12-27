@@ -34,6 +34,11 @@ With `ossiq-add`, the agent runs `ossiq check <package> --format agent` and foll
   best, unless you let OSS IQ look up its advisories.
 - `block`: it installs nothing, tells you the `reason`, and asks what you want. It never passes `--force`.
 
+An agent can suggest a package name that doesn't exist, and attackers register such names.
+[The Poisoned Well](https://ossiq.dev/journal/the-poisoned-well-ai-supply-chain-attacks.html) covers that
+attack, and [The Hidden Cost of AI-Generated Code](https://ossiq.dev/journal/the-hidden-cost-of-ai-generated-code.html)
+covers what else fast code costs.
+
 What each reason for a `block` looks like:
 
 | Reason | `status` |

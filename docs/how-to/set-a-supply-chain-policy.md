@@ -1,5 +1,5 @@
 ---
-title: Set a supply-chain policy
+title: Supply-chain policy for npm and Python packages
 description: "Commit a .ossiq.yaml with your cooldown, build and source rules and per-package exceptions, so plan, status, add and the MCP tools refuse versions that lack the evidence you require."
 ---
 
@@ -12,7 +12,8 @@ cooldown with a flag or a setting of their own.
 
 A stolen registry token is a known way to publish a malicious version. The attacker can publish,
 but cannot reproduce the build pipeline the project normally uses. A version with less evidence
-than its predecessors is the sign.
+than its predecessors is the sign. For more on these attacks, see
+[The Poisoned Well](https://ossiq.dev/journal/the-poisoned-well-ai-supply-chain-attacks.html).
 
 ## Add a policy to your project
 

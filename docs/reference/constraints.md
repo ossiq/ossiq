@@ -1,13 +1,18 @@
 ---
-title: Constraints, overrides and aliases
+title: npm overrides, uv constraint-dependencies and package aliases
 description: "The five constraint types OSS IQ reports, how it reads a package declared in several places, pip ranges and constraint files, uv constraint and override settings and npm and pnpm overrides, and how it tracks package aliases."
 ---
 
 (constraint-provenance)=
 # Constraints, overrides and aliases
 
-`constraint_info` on a dependency records what controls its version beyond a plain manifest
-entry: a pin, a constraints file or an override. Part of the [reference](../reference.md).
+**An override forces the version of a package, whatever the packages that depend on it ask for. A
+constraint only narrows the versions the resolver can pick.** npm and pnpm have `overrides`. uv has both:
+`override-dependencies` forces a version, and `constraint-dependencies` narrows the range without adding
+the package as a direct dependency.
+
+OSS IQ records which of them controls a dependency in `constraint_info`. Part of the
+[reference](../reference.md).
 
 Most packages are installed the normal way: a manifest declares them, the resolver picks a
 version, and the lockfile records it. This page covers the other cases. For why they matter, see

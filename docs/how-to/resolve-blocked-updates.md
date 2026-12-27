@@ -1,5 +1,5 @@
 ---
-title: Resolve a blocked update or a peer problem
+title: Fix blocked updates and peer dependency conflicts
 description: "What to do when ossiq status holds a recommendation back or flags a peer: move past a transitive constraint, fix a peer violation, or repair an unresolved peer."
 ---
 
