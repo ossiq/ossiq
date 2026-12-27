@@ -249,6 +249,15 @@ class NextActionFields(BaseModel):
             "applies two further escalations on top of this label and can therefore differ."
         ),
     )
+    held: str | None = Field(
+        default=None,
+        description=(
+            "Why `upgrade.holds` in .ossiq.yaml keeps this package where it is; null when it doesn't. "
+            "`ossiq upgrade` leaves the package alone, and its recommendation is still reported. Such a "
+            "package that is behind reads 'Held'"
+        ),
+        json_schema_extra=SINCE_V1_8,
+    )
     cutoff_held_fix: CutoffHeldFixExport | None = Field(
         default=None,
         description=(

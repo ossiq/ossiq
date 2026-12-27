@@ -39,6 +39,7 @@ from ossiq.ui.renderers.impact_utils import (
 from ossiq.ui.renderers.status.full_table import FULL_MIN_WIDTH, FULL_NARROW, FULL_WIDE, full_row
 from ossiq.ui.renderers.status.notes import (
     alert_sub_row_texts,
+    held_texts,
     installed_cell,
     policy_violation_texts,
     unresolved_peer_texts,
@@ -455,6 +456,8 @@ class ConsoleStatusRenderer(AbstractUserInterfaceRenderer):
                 pkg.recommended_version or "",
                 whats_next(pkg, short=short_labels),
             )
+            for text in held_texts(pkg):
+                table.add_row(f"  [dim]{text}[/]", *blanks)
             for text in unresolved_peer_texts(pkg):
                 table.add_row(f"  [yellow]{text}[/]", *blanks)
             for text in policy_violation_texts(pkg):

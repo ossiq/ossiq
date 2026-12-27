@@ -158,7 +158,7 @@ class PackageMetrics(
         description=(
             "How the version constraint was applied: DECLARED (loose/default spec), "
             "NARROWED (explicit range with bounds), PINNED (exact version), "
-            "ADDITIVE (narrows via constraints file), or OVERRIDE (forces a version "
+            "ADDITIVE (narrowed by uv constraint-dependencies), or OVERRIDE (forces a version "
             "regardless of other requirements)"
         ),
     )
@@ -389,7 +389,9 @@ class PackageMetrics(
                 record,
                 provenance=schema_version.at_least(ExportJsonSchemaVersion.V1_7),
                 cutoff_fixes=schema_version.at_least(ExportJsonSchemaVersion.V1_8),
+                holds=schema_version.at_least(ExportJsonSchemaVersion.V1_8),
             ),
+            held=record.held_reason,
             cutoff_held_fix=CutoffHeldFixExport.from_domain(
                 record.cutoff_held_fix, project_path=project_path, update_strategy=update_strategy
             ),

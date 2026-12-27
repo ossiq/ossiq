@@ -40,6 +40,10 @@ def build_add_decide(detail: PackageDetailResult, requested_version: str | None 
     for cve in cves:
         reasons.append(f"{cve.id} ({cve.severity}) affects version {judged}")
 
+    held = first.held_reason if first and not detail.is_prospective else None
+    if held:
+        reasons.append(f"held in .ossiq.yaml: {held}")
+
     prefer_recommended = bool(recommended and latest and recommended != latest)
     if prefer_recommended:
         reasons.append(f"recommend {recommended} rather than latest {latest}")
@@ -47,7 +51,7 @@ def build_add_decide(detail: PackageDetailResult, requested_version: str | None 
     # A "critical" rule (e.g. single-version typosquat risk) is a hard stop.
     if any(warning.severity == "critical" for warning in detail.warnings):
         next_action = DO_NOT_INSTALL
-    elif detail.warnings or cves or prefer_recommended:
+    elif detail.warnings or cves or prefer_recommended or held:
         next_action = INSTALL_WITH_CAUTION
     else:
         next_action = INSTALL
@@ -72,6 +76,8 @@ def build_add_decide(detail: PackageDetailResult, requested_version: str | None 
         "cves": [cve_summary(cve) for cve in cves],
         "warnings": [warning.rule_id for warning in detail.warnings],
     }
+    if held:
+        result["held"] = held
     if requested_version:
         result["requested_version"] = requested_version
     return result

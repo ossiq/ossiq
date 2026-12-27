@@ -1,9 +1,12 @@
 """The `↳` notes written under a package row, shared by the status tables."""
 
+from rich.markup import escape
+
 from ossiq.domain.project import InstalledCopy
 from ossiq.domain.runtime import EngineContext
 from ossiq.messages import (
     HELP_STATUS_COOLDOWN_HOLD,
+    HELP_STATUS_HELD,
     HELP_STATUS_PACKAGE_MANAGER_HOLD,
     HELP_STATUS_PACKAGE_MANAGER_UNDATED_HOLD,
     HELP_STATUS_PEER_MISSING,
@@ -174,6 +177,14 @@ def detail_sub_row_texts(pkg: ScanRecord, engine_context: EngineContext) -> list
     return texts
 
 
+def held_texts(pkg: ScanRecord) -> list[str]:
+    """The line naming why `.ossiq.yaml` keeps the package where it is, or nothing."""
+    if pkg.held_reason is None:
+        return []
+    # The reason is the user's own text, so its brackets are not markup.
+    return [escape(HELP_STATUS_HELD.format(reason=pkg.held_reason))]
+
+
 def alert_sub_row_texts(pkg: ScanRecord) -> list[str]:
     """The rows shown in every mode: a broken tree or a release someone else may have published is not detail.
 
@@ -181,9 +192,9 @@ def alert_sub_row_texts(pkg: ScanRecord) -> list[str]:
         pkg: The record being explained.
 
     Returns:
-        Rich-markup strings: the constraint conflict, then unresolved peers, then policy violations.
+        Rich-markup strings: the hold, the constraint conflict, then unresolved peers, then policy violations.
     """
-    texts: list[str] = []
+    texts: list[str] = [f"  [dim]{text}[/]" for text in held_texts(pkg)]
     if pkg.constraint_conflict:
         texts.append(f"  [bold red]↳ no version satisfies: {' + '.join(pkg.constraint_conflict)}[/]")
     texts += [f"  [yellow]{text}[/]" for text in unresolved_peer_texts(pkg)]

@@ -121,9 +121,8 @@ def clamp_recommendations(
         rec = record.recommended_version
         if rec is None or not record.version_constraint:
             continue
-        is_alias = record.version_constraint.startswith("npm:")
-        if rewrite_pinned and record.constraint_info.type == ConstraintType.PINNED and not is_alias:
-            continue  # rewrite mode deliberately recommends beyond == pins; alias pins can't be rewritten
+        if rewrite_pinned and record.constraint_info.type == ConstraintType.PINNED:
+            continue  # rewrite mode deliberately recommends beyond == pins
         in_constraint = version_satisfies_constraint(rec, record.version_constraint, registry.package_registry)
         is_downgrade = registry.compare_versions(rec, record.installed_version) < 0
         if in_constraint and not is_downgrade:

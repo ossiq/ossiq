@@ -29,6 +29,7 @@ from ossiq.service.project.next_action import (
     CONSIDER_ALTERNATIVE,
     CONSTRAINED_CHECK_NEWER,
     FIND_ALTERNATIVE,
+    HELD,
     REVIEW_PROVENANCE,
     UPDATE_IMMEDIATELY,
     WAIT_FOR_COOLDOWN,
@@ -273,6 +274,7 @@ WHATS_NEXT_STYLE: dict[str, str] = {
     CONSTRAINED_CHECK_NEWER: "yellow",
     # Dim, not yellow: nothing is wrong with the package, this run just did not ask for it.
     WITHHELD_BY_STRATEGY: "dim",
+    HELD: "dim",
 }
 
 
@@ -286,6 +288,7 @@ WHATS_NEXT_SHORT: dict[str, str] = {
     WAIT_FOR_COOLDOWN: "Cooldown",
     CONSTRAINED_CHECK_NEWER: "Constrained",
     WITHHELD_BY_STRATEGY: "Withheld",
+    HELD: "Held",
 }
 """Console-only codes for the What's Next labels: `status --full` always prints them, and the default
 table does below MIN_WIDTH_DEFAULT. Presentation, not contract: the canonical label is what

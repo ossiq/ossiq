@@ -29,7 +29,11 @@ Summarize by `next_action`:
 - **Update Immediately**: a minor or patch behind, or a recommended version exists.
 - **Constrained. Check newer version**: the declared range admits no newer version.
 - **Withheld by strategy**: nothing is wrong; the update tier admitted no reason to move it.
+- **Held**: behind, and `.ossiq.yaml` keeps it there (`held` gives the reason).
 - **no action needed**.
+
+An entry with `held` is a package the team keeps where it is in `.ossiq.yaml`, and why. Report it as held, with
+its CVEs, and don't suggest moving it.
 
 Lead with CVEs (`cves`, with `severity`), then the rest. Pass `--update-strategy security` to see only what
 the smallest security diff would move.

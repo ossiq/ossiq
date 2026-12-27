@@ -111,6 +111,7 @@ def build_update_context(
         },
         "breaking_change": breaking_change,
         **({"module_system_note": note} if note else {}),
+        **({"held": record.held_reason} if record and record.held_reason else {}),
         "latest_compatible_major": latest_compatible_major,
         "engine": {
             "requirement": engine_requirement,

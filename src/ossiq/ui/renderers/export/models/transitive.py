@@ -253,7 +253,9 @@ class TransitivePackageMetrics(
                 first,
                 provenance=schema_version.at_least(ExportJsonSchemaVersion.V1_7),
                 cutoff_fixes=schema_version.at_least(ExportJsonSchemaVersion.V1_8),
+                holds=schema_version.at_least(ExportJsonSchemaVersion.V1_8),
             ),
+            held=first.held_reason,
             cutoff_held_fix=CutoffHeldFixExport.from_domain(
                 first.cutoff_held_fix, project_path=project_path, update_strategy=update_strategy
             ),

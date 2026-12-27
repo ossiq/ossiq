@@ -51,10 +51,12 @@ def build_transitive_data(
     if profile == ExportProfile.STANDARD:
         reports_peers = schema_version.at_least(ExportJsonSchemaVersion.V1_6)
         reports_provenance = schema_version.at_least(ExportJsonSchemaVersion.V1_7)
+        reports_holds = schema_version.at_least(ExportJsonSchemaVersion.V1_8)
         kept = [
             (key, group)
             for key, group in groups.items()
             if needs_attention(group[0])
+            or (reports_holds and group[0].held_reason)
             or (reports_peers and group[0].unresolved_peers)
             or (reports_provenance and group[0].provenance is not None and group[0].provenance.violations)
         ]

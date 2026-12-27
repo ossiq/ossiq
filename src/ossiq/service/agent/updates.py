@@ -1,5 +1,6 @@
 """The update decision: one entry per direct dependency."""
 
+import dataclasses
 from typing import Any
 
 from ossiq.domain.common import INACTIVE_STATUSES
@@ -25,6 +26,7 @@ from ossiq.service.project.next_action import (
     CHECK_RELEASE_NOTES,
     CONSTRAINED_CHECK_NEWER,
     FIND_ALTERNATIVE,
+    HELD,
     NEXT_ACTION_PRIORITY,
     UPDATE_IMMEDIATELY,
     engine_mismatch_summary,
@@ -66,7 +68,7 @@ def agent_next_action(record: ScanRecord) -> str:
     label = next_action_label(record)
     can_fix = has_writable_upgrade(record)
 
-    if record.cve and label in (None, UPDATE_IMMEDIATELY, CHECK_RELEASE_NOTES, CONSTRAINED_CHECK_NEWER):
+    if record.cve and label in (None, UPDATE_IMMEDIATELY, CHECK_RELEASE_NOTES, CONSTRAINED_CHECK_NEWER, HELD):
         if not recommendation_clears_cves(record):
             return CHECK_FOR_THE_FIX
         if not can_fix and label in (None, UPDATE_IMMEDIATELY):
@@ -87,7 +89,10 @@ def build_update_entry(record: ScanRecord, engine_context: EngineContext | None 
     agent reading the response has no way to tell "this package is fine" from "this package was
     never analysed" when an entry is simply missing. "Nothing to change" is now an explicit
     per-package statement (next_action=NO_ACTION, empty reasons) instead of an omission.
-    """
+
+    Args:
+        record: The dependency to describe.
+        engine_context: The runtime versions the scan checked against."""
     engine_context = engine_context or EngineContext()
     facts = record.compatibility
     installed = record.installed_version
@@ -155,6 +160,9 @@ def build_update_entry(record: ScanRecord, engine_context: EngineContext | None 
         # Same reason: a package that breaks the user's own supply-chain policy has nothing else due
         # more often than not, and must not read as "no action needed".
         **({"policy_violations": list(violations)} if violations else {}),
+        # Without it an agent reads `to` as a move to make, against what the team committed. It sits
+        # beside the recommendation, not in its place, so a CVE on a held package stays visible.
+        **({"held": record.held_reason} if record.held_reason else {}),
     }
 
     if not actionable:
@@ -286,8 +294,11 @@ def build_update_decide(scan: ScanResult, update_strategy: str | None = None) ->
     }
     if update_strategy is not None:
         result["update_strategy"] = update_strategy
-    # An agent never sees the plan's "Repairs unresolved peers" section, so what `apply` would add to
-    # the manifest has to ride in the document, as the per-entry `unresolved_peers` it answers do.
+    # Transitive ones included, which no update entry names. Same shape as `upgrade plan --format agent`.
+    if scan.holds:
+        result["holds"] = [dataclasses.asdict(hold) for hold in scan.holds]
+    # An agent never sees the plan's repair steps, so what `apply` would add to the manifest has to
+    # ride in the document, as the per-entry `unresolved_peers` it answers do.
     if scan.peer_repairs:
         result["peer_repairs"] = [peer_repair_summary(repair) for repair in scan.peer_repairs]
     # Transitive ones included: no update entry names them, and the cutoff holds them all the same.

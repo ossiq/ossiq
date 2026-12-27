@@ -30,11 +30,13 @@ UPDATE_IMMEDIATELY = "Update Immediately"
 WAIT_FOR_COOLDOWN = "Wait for cooldown"
 CONSTRAINED_CHECK_NEWER = "Constrained. Check newer version"
 WITHHELD_BY_STRATEGY = "Withheld by strategy"
+HELD = "Held"
 
 # The ladder order, most urgent first — used to pick one headline action out of several.
 # CONSTRAINED_CHECK_NEWER sits last: a package you can simply bump outranks one you cannot.
 # WITHHELD_BY_STRATEGY sits below it in turn: nothing about the package is holding it back, only
 # the tier this run asked for, and a different --update-strategy would move it.
+# HELD is last: the team has already decided about that package.
 # REVIEW_PROVENANCE is second: a release whose build evidence broke the configured policy may be a
 # takeover, which a person should look at before any routine bump or alternative.
 NEXT_ACTION_PRIORITY: tuple[str, ...] = (
@@ -47,6 +49,7 @@ NEXT_ACTION_PRIORITY: tuple[str, ...] = (
     WAIT_FOR_COOLDOWN,
     CONSTRAINED_CHECK_NEWER,
     WITHHELD_BY_STRATEGY,
+    HELD,
 )
 
 AT_LATEST_DIFFS: frozenset[int] = frozenset({VERSION_LATEST, VERSION_DIFF_BUILD, VERSION_DIFF_PRERELEASE})
@@ -71,7 +74,9 @@ def has_writable_upgrade(record: ScanRecord) -> bool:
     return selection is not None and (selection.widening_authorized or tier_reaches(selection.strategy, rung))
 
 
-def next_action_label(record: ScanRecord, *, provenance: bool = True, cutoff_fixes: bool = True) -> str | None:
+def next_action_label(
+    record: ScanRecord, *, provenance: bool = True, cutoff_fixes: bool = True, holds: bool = True
+) -> str | None:
     """The single next action for a package, or None when nothing is due.
 
     First match wins: an exploitable CVE outranks a dying upstream, which outranks version drift.
@@ -83,6 +88,8 @@ def next_action_label(record: ScanRecord, *, provenance: bool = True, cutoff_fix
             drift ladder would have given.
         cutoff_fixes: Whether a CVE fix the release cutoff refuses (`cutoff_held_fix`) heads the
             ladder. A document written to a schema that predates the field passes False.
+        holds: Whether a package held in `.ossiq.yaml` reads HELD instead of a label asking for the
+            update. A document written to a schema that predates the label passes False.
 
     Returns:
         The label, or None when nothing is due.
@@ -119,6 +126,10 @@ def next_action_label(record: ScanRecord, *, provenance: bool = True, cutoff_fix
         and any(rc.held_by_policy for rc in record.rejected_candidates)
     ):
         return REVIEW_PROVENANCE
+    # No upgrade moves a held package, so no label below may ask for one.
+    behind = diff_index in (VERSION_DIFF_MAJOR, VERSION_DIFF_MINOR, VERSION_DIFF_PATCH)
+    if holds and record.held_reason and behind:
+        return HELD
     # Checked below the rules above and above the drift ladder: those describe the package, this
     # describes the bump. An update the user cannot take yet must not be labelled as one they can —
     # that mismatch is what made `status` say "Update Immediately" for a version `apply` refused.

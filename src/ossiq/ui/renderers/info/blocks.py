@@ -30,6 +30,7 @@ from ossiq.ui.renderers.impact_utils import (
     registry_status_badge,
     whats_next,
 )
+from ossiq.ui.renderers.status.notes import held_texts
 
 SEVERITY_STYLE: dict[str, str] = {
     "CRITICAL": "bold red",
@@ -276,6 +277,7 @@ def drift_status(record: ScanRecord) -> Group:
 
     if next_action := whats_next(record):
         lines.append(f"  Next      : {next_action}")
+    lines += [f"  [dim]{text}[/]" for text in held_texts(record)]
 
     return section("Drift Status", *lines)
 

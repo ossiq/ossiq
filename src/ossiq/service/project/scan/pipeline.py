@@ -2,6 +2,7 @@
 
 from ossiq.domain.diagnostics import DataSourceStatus, ScanStep
 from ossiq.domain.exceptions import ProjectPathNotFoundError
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.service.library_scan import compute_upgrade_paths, resolve_library_constraints
 from ossiq.service.project.cutoff_fixes import annotate_cutoff_held_fixes
 from ossiq.service.project.epss import populate_epss
@@ -177,8 +178,12 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
             release_cutoff=sources.release_cutoff,
         )
 
-        upgrade_paths = compute_upgrade_paths(project_info, sources.packages_registry)
+        upgrade_paths = compute_upgrade_paths(project_info, sources.packages_registry, sources.cap_reach)
         source_warnings = collect_source_warnings(sources, project_info, descriptors, prefetched, all_records)
+        held_reasons = {normalize_dist_name(hold.package): hold.reason for hold in sources.holds}
+        for record in all_records:
+            record.held_reason = held_reasons.get(normalize_dist_name(record.package_name))
+        scanned_names = {normalize_dist_name(record.package_name) for record in all_records}
         return ScanResult(
             project_name=project_info.name,
             project_path=project_info.project_path,
@@ -198,6 +203,7 @@ def scan(sources: AbstractProjectSources, progress: ScanProgress | None = None) 
             package_manager=project_info.package_manager_type.cli,
             package_manager_version=package_manager_version,
             runtime_mismatch=runtime_pin_mismatch(sources.project_path, project_info.package_registry, engine_context),
+            holds=[hold for hold in sources.holds if normalize_dist_name(hold.package) in scanned_names],
             source_warnings=source_warnings,
             peer_repairs=peer_repairs,
         )

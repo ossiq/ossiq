@@ -110,7 +110,7 @@ class ExportJsonSchemaVersion(StrEnum):
     V1_6 = "1.6"
     V1_7 = "1.7"
     V1_8 = "1.8"
-    V1_9 = "1.9"   # add
+    V1_9 = "1.9"  # add
 ```
 
 ---
@@ -179,12 +179,13 @@ SCHEMA_FILES = {
     (ExportJsonSchemaVersion.V1_7, ExportProfile.STANDARD): "export_schema_v1.7_standard.json",
     (ExportJsonSchemaVersion.V1_8, ExportProfile.FULL): "export_schema_v1.8.json",
     (ExportJsonSchemaVersion.V1_8, ExportProfile.STANDARD): "export_schema_v1.8_standard.json",
-    (ExportJsonSchemaVersion.V1_9, ExportProfile.FULL): "export_schema_v1.9.json",                   # add
-    (ExportJsonSchemaVersion.V1_9, ExportProfile.STANDARD): "export_schema_v1.9_standard.json",      # add
+    (ExportJsonSchemaVersion.V1_9, ExportProfile.FULL): "export_schema_v1.9.json",  # add
+    (ExportJsonSchemaVersion.V1_9, ExportProfile.STANDARD): "export_schema_v1.9_standard.json",  # add
 }
 
+
 def get_latest_version(self) -> ExportJsonSchemaVersion:
-    return ExportJsonSchemaVersion.V1_9   # bump
+    return ExportJsonSchemaVersion.V1_9  # bump
 ```
 
 Also widen the `--schema-version` `Literal` in `src/ossiq/cli.py` and update

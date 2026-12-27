@@ -18,7 +18,7 @@ from ossiq.domain.provenance import ProvenanceFacts
 from ossiq.domain.repository import PackageMeta, Repository
 from ossiq.domain.runtime import EngineContext, RuntimeMismatch
 from ossiq.domain.strategy import RecommendationRung
-from ossiq.domain.update_plan import PeerRepair, RecommendationReason, TransitiveImpact
+from ossiq.domain.update_plan import ConfigHold, PeerRepair, RecommendationReason, TransitiveImpact
 from ossiq.domain.version import PackageVersion, VersionsDifference
 from ossiq.risk.maintenance import DeprecationEvidence, MaintenanceAssessment
 from ossiq.service.library_scan import UpgradePath
@@ -169,6 +169,10 @@ class ScanRecord:
 
     is_installed_package_unpublished: bool = False
     """True if the package as a whole has been unpublished from the registry."""
+
+    held_reason: str | None = None
+    """Why `upgrade.holds` in `.ossiq.yaml` keeps this package where it is; None when it doesn't. The record
+    still carries its recommendation and CVEs. Written only by service.project.scan.pipeline.scan."""
 
     recommended_version: str | None = None
     """Version the solver recommends upgrading to; None if no upgrade is recommended."""
@@ -353,6 +357,9 @@ class ScanResult:
     """The project's own runtime pin (`.nvmrc`, `.python-version`, ...) disagreeing with the runtime
     the scan checked against - usually a version read from the wrong shell. None when they agree or
     there is nothing to compare."""
+    holds: list[ConfigHold] = field(default_factory=list)
+    """The scanned packages `upgrade.holds` in `.ossiq.yaml` keeps where they are. Their records still carry a
+    recommendation and their CVEs, so a surface that advises on updates has to say they are held."""
     source_warnings: list[str] = field(default_factory=list)
     peer_repairs: list[PeerRepair] = field(default_factory=list)
     """Peers installed only out of their requirers' reach, and how the plan puts them back (npm only)."""
