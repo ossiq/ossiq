@@ -5,32 +5,21 @@ description: "Build a GitHub Actions workflow that scans every pull request with
 
 # Set up a GitHub Actions quality gate
 
-In this tutorial, you will create a GitHub Actions workflow that automatically scans your project's dependencies with OSS IQ and blocks pull requests that introduce security vulnerabilities or severely outdated packages. By the end, you'll have a working quality gate that protects your main branch from risky dependency changes.
-
-**What you'll build:**
-
-A CI workflow that:
-
-- Runs OSS IQ on every pull request
-- Exports dependency metrics to JSON
-- Fails the build if any CVEs are detected or if dependencies are too far behind
-
-**Prerequisites:**
-
-- A GitHub repository with a JavaScript (npm or pnpm) or Python (uv/pip) project
-- Basic familiarity with GitHub Actions
-
-**Time to complete:** 15-20 minutes
-
----
-
-## Step 1: Prepare Your Repository
-
-Use a repository with a project that OSS IQ can [scan](../getting-started.md#scan-your-project), and
-commit its lockfile. For a two-line gate, see
+In this tutorial, you build a GitHub Actions workflow that scans every pull request with OSS IQ. The check fails
+when an installed package has a known CVE, or when a direct dependency is more than a year behind its latest
+version. For a gate in two commands, see
 [Reports and CI](../basics/reports-and-ci.md#fail-a-build-on-known-cves).
 
-If you're starting fresh or want to follow along exactly, create a simple `package.json`:
+You need:
+
+- A GitHub repository you can push to, cloned to your machine, with `main` as its default branch
+- Node.js, which includes npm
+
+It takes about 20 minutes.
+
+## Step 1: Add a sample project
+
+In your clone, create a `package.json`:
 
 ```json
 {
@@ -43,13 +32,17 @@ If you're starting fresh or want to follow along exactly, create a simple `packa
 }
 ```
 
-Run `npm install` to generate the lockfile.
+Then write the lockfile, where OSS IQ reads the installed versions:
 
----
+```bash
+npm install --package-lock-only
+```
 
-## Step 2: Create the Workflow File
+The workflow is the same for every npm, pnpm, uv or pip project that
+[OSS IQ can scan](../getting-started.md#scan-your-project). In a project of your own, commit the lockfile or
+`requirements.txt` first.
 
-Now let's create the GitHub Actions workflow that will run OSS IQ on every pull request.
+## Step 2: Create the workflow
 
 Create the file `.github/workflows/dependency-quality-gate.yml`:
 
@@ -60,6 +53,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   ossiq-scan:
     name: OSS IQ Dependency Scan
@@ -67,200 +63,170 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install OSS IQ
         run: pip install ossiq
 
+      # The security tier stops with an error when vulnerability data doesn't arrive
       - name: Run OSS IQ scan
-        run: |
-          # The security tier stops with an error when vulnerability data doesn't arrive
-          ossiq export \
-            --update-strategy security \
-            --output=ossiq-report.json \
-            .
+        run: ossiq export --update-strategy security --output ossiq-report.json
 
       - name: Upload scan results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ossiq-report
           path: ossiq-report.json
 
-      - name: Check for critical issues
+      - name: Fail on known CVEs
         run: |
-          echo "Checking OSS IQ results..."
-
-          # Extract metrics from JSON report
-          # .summary.total_cves counts direct dependencies only, so count every package here
-          ALL='[.production_packages[], .development_packages[], .transitive_packages[]]'
-          TOTAL_CVES=$(jq "$ALL | map(.cve // [] | length) | add // 0" ossiq-report.json)
-          PACKAGES_WITH_CVES=$(jq "$ALL | map(select(.cve // [] | length > 0)) | length" ossiq-report.json)
-          PACKAGES_OUTDATED=$(jq '.summary.packages_outdated' ossiq-report.json)
-          TOTAL_PACKAGES=$(jq '.summary.total_packages' ossiq-report.json)
-
-          echo "📊 Scan Summary:"
-          echo "   Direct dependencies: $TOTAL_PACKAGES"
-          echo "   Packages with CVEs: $PACKAGES_WITH_CVES"
-          echo "   Outdated packages: $PACKAGES_OUTDATED"
-
-          # Fail if any CVEs are found
-          if [ "$TOTAL_CVES" -gt 0 ]; then
-            echo ""
-            echo "❌ FAILED: Found $TOTAL_CVES CVE(s) in dependencies"
-            echo ""
-            echo "Packages with vulnerabilities:"
-            jq -r "$ALL | .[] | select(.cve // [] | length > 0) | \"  - \(.package_name)@\(.installed_version): \(.cve | length) CVE(s)\"" ossiq-report.json
+          FOUND=$(jq -r '
+            .production_packages[], .development_packages[], .transitive_packages[]
+            | select(.cve | length > 0)
+            | "\(.package_name)@\(.installed_version): \(.cve | length) CVE(s)"
+          ' ossiq-report.json)
+          if [ -n "$FOUND" ]; then
+            echo "Packages with known CVEs:"
+            echo "$FOUND"
             exit 1
           fi
 
-          # Check for severely outdated packages (default: 365 days)
-          MAX_LAG_DAYS=${MAX_LAG_DAYS:-365}
-          SEVERELY_OUTDATED_COUNT=$(jq "(.production_packages + .development_packages) | map(select(.time_lag_days != null and .time_lag_days > $MAX_LAG_DAYS)) | length" ossiq-report.json)
-
-          if [ "$SEVERELY_OUTDATED_COUNT" -gt 0 ]; then
-            echo ""
-            echo "❌ FAILED: Found $SEVERELY_OUTDATED_COUNT package(s) more than $MAX_LAG_DAYS days behind latest"
-            echo ""
-            echo "Severely outdated packages:"
-            jq -r "(.production_packages + .development_packages) | .[] | select(.time_lag_days != null and .time_lag_days > $MAX_LAG_DAYS) | \"  - \(.package_name): \(.time_lag_days) days behind\"" ossiq-report.json
+      - name: Fail on outdated packages
+        env:
+          MAX_LAG_DAYS: 365
+        run: |
+          FOUND=$(jq -r --argjson max "$MAX_LAG_DAYS" '
+            .production_packages[], .development_packages[]
+            | select(.time_lag_days > $max)
+            | "\(.package_name)@\(.installed_version): \(.time_lag_days) days behind \(.latest_version)"
+          ' ossiq-report.json)
+          if [ -n "$FOUND" ]; then
+            echo "Packages more than $MAX_LAG_DAYS days behind their latest version:"
+            echo "$FOUND"
             exit 1
           fi
-
-          echo ""
-          echo "✅ PASSED: No critical issues detected"
 ```
 
-This workflow:
+The last two steps are the gate:
 
-1. **Triggers on pull requests** to the main branch
-2. **Installs OSS IQ** using pip
-3. **Needs no token or secret.** The scan reads the registry, OSV, EPSS and
-   [changelog IQ](https://changelogiq.dev/), none of which asks for a login
-4. **Exports a JSON report** containing all dependency metrics
-5. **Uploads the report** as a build artifact for later review
-6. **Checks for CVEs** in direct and transitive dependencies, and fails the build if any are found
-7. **Blocks severely outdated packages** that are more than a year old
+- **Fail on known CVEs** checks every package, direct or transitive.
+- **Fail on outdated packages** checks direct dependencies. It counts the days between the release of the
+  installed version and the release of the latest one.
 
----
+Both steps check the whole project, not only what a pull request changes. When someone publishes a CVE for a
+package you already use, the next pull request fails, whatever it contains.
 
-## Step 3: Test Your Quality Gate
+The workflow needs no secret for public packages. For a private registry, give the job
+[the login your package manager uses](../private-registries/index.md).
 
-Commit and push the workflow file:
+## Step 3: Open a pull request that passes
+
+Commit the project and the workflow to `main`:
 
 ```bash
-git add .github/workflows/dependency-quality-gate.yml
-git commit -m "Add OSS IQ dependency quality gate"
+git add package.json package-lock.json .github/workflows/dependency-quality-gate.yml
+git commit -m "Add a dependency quality gate"
 git push origin main
 ```
 
-Now create a test pull request to see the workflow in action:
+Then push a small change on a branch:
 
 ```bash
 git checkout -b test-quality-gate
-# Make any small change to trigger the workflow
-echo "# Test" >> README.md
+echo "Test" >> README.md
 git add README.md
-git commit -m "Test quality gate"
+git commit -m "Test the quality gate"
 git push origin test-quality-gate
 ```
 
-Open a pull request on GitHub. You should see the "Dependency Quality Gate" check running. If your dependencies have no CVEs and are not severely outdated, the check will pass with a green checkmark.
+On GitHub, open a pull request from that branch. The **OSS IQ Dependency Scan** check runs and passes. If it
+fails, read its log: one of these packages can have a CVE that is newer than this page.
 
----
+## Step 4: Require the check
 
-## Step 4: See It Fail
+A failed check doesn't stop anyone from merging until you require it. To require it,
+[create a branch ruleset](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository#creating-a-branch-or-tag-ruleset)
+with these settings:
 
-Let's intentionally add a vulnerable or outdated dependency to verify the quality gate blocks it.
+| Setting | Value |
+|---|---|
+| Enforcement status | Active |
+| Target branches | `main` |
+| Branch protections | Require status checks to pass before merging, with the check `OSS IQ Dependency Scan` |
 
-### Testing CVEs
+GitHub then refuses direct pushes to `main` too, unless the check has passed on that commit.
 
-Update your `package.json` to include an old version of `lodash` with known vulnerabilities:
+In a private repository, rulesets need a paid GitHub plan. Without one, skip this step: the check still shows its
+result on every pull request.
 
-```json
-{
-  "name": "quality-gate-demo",
-  "version": "1.0.0",
-  "dependencies": {
-    "lodash": "4.17.4",
-    "express": "^4.18.2"
-  }
-}
-```
+## Step 5: See a CVE fail the check
 
-:::{note}
-`lodash@4.17.4` has several known CVEs including prototype pollution vulnerabilities.
-This is a safe way to test your quality gate.
-:::
-
-Run `npm install` to update the lockfile, then commit and push:
+Move `lodash` to an old release with known CVEs, on the same branch:
 
 ```bash
-npm install
+npm install --package-lock-only lodash@4.17.4
 git add package.json package-lock.json
-git commit -m "Downgrade lodash (testing quality gate)"
+git commit -m "Use a vulnerable lodash"
 git push origin test-quality-gate
 ```
 
-The workflow will now fail with output similar to:
+This is safe to try. `--package-lock-only` changes only the two files, and the workflow reads them without
+installing your dependencies.
 
-```
-📊 Scan Summary:
-   Direct dependencies: 2
-   Packages with CVEs: 1
-   Outdated packages: 2
+The **Fail on known CVEs** step now fails and names the package:
 
-❌ FAILED: Found 9 CVE(s) in dependencies
-
-Packages with vulnerabilities:
-  - lodash@4.17.4: 9 CVE(s)
+```text
+Packages with known CVEs:
+lodash@4.17.4: 9 CVE(s)
 ```
 
-The pull request will be blocked from merging until the vulnerability is resolved.
+Your count can differ, because new CVEs still come out for old releases. For the details of each one, open the
+`ossiq-report` artifact on the run's summary page.
 
-### Testing Outdated Packages
+## Step 6: See an outdated package fail the check
 
-Revert the vulnerable `lodash`, and add an old release without known CVEs, such as `chalk@2.4.2`:
+Put `lodash` back, and add a `chalk` release from 2019 that has no known CVE:
 
-```json
-{
-  "name": "quality-gate-demo",
-  "version": "1.0.0",
-  "dependencies": {
-    "lodash": "^4.17.21",
-    "express": "^4.18.2",
-    "chalk": "2.4.2"
-  }
-}
+```bash
+npm install --package-lock-only lodash@latest chalk@2.4.2
+git add package.json package-lock.json
+git commit -m "Use an outdated chalk"
+git push origin test-quality-gate
 ```
 
-Commit this change and push it. The workflow will fail again, but this time with a message about the package being outdated:
+This time, the **Fail on outdated packages** step fails:
 
-```
-📊 Scan Summary:
-   Direct dependencies: 3
-   Packages with CVEs: 0
-   Outdated packages: 2
-
-❌ FAILED: Found 1 package(s) more than 365 days behind latest
-
-Severely outdated packages:
-  - chalk: 2821 days behind
+```text
+Packages more than 365 days behind their latest version:
+chalk@2.4.2: 2821 days behind 6.0.1
 ```
 
----
+You have now seen the gate pass and fail for both reasons. Close the pull request without merging it.
 
-## Next Steps
+## Adapt the gate
 
-With the gate working, you can:
+- **Change the limit.** Set `MAX_LAG_DAYS`, or compare `releases_lag` to count releases instead of days.
+- **Ignore CVEs that have no fix yet.** Replace the first `select` with
+  `select(any(.cve[]; .fixed_in | length > 0))`.
+- **Find new CVEs between pull requests.** Add a `schedule` trigger to scan the default branch, such as once a
+  week.
+- **Fail on a supply-chain rule.** See
+  [Fail a build on a policy violation](../how-to/set-a-supply-chain-policy.md#fail-a-build-on-a-policy-violation).
 
-- **Adjust thresholds**: Modify `MAX_LAG_DAYS` or add checks for `releases_lag` to match your team's standards
-- **Add notifications**: Send Slack or email alerts when scans fail
-- **Generate reports**: Use `ossiq html` for detailed HTML reports
-- **Scan on schedule**: Add a `schedule` trigger to catch new CVEs in existing dependencies
+[JSON export](../reference/export-and-agent-format.md#json-export) lists every field you can check.
 
-For more details on OSS IQ's metrics and what they mean, see the [Explanation](../explanation/index.md) documentation.
+## What the gate can't see
+
+- **CVEs in private packages.** Unless you allow it, OSS IQ doesn't send
+  [a private package's name](../private-registries/limits.md#what-a-private-package-doesnt-get) to OSV. The
+  package then passes the CVE step unchecked. A direct dependency like this has `is_private` set to `true` in the
+  report.
+- **Packages the scan leaves out**, such as a dependency on a Git URL or one your registry doesn't return. The
+  report lists them in `ignored_packages`.
+- **Release dates your registry doesn't give.** Without them, `time_lag_days` is `null`, and the package passes
+  the outdated step.
