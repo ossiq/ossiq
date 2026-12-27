@@ -1,6 +1,9 @@
 import hashlib
+import html
 from pathlib import Path
+from typing import Any, cast
 
+from docutils import nodes
 from sphinx.application import Sphinx
 from sphinx_immaterial.mermaid_diagrams import MermaidDirective
 
@@ -77,6 +80,7 @@ pygments_style = "sphinx"
 
 html_theme = "sphinx_immaterial"
 html_title = "OSS IQ"
+html_use_index = False
 html_logo = "_static/images/ossiq-logo-light-1.svg"
 html_favicon = "_static/images/favicon/favicon.svg"
 
@@ -128,11 +132,37 @@ ogp_custom_meta_tags = [
 ]
 
 
+def use_front_matter(
+    app: Sphinx, pagename: str, templatename: str, context: dict[str, Any], doctree: nodes.document | None
+) -> None:
+    """Pass a page's front matter to sphinxext-opengraph, which reads only `og:` keys.
+
+    Without this, it cuts the description out of the start of the page body.
+    """
+    meta = context.get("meta") or {}
+    for key in ("title", "description"):
+        if key in meta:
+            meta[f"og:{key}"] = meta[key]
+    if "description" in meta:
+        context["metatags"] += f'<meta name="description" content="{html.escape(meta["description"])}">\n'
+
+
+def tidy_sitemap(app: Sphinx, exception: Exception | None) -> None:
+    """Drop redirects and duplicates from the theme's sitemap, and use the canonical URL of index pages."""
+    links = cast(Any, app).sitemap_links
+    redirects = {f"{html_baseurl}{page}.html" for page in REDIRECTS}
+    canonical = {f"{html_baseurl}{folder}index.html": f"{html_baseurl}{folder}" for folder in ("", "journal/")}
+    links[:] = list(dict.fromkeys(canonical.get(link, link) for link in links if link not in redirects))
+
+
 def setup(app: Sphinx) -> None:
-    """Route plain `mermaid` fences to the theme's own diagram renderer.
+    """Route plain `mermaid` fences to the theme's own diagram renderer, and fix the search metadata.
 
     sphinx_immaterial already finds every `pre.mermaid` on a page and draws it. A second
     renderer (sphinxcontrib-mermaid) re-read each diagram after the theme replaced it, found no
     text, and left a "Syntax error" SVG behind, which its fullscreen button then showed.
     """
     app.add_directive("mermaid", MermaidDirective)
+    # Both must run before the extension and the theme, which use the default priority of 500.
+    app.connect("html-page-context", use_front_matter, priority=400)
+    app.connect("build-finished", tidy_sitemap, priority=400)

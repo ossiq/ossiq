@@ -1,6 +1,8 @@
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-6GG5NRKT0J"></script>
 <script>
+// Keeps local previews and forks out of the reports.
+window['ga-disable-G-6GG5NRKT0J'] = location.hostname !== 'ossiq.dev';
 window.dataLayer = window.dataLayer || [];
 function gtag(){dataLayer.push(arguments);}
 gtag('js', new Date());

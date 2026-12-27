@@ -86,6 +86,7 @@ if (navigator.clipboard) {
       try {
         await navigator.clipboard.writeText(button.dataset.copy);
         button.textContent = "Copied";
+        window.gtag?.("event", "copy_command", { command: button.dataset.copy });
       } catch {
         button.textContent = "Failed";
       }

@@ -1,5 +1,8 @@
 {% extends "!layout.html" %}
 
+{# The theme builds the title from the page heading and never reads front matter. #}
+{% block htmltitle %}<title>{{ (meta or {}).get("title") or title|striptags }} - OSS IQ</title>{% endblock %}
+
 {% block extrahead %}
 {{ super() }}
 {# sphinx_immaterial never prints `metatags`, which is where sphinxext-opengraph puts its tags. #}

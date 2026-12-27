@@ -20,7 +20,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <!-- ═══════════════════════════════════════════════════════════════════
+    {# ═══════════════════════════════════════════════════════════════════
          SEO — Google · Social sharing · LLM / AI-search
          ═══════════════════════════════════════════════════════════════════
 
@@ -32,7 +32,7 @@
               • Facebook OG Debugger      → https://developers.facebook.com/tools/debug/
               • Twitter Card Validator    → https://cards-dev.twitter.com/validator
               • Schema.org validator      → https://validator.schema.org/
-         ═══════════════════════════════════════════════════════════════════ -->
+         ═══════════════════════════════════════════════════════════════════ #}
 
     <!-- ── Google core ────────────────────────────────────────────────────
          description  : 150–160 chars, plain text (no HTML tags).
@@ -47,39 +47,39 @@
     <meta name="author" content="Maksym Klymyshyn, Oleksandr Shulika">
     <meta name="keywords" content="open source dependency health, software supply chain risk, dependency drift, technical debt, SCA, DORA metrics, AI code quality, CVE, version lag">
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
-    <link rel="canonical" href="https://ossiq.dev/journal/"><!-- [ADAPT] confirm base domain -->
+    <link rel="canonical" href="https://ossiq.dev/journal/">{# [ADAPT] confirm base domain #}
 
-    <!-- ── Open Graph — Facebook, LinkedIn, Slack, Discord, iMessage ────
+    {# ── Open Graph — Facebook, LinkedIn, Slack, Discord, iMessage ────
          og:image     : REQUIRED for rich link previews. Create a 1200×630 px
                         JPG or PNG. Plain, high-contrast images perform best.
                         [ADAPT] create the image and update the path below.
          og:type      : "website" for index/listing pages.
                         Use "article" on individual article pages (see article template).
-    ──────────────────────────────────────────────────────────────────── -->
+    ──────────────────────────────────────────────────────────────────── #}
     <meta property="og:type"         content="website">
-    <meta property="og:url"          content="https://ossiq.dev/journal/"><!-- [ADAPT] -->
+    <meta property="og:url"          content="https://ossiq.dev/journal/">{# [ADAPT] #}
     <meta property="og:site_name"    content="OSS IQ">
     <meta property="og:title"        content="OSS IQ Journal &mdash; Research on Open-Source Dependency Health">
     <meta property="og:description"  content="In-depth research and analysis on open-source dependency health, software supply chain risk, and the hidden costs of modern development.">
-    <meta property="og:image"        content="https://ossiq.dev/_static/images/og-landing.jpg"><!-- [ADAPT] create 1200×630 image -->
+    <meta property="og:image"        content="https://ossiq.dev/_static/images/og-landing.jpg">{# [ADAPT] create 1200×630 image #}
     <meta property="og:image:width"  content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt"    content="OSS IQ Journal — In-depth research on open-source dependency health and software supply chain risk">
     <meta property="og:locale"       content="en_US">
 
-    <!-- ── Twitter / X Card ──────────────────────────────────────────────
+    {# ── Twitter / X Card ──────────────────────────────────────────────
          summary_large_image : full-width banner preview (best for articles).
          twitter:site        : your brand's @handle.  [ADAPT]
          twitter:image       : same 1200×630 image as og:image is fine.
-    ──────────────────────────────────────────────────────────────────── -->
+    ──────────────────────────────────────────────────────────────────── #}
     <meta name="twitter:card"        content="summary_large_image">
-    <meta name="twitter:site"        content="@ossiq_dev"><!-- [ADAPT] brand Twitter/X handle -->
+    <meta name="twitter:site"        content="@ossiq_dev">{# [ADAPT] brand Twitter/X handle #}
     <meta name="twitter:title"       content="OSS IQ Journal — Open-Source Dependency Health Research">
     <meta name="twitter:description" content="In-depth research on open-source dependency health, software supply chain risk, and the hidden costs of modern development.">
-    <meta name="twitter:image"       content="https://ossiq.dev/_static/images/og-landing.jpg"><!-- [ADAPT] same as og:image -->
+    <meta name="twitter:image"       content="https://ossiq.dev/_static/images/og-landing.jpg">{# [ADAPT] same as og:image #}
     <meta name="twitter:image:alt"   content="OSS IQ Journal — Research on open-source dependency health and software supply chain risk">
 
-    <!-- ── LLMs & AI-search crawlers ─────────────────────────────────────
+    {# ── LLMs & AI-search crawlers ─────────────────────────────────────
          llms-txt     : Points AI crawlers to /llms.txt — a plain-text manifest
                         that describes what content they are welcome to use.
                         Format spec: https://llmstxt.org/
@@ -89,16 +89,16 @@
          JSON-LD      : The structured data block below is the main machine-readable
                         signal consumed by Perplexity, ChatGPT Search, Google AI,
                         and Bing Copilot. Keep it accurate and up-to-date.
-    ──────────────────────────────────────────────────────────────────── -->
-    <link rel="llms-txt" href="https://ossiq.dev/llms.txt"><!-- [ADAPT] create /llms.txt or remove this line -->
+    ──────────────────────────────────────────────────────────────────── #}
+    <link rel="llms-txt" href="https://ossiq.dev/llms.txt">{# [ADAPT] create /llms.txt or remove this line #}
 
-    <!-- ── Structured data (JSON-LD) ─────────────────────────────────────
+    {# ── Structured data (JSON-LD) ─────────────────────────────────────
          CollectionPage wraps a journal / blog index.
          hasPart      : list every published article. Each entry becomes a
                         citable source in AI-powered search results.
          [ADAPT]      : Append a new object to "hasPart" for every new article.
                         Update "dateModified" whenever any article changes.
-    ──────────────────────────────────────────────────────────────────── -->
+    ──────────────────────────────────────────────────────────────────── #}
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -146,7 +146,7 @@
       ]
     }
     </script>
-    <!-- [ADAPT] To add a new article to hasPart, append inside the array:
+    {# [ADAPT] To add a new article to hasPart, append inside the array:
          {
            "@type": "Article",
            "headline": "Your Article Title",
@@ -154,7 +154,7 @@
            "datePublished": "YYYY-MM-DD",
            "description": "One-sentence summary."
          }
-    -->
+    #}
 
     <style type="text/tailwindcss">
         @import "tailwindcss";
