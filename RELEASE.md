@@ -178,7 +178,7 @@ patch, from a new release branch.
     Before changing anything, both runs refuse unless the branch is `release/X.Y.Z` and `X.Y.Z`
     is newer than the newest version on PyPI. The real run then:
 
-    - bumps `pyproject.toml` and `uv.lock`, regenerates `CHANGELOG.md`, and commits them as a
+    - bumps `pyproject.toml`, `server.json` and `uv.lock`, regenerates `CHANGELOG.md`, and commits them as a
       signed `chore(release): X.Y.Z`. The rulesets require signed commits, so git signing must
       be set up ([CONTRIBUTING.md](CONTRIBUTING.md#get-started), step 5).
     - tags that commit `vX.Y.Z` locally and pushes the release branch.

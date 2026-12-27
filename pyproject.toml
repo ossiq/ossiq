@@ -12,7 +12,7 @@ name = "ossiq"
 version = "0.1.15"
 license = "AGPL-3.0-only"
 
-description = "Utility to forecast risks associated with currently installed packages updates"
+description = "Plan and apply safe dependency upgrades for npm, pnpm, uv and pip, from the CLI or an AI coding agent (MCP)"
 readme = "README.md"
 authors = [
   {name = "Maksym Klymyshyn", email = "klymyshyn@gmail.com"}
@@ -47,7 +47,7 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: 3 :: Only",
 ]
-keywords = ["techdebt", "tech debt", "maintenance", "toc", "engineering"]
+keywords = ["dependency upgrade", "dependencies", "mcp", "sca", "cve", "supply-chain", "npm", "pnpm", "uv", "pip"]
 
 requires-python = ">= 3.12"
 
@@ -117,8 +117,9 @@ docs = [
 
 [project.urls]
 bugs = "https://github.com/ossiq/ossiq/issues"
-changelog = "https://github.com/ossiq/ossiq/blob/master/changelog.md"
-homepage = "https://github.com/ossiq/ossiq"
+changelog = "https://github.com/ossiq/ossiq/blob/main/CHANGELOG.md"
+documentation = "https://ossiq.dev/getting-started.html"
+homepage = "https://ossiq.dev/"
 repository = "https://github.com/ossiq/ossiq.git"
 
 [project.scripts]

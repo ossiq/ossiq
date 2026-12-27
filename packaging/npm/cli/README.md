@@ -1,6 +1,6 @@
 # @ossiq/cli
 
-Make better dependency decisions — before and after installation.
+Plan and apply safe dependency upgrades for npm, pnpm, uv and pip, from the CLI or an AI coding agent (MCP).
 
 [OSS IQ](https://github.com/ossiq/ossiq) analyses your `package.json`, `pyproject.toml`
 or `requirements.txt` and answers: should I add it, update it, or refactor it out?

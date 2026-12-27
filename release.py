@@ -12,6 +12,7 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -213,6 +214,14 @@ class VersionService:
             check=True,
             shell=False,
         )
+
+    @staticmethod
+    def update_server_json_version(project_root: Path, new_version: str) -> None:
+        """Set the version in server.json, the MCP Registry entry, which must name a release on PyPI."""
+        path = project_root / "server.json"
+        server = json.loads(path.read_text())
+        server["version"] = server["packages"][0]["version"] = new_version
+        path.write_text(json.dumps(server, indent=2) + "\n")
 
 
 # ============================================================================
@@ -802,10 +811,11 @@ class ReleaseOrchestrator:
 
         self.console.print("\n[bold]Commands that would be executed:[/]")
         self.console.print(
-            f'  1. Update pyproject.toml: version = "{current_version}" -> "{new_version}" and execute `uv sync`'
+            f'  1. Update pyproject.toml and server.json: version = "{current_version}" -> "{new_version}"'
+            " and execute `uv sync`"
         )
         self.console.print("  2. Update CHANGELOG.md with new entry")
-        self.console.print("  3. git add uv.lock pyproject.toml CHANGELOG.md")
+        self.console.print("  3. git add uv.lock pyproject.toml server.json CHANGELOG.md")
         self.console.print(f'  4. git commit -S -s -m "chore(release): {new_version}"')
         self.console.print(f'  5. git tag -a v{new_version} -m "Release v{new_version}"')
         self.console.print(f"  6. git push origin {branch}")
@@ -820,14 +830,17 @@ class ReleaseOrchestrator:
         """Execute the actual release."""
         assert self.github_svc is not None, "GitHub service not initialized"
 
-        self.console.print("[bold blue]Step 7:[/] Updating pyproject.toml...")
+        self.console.print("[bold blue]Step 7:[/] Updating pyproject.toml and server.json...")
         self.version_svc.update_pyproject_version(self.config.project_root, new_version, dry_run=False)
+        self.version_svc.update_server_json_version(self.config.project_root, new_version)
 
         self.console.print("[bold blue]Step 8:[/] Updating CHANGELOG.md...")
         self.changelog_svc.update_changelog_file(self.config.project_root, changelog_entry, dry_run=False)
 
         self.console.print("[bold blue]Step 9:[/] Creating signed release commit...")
-        self.git_svc.create_release_commit(new_version, ["uv.lock", "pyproject.toml", "CHANGELOG.md"], dry_run=False)
+        self.git_svc.create_release_commit(
+            new_version, ["uv.lock", "pyproject.toml", "server.json", "CHANGELOG.md"], dry_run=False
+        )
         release_sha = self.git_svc.head_sha()
 
         self.console.print("[bold blue]Step 10:[/] Creating git tag locally...")

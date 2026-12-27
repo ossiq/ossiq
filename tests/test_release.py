@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -181,6 +182,20 @@ class TestVersionService:
 
         # Assert
         assert (temp_project / "pyproject.toml").read_text() == original
+
+    def test_server_json_follows_the_release(self, tmp_path: Path) -> None:
+        """The MCP Registry refuses an entry whose version, README marker or description length is off."""
+        root = Path(__file__).parent.parent
+        server = json.loads((root / "server.json").read_text())
+        assert server["version"] == server["packages"][0]["version"] == VersionService.read_current_version(root)
+        assert f"<!-- mcp-name: {server['name']} -->" in (root / "README.md").read_text()
+        assert len(server["description"]) <= 100
+
+        (tmp_path / "server.json").write_text(json.dumps(server))
+        VersionService.update_server_json_version(tmp_path, "9.9.9")
+
+        updated = json.loads((tmp_path / "server.json").read_text())
+        assert updated["version"] == updated["packages"][0]["version"] == "9.9.9"
 
     def test_read_repository_url_success(self):
         """Test reading repository URL from pyproject.toml."""

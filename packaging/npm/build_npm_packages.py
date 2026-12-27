@@ -176,9 +176,22 @@ def build_launcher_package(version: str, platform_packages: list[str], output_ro
         {
             "name": LAUNCHER_PACKAGE,
             "version": version,
-            "description": "Make better dependency decisions - before and after installation.",
+            "description": (
+                "Plan and apply safe dependency upgrades for npm, pnpm, uv and pip, "
+                "from the CLI or an AI coding agent (MCP)"
+            ),
             **COMMON_FIELDS,
-            "keywords": ["dependencies", "security", "cve", "supply-chain", "npm", "pypi"],
+            "keywords": [
+                "dependency-upgrade",
+                "dependencies",
+                "mcp",
+                "sca",
+                "cve",
+                "supply-chain",
+                "npm",
+                "pnpm",
+                "pypi",
+            ],
             "bin": {"ossiq": "bin/ossiq.js"},
             "files": ["bin", "README.md"],
             "engines": {"node": ">=18"},
