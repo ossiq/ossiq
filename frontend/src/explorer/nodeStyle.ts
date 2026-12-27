@@ -73,7 +73,7 @@ export const NODE_COLOR_RULES: NodeColorRule[] = [
     strokeWidthBase: 3,
     radiusBase: 8,
   },
-  // ADDITIVE — external constraint file narrows range (purple, dotted)
+  // ADDITIVE — uv constraint-dependencies narrows range (purple, dotted)
   {
     test: (data) => data.constraint_type === 'ADDITIVE',
     fill: TREE_CONFIG.colors.constrainedFill,

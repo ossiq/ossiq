@@ -7826,7 +7826,8 @@ var WHATS_NEXT_CLASS = {
 	"Update Immediately": "text-slate-600",
 	"Wait for cooldown": "text-slate-400",
 	"Constrained. Check newer version": "text-amber-600",
-	"Withheld by strategy": "text-slate-400"
+	"Withheld by strategy": "text-slate-400",
+	"Held": "text-slate-400"
 };
 function isActionable(row) {
 	const p = row.pkg;
@@ -8394,6 +8395,7 @@ function buildD3DataFromVisibleState(registry, state, ancestorNames = /* @__PURE
 				source_level: de?.source_level ?? null,
 				policy_violations: de?.policy_violations ?? [],
 				cutoff_held_fix: de?.cutoff_held_fix ?? null,
+				held: de?.held ?? null,
 				categories: ["production"],
 				children: children.length ? children : null,
 				_key: key,
@@ -8447,6 +8449,7 @@ function buildD3DataFromVisibleState(registry, state, ancestorNames = /* @__PURE
 			source_level: re?.source_level ?? null,
 			policy_violations: re?.policy_violations ?? [],
 			cutoff_held_fix: re?.cutoff_held_fix ?? null,
+			held: re?.held ?? null,
 			repo_url: re?.repo_url ?? null,
 			homepage_url: re?.homepage_url ?? null,
 			package_url: re?.package_url ?? null,
@@ -8649,124 +8652,125 @@ var _hoisted_12$2 = ["title"];
 var _hoisted_13$2 = ["onClick"];
 var _hoisted_14$2 = ["title"];
 var _hoisted_15$1 = ["title"];
-var _hoisted_16$1 = {
-	key: 3,
+var _hoisted_16$1 = ["title"];
+var _hoisted_17$1 = {
+	key: 4,
 	class: "px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-slate-200 text-slate-700",
 	title: "Private: its name is kept off public services such as OSV, so its CVE count is not a clean result",
 	"data-testid": "private-badge"
 };
-var _hoisted_17$1 = {
-	key: 4,
+var _hoisted_18$1 = {
+	key: 5,
 	class: "text-orange-500 font-black leading-none text-xs",
 	title: "Has transitive dependency CVEs"
 };
-var _hoisted_18$1 = {
-	key: 5,
+var _hoisted_19$1 = {
+	key: 6,
 	class: "material-symbols-rounded text-base text-zinc-400",
 	title: "Development dependency"
 };
-var _hoisted_19$1 = { class: "px-2 py-2 text-center" };
-var _hoisted_20$1 = ["href"];
-var _hoisted_21$1 = { class: "px-2 py-2" };
-var _hoisted_22$1 = { class: "flex items-center gap-1" };
-var _hoisted_23$1 = { class: "material-symbols-rounded text-base text-zinc-400" };
-var _hoisted_24$1 = { class: "px-2 py-2 text-xs text-zinc-800" };
-var _hoisted_25$1 = { class: "font-mono" };
-var _hoisted_26$1 = {
-	key: 0,
-	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-red-100 text-red-700 border border-red-300 rounded"
-};
+var _hoisted_20$1 = { class: "px-2 py-2 text-center" };
+var _hoisted_21$1 = ["href"];
+var _hoisted_22$1 = { class: "px-2 py-2" };
+var _hoisted_23$1 = { class: "flex items-center gap-1" };
+var _hoisted_24$1 = { class: "material-symbols-rounded text-base text-zinc-400" };
+var _hoisted_25$1 = { class: "px-2 py-2 text-xs text-zinc-800" };
+var _hoisted_26$1 = { class: "font-mono" };
 var _hoisted_27$1 = {
-	key: 1,
+	key: 0,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-red-100 text-red-700 border border-red-300 rounded"
 };
 var _hoisted_28$1 = {
-	key: 2,
+	key: 1,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-red-100 text-red-700 border border-red-300 rounded"
 };
 var _hoisted_29$1 = {
+	key: 2,
+	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-red-100 text-red-700 border border-red-300 rounded"
+};
+var _hoisted_30$1 = {
 	key: 3,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-yellow-100 text-yellow-700 border border-yellow-300 rounded"
 };
-var _hoisted_30$1 = {
+var _hoisted_31$1 = {
 	key: 4,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-yellow-100 text-yellow-700 border border-yellow-300 rounded"
 };
-var _hoisted_31$1 = {
+var _hoisted_32$1 = {
 	key: 5,
 	class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 border border-amber-300 rounded"
 };
-var _hoisted_32$1 = { class: "px-2 py-2 text-xs font-mono text-zinc-700" };
-var _hoisted_33$1 = ["title"];
-var _hoisted_34$1 = { class: "px-2 py-2 text-xs text-zinc-700" };
-var _hoisted_35$1 = { class: "px-2 py-2" };
+var _hoisted_33$1 = { class: "px-2 py-2 text-xs font-mono text-zinc-700" };
+var _hoisted_34$1 = ["title"];
+var _hoisted_35$1 = { class: "px-2 py-2 text-xs text-zinc-700" };
 var _hoisted_36$1 = { class: "px-2 py-2" };
-var _hoisted_37$1 = { class: "px-2 py-2 text-xs text-center" };
-var _hoisted_38$1 = { class: "px-2 py-2 text-center" };
-var _hoisted_39$1 = ["title"];
-var _hoisted_40$1 = {
+var _hoisted_37$1 = { class: "px-2 py-2" };
+var _hoisted_38$1 = { class: "px-2 py-2 text-xs text-center" };
+var _hoisted_39$1 = { class: "px-2 py-2 text-center" };
+var _hoisted_40$1 = ["title"];
+var _hoisted_41$1 = {
 	key: 1,
 	class: "text-zinc-300"
 };
-var _hoisted_41$1 = { class: "px-2 py-2 text-center" };
-var _hoisted_42$1 = ["title"];
-var _hoisted_43$1 = {
+var _hoisted_42$1 = { class: "px-2 py-2 text-center" };
+var _hoisted_43$1 = ["title"];
+var _hoisted_44$1 = {
 	key: 1,
 	class: "text-zinc-300"
 };
-var _hoisted_44$1 = { class: "px-2 py-2 text-xs" };
-var _hoisted_45$1 = {
+var _hoisted_45$1 = { class: "px-2 py-2 text-xs" };
+var _hoisted_46$1 = {
 	key: 0,
 	class: "font-mono font-semibold text-violet-700"
 };
-var _hoisted_46$1 = {
+var _hoisted_47$1 = {
 	key: 1,
 	class: "text-zinc-300"
 };
-var _hoisted_47$1 = ["title"];
-var _hoisted_48$1 = { class: "px-2 py-2 text-xs" };
-var _hoisted_49$1 = {
+var _hoisted_48$1 = ["title"];
+var _hoisted_49$1 = { class: "px-2 py-2 text-xs" };
+var _hoisted_50$1 = {
 	key: 1,
 	class: "text-zinc-300"
 };
-var _hoisted_50$1 = { class: "px-2 py-2" };
-var _hoisted_51$1 = { class: "flex flex-wrap gap-0.5" };
-var _hoisted_52$1 = ["href"];
-var _hoisted_53$1 = {
+var _hoisted_51$1 = { class: "px-2 py-2" };
+var _hoisted_52$1 = { class: "flex flex-wrap gap-0.5" };
+var _hoisted_53$1 = ["href"];
+var _hoisted_54$1 = {
 	key: 0,
 	class: "text-[9px] text-zinc-400 self-center"
 };
-var _hoisted_54$1 = {
+var _hoisted_55$1 = {
 	key: 1,
 	class: "text-xs text-zinc-300"
 };
-var _hoisted_55$1 = { class: "px-2 py-2 text-center" };
-var _hoisted_56$1 = ["title", "onClick"];
-var _hoisted_57$1 = {
+var _hoisted_56$1 = { class: "px-2 py-2 text-center" };
+var _hoisted_57$1 = ["title", "onClick"];
+var _hoisted_58$1 = {
 	key: 0,
 	class: "bg-stone-50"
 };
-var _hoisted_58$1 = {
+var _hoisted_59$1 = {
 	colspan: "15",
 	class: "px-6 py-3"
 };
-var _hoisted_59$1 = {
+var _hoisted_60$1 = {
 	key: 0,
 	class: "text-xs text-zinc-500 mb-2"
 };
-var _hoisted_60$1 = { class: "font-mono font-semibold text-zinc-700" };
-var _hoisted_61$1 = { class: "font-mono font-semibold text-violet-700" };
-var _hoisted_62$1 = { class: "w-full border-collapse text-xs" };
-var _hoisted_63$1 = { class: "font-mono px-2 py-1 text-zinc-700" };
+var _hoisted_61$1 = { class: "font-mono font-semibold text-zinc-700" };
+var _hoisted_62$1 = { class: "font-mono font-semibold text-violet-700" };
+var _hoisted_63$1 = { class: "w-full border-collapse text-xs" };
 var _hoisted_64$1 = { class: "font-mono px-2 py-1 text-zinc-700" };
 var _hoisted_65$1 = { class: "font-mono px-2 py-1 text-zinc-700" };
-var _hoisted_66$1 = { class: "font-mono px-2 py-1 text-zinc-500" };
-var _hoisted_67$1 = { class: "px-2 py-1 text-zinc-700" };
-var _hoisted_68$1 = {
+var _hoisted_66$1 = { class: "font-mono px-2 py-1 text-zinc-700" };
+var _hoisted_67$1 = { class: "font-mono px-2 py-1 text-zinc-500" };
+var _hoisted_68$1 = { class: "px-2 py-1 text-zinc-700" };
+var _hoisted_69$1 = {
 	key: 1,
 	class: "mt-2 text-xs text-red-600 font-medium"
 };
-var _hoisted_69$1 = { key: 0 };
+var _hoisted_70$1 = { key: 0 };
 // src/components/ReportTable.vue
 var ReportTable_default = /* @__PURE__ */ defineComponent({
 	__name: "ReportTable",
@@ -8996,68 +9000,74 @@ var ReportTable_default = /* @__PURE__ */ defineComponent({
 							title: unref(heldFixReason)(row.pkg.cutoff_held_fix),
 							"data-testid": "cutoff-held-fix-badge"
 						}, "fix held", 8, _hoisted_15$1)) : createCommentVNode("", true),
-						row.pkg.is_private ? (openBlock(), createElementBlock("span", _hoisted_16$1, "private")) : createCommentVNode("", true),
-						row.hasTransitiveCve ? (openBlock(), createElementBlock("span", _hoisted_17$1, "*")) : createCommentVNode("", true),
-						row.isDev ? (openBlock(), createElementBlock("span", _hoisted_18$1, "logo_dev")) : createCommentVNode("", true)
+						row.pkg.held ? (openBlock(), createElementBlock("span", {
+							key: 3,
+							class: "px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-slate-200 text-slate-700",
+							title: `Held in .ossiq.yaml: ${row.pkg.held}`,
+							"data-testid": "held-badge"
+						}, "held", 8, _hoisted_16$1)) : createCommentVNode("", true),
+						row.pkg.is_private ? (openBlock(), createElementBlock("span", _hoisted_17$1, "private")) : createCommentVNode("", true),
+						row.hasTransitiveCve ? (openBlock(), createElementBlock("span", _hoisted_18$1, "*")) : createCommentVNode("", true),
+						row.isDev ? (openBlock(), createElementBlock("span", _hoisted_19$1, "logo_dev")) : createCommentVNode("", true)
 					])]),
-					createBaseVNode("td", _hoisted_19$1, [row.cveCount > 0 ? (openBlock(), createElementBlock("a", {
+					createBaseVNode("td", _hoisted_20$1, [row.cveCount > 0 ? (openBlock(), createElementBlock("a", {
 						key: 0,
 						href: osvUrl(row.pkg.package_name, __props.registry),
 						target: "_blank",
 						class: "inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold text-white bg-[#ff4d00]"
-					}, [_cache[6] || (_cache[6] = createBaseVNode("span", { class: "material-symbols-rounded text-sm" }, "security", -1)), createTextVNode(" " + toDisplayString(row.cveCount), 1)], 8, _hoisted_20$1)) : createCommentVNode("", true)]),
-					createBaseVNode("td", _hoisted_21$1, [createBaseVNode("div", _hoisted_22$1, [createBaseVNode("span", _hoisted_23$1, toDisplayString(driftIcon(row.driftStatus)), 1), createBaseVNode("span", { class: normalizeClass(["px-2 py-0.5 rounded-full text-[10px] font-bold", driftClasses(row.driftStatus)]) }, toDisplayString(driftLabel(row.driftStatus)), 3)])]),
-					createBaseVNode("td", _hoisted_24$1, [createBaseVNode("span", _hoisted_25$1, toDisplayString(row.pkg.installed_version), 1), row.isPackageUnpublished ? (openBlock(), createElementBlock("span", _hoisted_26$1, "unpublished")) : row.isYanked ? (openBlock(), createElementBlock("span", _hoisted_27$1, "yanked")) : row.registryStatus === "quarantined" ? (openBlock(), createElementBlock("span", _hoisted_28$1, "quarantined")) : row.registryStatus === "archived" ? (openBlock(), createElementBlock("span", _hoisted_29$1, "archived")) : row.isDeprecated ? (openBlock(), createElementBlock("span", _hoisted_30$1, "deprecated")) : row.isPrerelease ? (openBlock(), createElementBlock("span", _hoisted_31$1, "pre")) : createCommentVNode("", true)]),
-					createBaseVNode("td", _hoisted_32$1, [createBaseVNode("div", null, toDisplayString(row.pkg.latest_version ?? "—"), 1), (openBlock(true), createElementBlock(Fragment, null, renderList(reachableRungs(row.pkg), (rung) => {
+					}, [_cache[6] || (_cache[6] = createBaseVNode("span", { class: "material-symbols-rounded text-sm" }, "security", -1)), createTextVNode(" " + toDisplayString(row.cveCount), 1)], 8, _hoisted_21$1)) : createCommentVNode("", true)]),
+					createBaseVNode("td", _hoisted_22$1, [createBaseVNode("div", _hoisted_23$1, [createBaseVNode("span", _hoisted_24$1, toDisplayString(driftIcon(row.driftStatus)), 1), createBaseVNode("span", { class: normalizeClass(["px-2 py-0.5 rounded-full text-[10px] font-bold", driftClasses(row.driftStatus)]) }, toDisplayString(driftLabel(row.driftStatus)), 3)])]),
+					createBaseVNode("td", _hoisted_25$1, [createBaseVNode("span", _hoisted_26$1, toDisplayString(row.pkg.installed_version), 1), row.isPackageUnpublished ? (openBlock(), createElementBlock("span", _hoisted_27$1, "unpublished")) : row.isYanked ? (openBlock(), createElementBlock("span", _hoisted_28$1, "yanked")) : row.registryStatus === "quarantined" ? (openBlock(), createElementBlock("span", _hoisted_29$1, "quarantined")) : row.registryStatus === "archived" ? (openBlock(), createElementBlock("span", _hoisted_30$1, "archived")) : row.isDeprecated ? (openBlock(), createElementBlock("span", _hoisted_31$1, "deprecated")) : row.isPrerelease ? (openBlock(), createElementBlock("span", _hoisted_32$1, "pre")) : createCommentVNode("", true)]),
+					createBaseVNode("td", _hoisted_33$1, [createBaseVNode("div", null, toDisplayString(row.pkg.latest_version ?? "—"), 1), (openBlock(true), createElementBlock(Fragment, null, renderList(reachableRungs(row.pkg), (rung) => {
 						return openBlock(), createElementBlock("div", {
 							key: rung.label,
 							class: "text-[9px] text-zinc-400",
 							title: `${rung.version} is the newest version reachable ${rung.label}`
-						}, toDisplayString(rung.label) + " " + toDisplayString(rung.version), 9, _hoisted_33$1);
+						}, toDisplayString(rung.label) + " " + toDisplayString(rung.version), 9, _hoisted_34$1);
 					}), 128))]),
-					createBaseVNode("td", _hoisted_34$1, toDisplayString(row.pkg.releases_lag ?? 0), 1),
-					createBaseVNode("td", _hoisted_35$1, [createBaseVNode("strong", { class: normalizeClass(["text-xs font-semibold", timeLagColor(row.pkg.time_lag_days)]) }, toDisplayString(row.timeLagDisplay), 3)]),
-					createBaseVNode("td", _hoisted_36$1, [createBaseVNode("strong", { class: normalizeClass(["text-xs font-semibold", timeLagColor(row.pkg.version_age_days)]) }, toDisplayString(row.versionAgeDisplay), 3)]),
-					createBaseVNode("td", _hoisted_37$1, [createBaseVNode("strong", { class: normalizeClass(["font-semibold", epssColor(row.pkg.epss)]) }, toDisplayString(formatEpss(row.pkg.epss)), 3)]),
-					createBaseVNode("td", _hoisted_38$1, [unref(buildBadge)(row.pkg) ? (openBlock(), createElementBlock("span", {
+					createBaseVNode("td", _hoisted_35$1, toDisplayString(row.pkg.releases_lag ?? 0), 1),
+					createBaseVNode("td", _hoisted_36$1, [createBaseVNode("strong", { class: normalizeClass(["text-xs font-semibold", timeLagColor(row.pkg.time_lag_days)]) }, toDisplayString(row.timeLagDisplay), 3)]),
+					createBaseVNode("td", _hoisted_37$1, [createBaseVNode("strong", { class: normalizeClass(["text-xs font-semibold", timeLagColor(row.pkg.version_age_days)]) }, toDisplayString(row.versionAgeDisplay), 3)]),
+					createBaseVNode("td", _hoisted_38$1, [createBaseVNode("strong", { class: normalizeClass(["font-semibold", epssColor(row.pkg.epss)]) }, toDisplayString(formatEpss(row.pkg.epss)), 3)]),
+					createBaseVNode("td", _hoisted_39$1, [unref(buildBadge)(row.pkg) ? (openBlock(), createElementBlock("span", {
 						key: 0,
 						class: normalizeClass(["inline-block whitespace-nowrap", unref(buildBadge)(row.pkg).classes]),
 						title: unref(buildBadge)(row.pkg).title
-					}, toDisplayString(unref(buildBadge)(row.pkg).label), 11, _hoisted_39$1)) : (openBlock(), createElementBlock("span", _hoisted_40$1, "—"))]),
-					createBaseVNode("td", _hoisted_41$1, [unref(sourceBadge)(row.pkg) ? (openBlock(), createElementBlock("span", {
+					}, toDisplayString(unref(buildBadge)(row.pkg).label), 11, _hoisted_40$1)) : (openBlock(), createElementBlock("span", _hoisted_41$1, "—"))]),
+					createBaseVNode("td", _hoisted_42$1, [unref(sourceBadge)(row.pkg) ? (openBlock(), createElementBlock("span", {
 						key: 0,
 						class: normalizeClass(["inline-block whitespace-nowrap", unref(sourceBadge)(row.pkg).classes]),
 						title: unref(sourceBadge)(row.pkg).title
-					}, toDisplayString(unref(sourceBadge)(row.pkg).label), 11, _hoisted_42$1)) : (openBlock(), createElementBlock("span", _hoisted_43$1, "—"))]),
-					createBaseVNode("td", _hoisted_44$1, [row.pkg.recommended_version ? (openBlock(), createElementBlock("span", _hoisted_45$1, toDisplayString(row.pkg.recommended_version), 1)) : (openBlock(), createElementBlock("span", _hoisted_46$1, "—")), widensConstraint(row.pkg) ? (openBlock(), createElementBlock("span", {
+					}, toDisplayString(unref(sourceBadge)(row.pkg).label), 11, _hoisted_43$1)) : (openBlock(), createElementBlock("span", _hoisted_44$1, "—"))]),
+					createBaseVNode("td", _hoisted_45$1, [row.pkg.recommended_version ? (openBlock(), createElementBlock("span", _hoisted_46$1, toDisplayString(row.pkg.recommended_version), 1)) : (openBlock(), createElementBlock("span", _hoisted_47$1, "—")), widensConstraint(row.pkg) ? (openBlock(), createElementBlock("span", {
 						key: 2,
 						class: "ml-1 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 border border-amber-300 rounded",
 						title: widenTitle(row.pkg)
-					}, "widen", 8, _hoisted_47$1)) : createCommentVNode("", true)]),
-					createBaseVNode("td", _hoisted_48$1, [row.whatsNext ? (openBlock(), createElementBlock("span", {
+					}, "widen", 8, _hoisted_48$1)) : createCommentVNode("", true)]),
+					createBaseVNode("td", _hoisted_49$1, [row.whatsNext ? (openBlock(), createElementBlock("span", {
 						key: 0,
 						class: normalizeClass(["font-semibold", unref(WHATS_NEXT_CLASS)[row.whatsNext] ?? ""])
-					}, toDisplayString(row.whatsNext), 3)) : (openBlock(), createElementBlock("span", _hoisted_49$1, "—"))]),
-					createBaseVNode("td", _hoisted_50$1, [createBaseVNode("div", _hoisted_51$1, [row.license.length > 0 ? (openBlock(), createElementBlock(Fragment, { key: 0 }, [createBaseVNode("a", {
+					}, toDisplayString(row.whatsNext), 3)) : (openBlock(), createElementBlock("span", _hoisted_50$1, "—"))]),
+					createBaseVNode("td", _hoisted_51$1, [createBaseVNode("div", _hoisted_52$1, [row.license.length > 0 ? (openBlock(), createElementBlock(Fragment, { key: 0 }, [createBaseVNode("a", {
 						href: spdxUrl(row.license[0]),
 						target: "_blank",
 						rel: "noopener noreferrer",
 						class: "inline-flex px-1 py-0.5 rounded text-[9px] font-bold font-mono bg-zinc-100 text-zinc-600 hover:text-[#ff4d00] transition-colors border border-zinc-200"
-					}, toDisplayString(row.license[0]), 9, _hoisted_52$1), row.license.length > 1 ? (openBlock(), createElementBlock("span", _hoisted_53$1, "+" + toDisplayString(row.license.length - 1), 1)) : createCommentVNode("", true)], 64)) : (openBlock(), createElementBlock("span", _hoisted_54$1, "—"))])]),
-					createBaseVNode("td", _hoisted_55$1, [hasImpacts(row) ? (openBlock(), createElementBlock("button", {
+					}, toDisplayString(row.license[0]), 9, _hoisted_53$1), row.license.length > 1 ? (openBlock(), createElementBlock("span", _hoisted_54$1, "+" + toDisplayString(row.license.length - 1), 1)) : createCommentVNode("", true)], 64)) : (openBlock(), createElementBlock("span", _hoisted_55$1, "—"))])]),
+					createBaseVNode("td", _hoisted_56$1, [hasImpacts(row) ? (openBlock(), createElementBlock("button", {
 						key: 0,
 						class: normalizeClass(["inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors", hasConflict(row) ? "bg-yellow-100 text-amber-800 border-yellow-300 hover:bg-yellow-200" : "bg-violet-100 text-violet-800 border-violet-300 hover:bg-violet-200"]),
 						title: hasConflict(row) ? "Transitive conflict — click to expand" : "Transitive impacts — click to expand",
 						onClick: withModifiers(($event) => toggleImpact(row.pkg.package_name), ["stop"])
-					}, [createBaseVNode("span", null, toDisplayString(hasConflict(row) ? "⚠" : "↳"), 1), createBaseVNode("span", null, toDisplayString(row.pkg.update_transitive_impacts.length), 1)], 10, _hoisted_56$1)) : createCommentVNode("", true)])
-				]), hasImpacts(row) && expandedImpacts.value.has(row.pkg.package_name) ? (openBlock(), createElementBlock("tr", _hoisted_57$1, [createBaseVNode("td", _hoisted_58$1, [
-					row.pkg.recommended_version ? (openBlock(), createElementBlock("p", _hoisted_59$1, [
+					}, [createBaseVNode("span", null, toDisplayString(hasConflict(row) ? "⚠" : "↳"), 1), createBaseVNode("span", null, toDisplayString(row.pkg.update_transitive_impacts.length), 1)], 10, _hoisted_57$1)) : createCommentVNode("", true)])
+				]), hasImpacts(row) && expandedImpacts.value.has(row.pkg.package_name) ? (openBlock(), createElementBlock("tr", _hoisted_58$1, [createBaseVNode("td", _hoisted_59$1, [
+					row.pkg.recommended_version ? (openBlock(), createElementBlock("p", _hoisted_60$1, [
 						_cache[7] || (_cache[7] = createTextVNode(" Recommended update: ", -1)),
-						createBaseVNode("span", _hoisted_60$1, toDisplayString(row.pkg.installed_version), 1),
+						createBaseVNode("span", _hoisted_61$1, toDisplayString(row.pkg.installed_version), 1),
 						_cache[8] || (_cache[8] = createTextVNode(" → ", -1)),
-						createBaseVNode("span", _hoisted_61$1, toDisplayString(row.pkg.recommended_version), 1)
+						createBaseVNode("span", _hoisted_62$1, toDisplayString(row.pkg.recommended_version), 1)
 					])) : createCommentVNode("", true),
-					createBaseVNode("table", _hoisted_62$1, [_cache[9] || (_cache[9] = createBaseVNode("thead", null, [createBaseVNode("tr", null, [
+					createBaseVNode("table", _hoisted_63$1, [_cache[9] || (_cache[9] = createBaseVNode("thead", null, [createBaseVNode("tr", null, [
 						createBaseVNode("th", { class: "px-2 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-zinc-400 border-b border-zinc-200" }, "Package"),
 						createBaseVNode("th", { class: "px-2 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-zinc-400 border-b border-zinc-200" }, "Current"),
 						createBaseVNode("th", { class: "px-2 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-zinc-400 border-b border-zinc-200" }, "Projected"),
@@ -9068,16 +9078,16 @@ var ReportTable_default = /* @__PURE__ */ defineComponent({
 							key: impact.package_name,
 							class: normalizeClass(impactRowClass(impact))
 						}, [
-							createBaseVNode("td", _hoisted_63$1, toDisplayString(impact.package_name), 1),
-							createBaseVNode("td", _hoisted_64$1, toDisplayString(impact.current_version ?? "(new)"), 1),
-							createBaseVNode("td", _hoisted_65$1, toDisplayString(impact.projected_version ?? "—"), 1),
-							createBaseVNode("td", _hoisted_66$1, toDisplayString(impact.new_constraint), 1),
-							createBaseVNode("td", _hoisted_67$1, toDisplayString(impactStatus(impact)), 1)
+							createBaseVNode("td", _hoisted_64$1, toDisplayString(impact.package_name), 1),
+							createBaseVNode("td", _hoisted_65$1, toDisplayString(impact.current_version ?? "(new)"), 1),
+							createBaseVNode("td", _hoisted_66$1, toDisplayString(impact.projected_version ?? "—"), 1),
+							createBaseVNode("td", _hoisted_67$1, toDisplayString(impact.new_constraint), 1),
+							createBaseVNode("td", _hoisted_68$1, toDisplayString(impactStatus(impact)), 1)
 						], 2);
 					}), 128))])]),
-					row.pkg.update_transitive_impacts.some((i) => i.has_conflict) ? (openBlock(), createElementBlock("p", _hoisted_68$1, " ✗ No conflict-free candidate found — this recommendation may not be fully actionable. ")) : createCommentVNode("", true)
+					row.pkg.update_transitive_impacts.some((i) => i.has_conflict) ? (openBlock(), createElementBlock("p", _hoisted_69$1, " ✗ No conflict-free candidate found — this recommendation may not be fully actionable. ")) : createCommentVNode("", true)
 				])])) : createCommentVNode("", true)], 64);
-			}), 128)), __props.rows.length === 0 ? (openBlock(), createElementBlock("tr", _hoisted_69$1, [..._cache[10] || (_cache[10] = [createBaseVNode("td", {
+			}), 128)), __props.rows.length === 0 ? (openBlock(), createElementBlock("tr", _hoisted_70$1, [..._cache[10] || (_cache[10] = [createBaseVNode("td", {
 				colspan: "15",
 				class: "px-6 py-8 text-center text-sm text-zinc-400"
 			}, " No dependencies match the current filters. ", -1)])])) : createCommentVNode("", true)])])])]);
@@ -9098,7 +9108,7 @@ var ReportLegend_default = /* @__PURE__ */ defineComponent({
 	setup(__props) {
 		return (_ctx, _cache) => {
 			return openBlock(), createElementBlock("section", _hoisted_1$6, [createBaseVNode("div", _hoisted_2$6, [_cache[5] || (_cache[5] = createBaseVNode("h2", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-4" }, "Legend", -1)), createBaseVNode("div", _hoisted_3$6, [
-				_cache[4] || (_cache[4] = createStaticVNode("<div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-red-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: MAJOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> One or more major versions behind, implying accumulated breaking changes and higher remediation effort. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-amber-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: MINOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Behind on non-breaking feature releases; remediation is typically low-risk. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-blue-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: PATCH</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Missing bugfixes or security patches; remediation effort is usually minimal. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-emerald-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: LATEST</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Aligned with the latest release; no remediation required. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">stacks</span><div><div class=\"text-sm font-bold text-slate-900\">Release Distance</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The number of releases between the installed version and the latest available version. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">change_history</span><div><div class=\"text-sm font-bold text-slate-900\">Time Lag</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Time elapsed between installed and latest release. <span class=\"text-emerald-500\">Green</span>: &lt;365 days, <span class=\"text-amber-500\">Orange</span>: &gt;365 days, <span class=\"text-red-500\">Red</span>: &gt;730 days. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-red-700 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Action: EVICT / PATCH / REFACTOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The recommended move, from exploit probability crossed with the maintenance-state model. <span class=\"text-red-700 font-bold\">Evict</span>: exploited and upstream is not maintained, so no fix is coming. <span class=\"text-amber-500 font-bold\">Patch</span>: exploited, but maintainers are active. <span class=\"text-amber-400 font-bold\">Refactor</span>: no exploit pressure, but the upstream is abandoned or deprecated. No badge means retain. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">arrow_forward</span><div><div class=\"text-sm font-bold text-slate-900\">What&#39;s Next</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The single next step for a package. <span class=\"text-red-700 font-bold\">Check for the Fix</span>: a CVE with ≥10% exploit probability. <span class=\"text-red-700 font-bold\">Review provenance</span>: the installed release breaks the supply-chain policy in your config file, or that policy ruled out every newer release. <span class=\"text-red-700 font-bold\">Find alternative</span>: already current but the upstream is abandoned or deprecated. <span class=\"text-amber-600 font-bold\">Consider alternative</span>: the upstream is winding down. <span class=\"font-bold\">Check Release Notes</span>: a major version behind. <span class=\"font-bold\">Update Immediately</span>: a minor or patch behind, with a newer version inside the declared range. <span class=\"text-slate-400 font-bold\">Wait for cooldown</span>: a newer version exists, but every version you could move to is younger than the cooldown period — there is nothing safe to take yet. <span class=\"text-amber-600 font-bold\">Constrained. Check newer version</span>: a minor or patch behind, but the declared range admits no bump — widening it is the real next step. <span class=\"text-slate-400 font-bold\">Withheld by strategy</span>: a bump is available, but the update strategy this scan ran under admitted no reason to take it. By default the table hides packages with nothing to do — tick <span class=\"font-bold\">Show all packages</span> to see them. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">verified_user</span><div><div class=\"text-sm font-bold text-slate-900\">Build and Source</div><p class=\"text-xs text-slate-500 leading-relaxed\"><span class=\"font-bold\">Build</span> is how the installed release was published, from the registry&#39;s own record. <span class=\"text-green-700 font-bold\">trusted</span>: a signed build attestation, published through the registry&#39;s trusted-publisher flow. <span class=\"text-green-700 font-bold\">attested</span>: a signed attestation, but published with a token. <span class=\"font-bold\">none</span>: no attestation. <span class=\"font-bold\">Source</span> is how well the package&#39;s source repository protects its default branch, as it is now: <span class=\"text-green-700 font-bold\">reviewed</span> (history protected, approved pull requests required), <span class=\"text-green-700 font-bold\">protected</span> (force-pushes and deletion blocked) or <span class=\"font-bold\">vcs</span> (neither). A dash means it could not be read, which is not the same as none. A <span class=\"text-red-700 font-bold\">✗</span> means the policy in your config file rules the package out; hover for the reason. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">stairs</span><div><div class=\"text-sm font-bold text-slate-900\">Version Ladder</div><p class=\"text-xs text-slate-500 leading-relaxed\"> How far a package can actually move from where it is. Under <span class=\"font-bold\">Latest</span>, <span class=\"font-mono text-[11px]\">in range</span> is the newest version the declared constraint already admits — reachable with no manifest edit — and <span class=\"font-mono text-[11px]\">in major</span> is the newest sharing the installed major version. Either line appears only when it sits below the registry&#39;s latest, which is precisely when something is holding the package back. A <span class=\"px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 border border-amber-300 rounded\">widen</span> badge on the recommendation means it lies outside the declared range: applying it means widening the range first, so <span class=\"font-mono text-[11px]\">ossiq upgrade</span> will not write it on its own. Select a package for the full ladder. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">speed</span><div><div class=\"text-sm font-bold text-slate-900\">EPSS</div><p class=\"text-xs text-slate-500 leading-relaxed\"> FIRST&#39;s probability that a package&#39;s worst known CVE is exploited in the next 30 days — lower is better. <span class=\"text-red-700\">Red</span>: ≥10%, <span class=\"text-amber-600\">Amber</span>: ≥0.5%, <span class=\"text-green-600\">Green</span>: below that. Shown as <span class=\"text-slate-400\">—</span> when no CVE carries a score — which means unknown, not safe. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"text-orange-500 font-black text-lg shrink-0 leading-none mt-0.5\">*</span><div><div class=\"text-sm font-bold text-slate-900\">Transitive CVE</div><p class=\"text-xs text-slate-500 leading-relaxed\"> One or more transitive (indirect) dependencies of this package have known CVEs. </p></div></div>", 12)),
+				_cache[4] || (_cache[4] = createStaticVNode("<div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-red-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: MAJOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> One or more major versions behind, implying accumulated breaking changes and higher remediation effort. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-amber-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: MINOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Behind on non-breaking feature releases; remediation is typically low-risk. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-blue-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: PATCH</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Missing bugfixes or security patches; remediation effort is usually minimal. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-emerald-500 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Drift Status: LATEST</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Aligned with the latest release; no remediation required. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">stacks</span><div><div class=\"text-sm font-bold text-slate-900\">Release Distance</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The number of releases between the installed version and the latest available version. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">change_history</span><div><div class=\"text-sm font-bold text-slate-900\">Time Lag</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Time elapsed between installed and latest release. <span class=\"text-emerald-500\">Green</span>: &lt;365 days, <span class=\"text-amber-500\">Orange</span>: &gt;365 days, <span class=\"text-red-500\">Red</span>: &gt;730 days. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"block w-3 h-3 mt-1 rounded-full bg-red-700 shrink-0\"></span><div><div class=\"text-sm font-bold text-slate-900\">Action: EVICT / PATCH / REFACTOR</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The recommended move, from exploit probability crossed with the maintenance-state model. <span class=\"text-red-700 font-bold\">Evict</span>: exploited and upstream is not maintained, so no fix is coming. <span class=\"text-amber-500 font-bold\">Patch</span>: exploited, but maintainers are active. <span class=\"text-amber-400 font-bold\">Refactor</span>: no exploit pressure, but the upstream is abandoned or deprecated. No badge means retain. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">arrow_forward</span><div><div class=\"text-sm font-bold text-slate-900\">What&#39;s Next</div><p class=\"text-xs text-slate-500 leading-relaxed\"> The single next step for a package. <span class=\"text-red-700 font-bold\">Check for the Fix</span>: a CVE with ≥10% exploit probability. <span class=\"text-red-700 font-bold\">Review provenance</span>: the installed release breaks the supply-chain policy in your config file, or that policy ruled out every newer release. <span class=\"text-red-700 font-bold\">Find alternative</span>: already current but the upstream is abandoned or deprecated. <span class=\"text-amber-600 font-bold\">Consider alternative</span>: the upstream is winding down. <span class=\"font-bold\">Check Release Notes</span>: a major version behind. <span class=\"font-bold\">Update Immediately</span>: a minor or patch behind, with a newer version inside the declared range. <span class=\"text-slate-400 font-bold\">Wait for cooldown</span>: a newer version exists, but every version you could move to is younger than the cooldown period — there is nothing safe to take yet. <span class=\"text-amber-600 font-bold\">Constrained. Check newer version</span>: a minor or patch behind, but the declared range admits no bump — widening it is the real next step. <span class=\"text-slate-400 font-bold\">Withheld by strategy</span>: a bump is available, but the update strategy this scan ran under admitted no reason to take it. <span class=\"text-slate-400 font-bold\">Held</span>: a newer version exists, and <code>.ossiq.yaml</code> keeps the package where it is. By default the table hides packages with nothing to do — tick <span class=\"font-bold\">Show all packages</span> to see them. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">verified_user</span><div><div class=\"text-sm font-bold text-slate-900\">Build and Source</div><p class=\"text-xs text-slate-500 leading-relaxed\"><span class=\"font-bold\">Build</span> is how the installed release was published, from the registry&#39;s own record. <span class=\"text-green-700 font-bold\">trusted</span>: a signed build attestation, published through the registry&#39;s trusted-publisher flow. <span class=\"text-green-700 font-bold\">attested</span>: a signed attestation, but published with a token. <span class=\"font-bold\">none</span>: no attestation. <span class=\"font-bold\">Source</span> is how well the package&#39;s source repository protects its default branch, as it is now: <span class=\"text-green-700 font-bold\">reviewed</span> (history protected, approved pull requests required), <span class=\"text-green-700 font-bold\">protected</span> (force-pushes and deletion blocked) or <span class=\"font-bold\">vcs</span> (neither). A dash means it could not be read, which is not the same as none. A <span class=\"text-red-700 font-bold\">✗</span> means the policy in your config file rules the package out; hover for the reason. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">stairs</span><div><div class=\"text-sm font-bold text-slate-900\">Version Ladder</div><p class=\"text-xs text-slate-500 leading-relaxed\"> How far a package can actually move from where it is. Under <span class=\"font-bold\">Latest</span>, <span class=\"font-mono text-[11px]\">in range</span> is the newest version the declared constraint already admits — reachable with no manifest edit — and <span class=\"font-mono text-[11px]\">in major</span> is the newest sharing the installed major version. Either line appears only when it sits below the registry&#39;s latest, which is precisely when something is holding the package back. A <span class=\"px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 border border-amber-300 rounded\">widen</span> badge on the recommendation means it lies outside the declared range: applying it means widening the range first, so <span class=\"font-mono text-[11px]\">ossiq upgrade</span> will not write it on its own. Select a package for the full ladder. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"material-symbols-rounded text-lg text-slate-400 shrink-0\">speed</span><div><div class=\"text-sm font-bold text-slate-900\">EPSS</div><p class=\"text-xs text-slate-500 leading-relaxed\"> FIRST&#39;s probability that a package&#39;s worst known CVE is exploited in the next 30 days — lower is better. <span class=\"text-red-700\">Red</span>: ≥10%, <span class=\"text-amber-600\">Amber</span>: ≥0.5%, <span class=\"text-green-600\">Green</span>: below that. Shown as <span class=\"text-slate-400\">—</span> when no CVE carries a score — which means unknown, not safe. </p></div></div><div class=\"flex items-start gap-3\"><span class=\"text-orange-500 font-black text-lg shrink-0 leading-none mt-0.5\">*</span><div><div class=\"text-sm font-bold text-slate-900\">Transitive CVE</div><p class=\"text-xs text-slate-500 leading-relaxed\"> One or more transitive (indirect) dependencies of this package have known CVEs. </p></div></div>", 12)),
 				createBaseVNode("div", _hoisted_4$5, [createBaseVNode("span", { class: normalizeClass(["block w-5 h-5 mt-0.5 rounded-full shrink-0", unref(constraintCircleClasses)("NARROWED")]) }, null, 2), _cache[0] || (_cache[0] = createStaticVNode("<div><div class=\"text-sm font-bold text-slate-900\">Constrained: NARROWED</div><p class=\"text-xs text-slate-500 leading-relaxed\"> Version range explicitly bounded (e.g. <code class=\"font-mono\">&gt;=x &lt;y</code>, <code class=\"font-mono\">~=x</code>, <code class=\"font-mono\">==x.*</code>); resolver has less flexibility. </p></div>", 1))]),
 				createBaseVNode("div", _hoisted_5$5, [createBaseVNode("span", { class: normalizeClass(["block w-5 h-5 mt-0.5 rounded-full shrink-0", unref(constraintCircleClasses)("PINNED")]) }, null, 2), _cache[1] || (_cache[1] = createBaseVNode("div", null, [createBaseVNode("div", { class: "text-sm font-bold text-slate-900" }, "Constrained: PINNED"), createBaseVNode("p", { class: "text-xs text-slate-500 leading-relaxed" }, [
 					createTextVNode(" Exact version required ("),
@@ -9108,9 +9118,7 @@ var ReportLegend_default = /* @__PURE__ */ defineComponent({
 					createTextVNode("); no resolution flexibility. ")
 				])], -1))]),
 				createBaseVNode("div", _hoisted_6$5, [createBaseVNode("span", { class: normalizeClass(["block w-5 h-5 mt-0.5 rounded-full shrink-0", unref(constraintCircleClasses)("ADDITIVE")]) }, null, 2), _cache[2] || (_cache[2] = createBaseVNode("div", null, [createBaseVNode("div", { class: "text-sm font-bold text-slate-900" }, "Constrained: ADDITIVE"), createBaseVNode("p", { class: "text-xs text-slate-500 leading-relaxed" }, [
-					createTextVNode(" Version range narrowed by an external constraint file (pip "),
-					createBaseVNode("code", { class: "font-mono" }, "-c"),
-					createTextVNode(", uv "),
+					createTextVNode(" Version range narrowed by an external setting (uv "),
 					createBaseVNode("code", { class: "font-mono" }, "constraint-dependencies"),
 					createTextVNode(") without adding a direct dependency. ")
 				])], -1))]),
@@ -9288,244 +9296,249 @@ var _hoisted_19 = ["href"];
 var _hoisted_20 = ["href"];
 var _hoisted_21 = { class: "flex-1 overflow-y-auto px-5 py-6 space-y-8" };
 var _hoisted_22 = { class: "border-t border-slate-100 pt-4 space-y-4" };
-var _hoisted_23 = { class: "grid grid-cols-3 gap-4" };
-var _hoisted_24 = { class: "space-y-0.5" };
-var _hoisted_25 = {
+var _hoisted_23 = {
+	key: 0,
+	class: "text-[11px] text-slate-500 leading-snug",
+	"data-testid": "held-reason"
+};
+var _hoisted_24 = { class: "grid grid-cols-3 gap-4" };
+var _hoisted_25 = { class: "space-y-0.5" };
+var _hoisted_26 = {
 	key: 0,
 	class: "text-sm font-bold font-mono"
 };
-var _hoisted_26 = { class: "text-slate-400" };
-var _hoisted_27 = { class: "text-violet-700" };
-var _hoisted_28 = {
+var _hoisted_27 = { class: "text-slate-400" };
+var _hoisted_28 = { class: "text-violet-700" };
+var _hoisted_29 = {
 	key: 1,
 	class: "text-sm font-bold font-mono text-slate-300"
 };
-var _hoisted_29 = {
+var _hoisted_30 = {
 	key: 2,
 	class: "text-[10px] text-amber-600 font-semibold"
 };
-var _hoisted_30 = { class: "space-y-0.5" };
 var _hoisted_31 = { class: "space-y-0.5" };
-var _hoisted_32 = { key: 0 };
-var _hoisted_33 = {
+var _hoisted_32 = { class: "space-y-0.5" };
+var _hoisted_33 = { key: 0 };
+var _hoisted_34 = {
 	key: 1,
 	class: "text-sm font-bold font-mono text-slate-300"
 };
-var _hoisted_34 = { key: 0 };
-var _hoisted_35 = { class: "border-t border-slate-100 pt-4 space-y-2" };
-var _hoisted_36 = {
+var _hoisted_35 = { key: 0 };
+var _hoisted_36 = { class: "border-t border-slate-100 pt-4 space-y-2" };
+var _hoisted_37 = {
 	key: 0,
 	class: "text-[10px] text-slate-400"
 };
-var _hoisted_37 = { class: "font-mono text-slate-600" };
-var _hoisted_38 = { class: "text-[10px] font-bold text-slate-400 uppercase w-32 shrink-0" };
-var _hoisted_39 = {
+var _hoisted_38 = { class: "font-mono text-slate-600" };
+var _hoisted_39 = { class: "text-[10px] font-bold text-slate-400 uppercase w-32 shrink-0" };
+var _hoisted_40 = {
 	key: 0,
 	class: "text-[10px] font-semibold text-violet-700"
 };
-var _hoisted_40 = {
+var _hoisted_41 = {
 	key: 1,
 	class: "text-[10px] text-slate-500"
 };
-var _hoisted_41 = { class: "border-t border-slate-100 pt-4 space-y-4" };
-var _hoisted_42 = { class: "grid grid-cols-3 gap-4" };
-var _hoisted_43 = { class: "space-y-0.5" };
+var _hoisted_42 = { class: "border-t border-slate-100 pt-4 space-y-4" };
+var _hoisted_43 = { class: "grid grid-cols-3 gap-4" };
 var _hoisted_44 = { class: "space-y-0.5" };
-var _hoisted_45 = { class: "text-xl font-bold font-mono text-slate-700" };
-var _hoisted_46 = {
+var _hoisted_45 = { class: "space-y-0.5" };
+var _hoisted_46 = { class: "text-xl font-bold font-mono text-slate-700" };
+var _hoisted_47 = {
 	key: 0,
 	class: "text-[9px] text-slate-400"
 };
-var _hoisted_47 = { class: "space-y-0.5" };
-var _hoisted_48 = { class: "text-xl font-bold font-mono text-slate-700" };
-var _hoisted_49 = {
+var _hoisted_48 = { class: "space-y-0.5" };
+var _hoisted_49 = { class: "text-xl font-bold font-mono text-slate-700" };
+var _hoisted_50 = {
 	key: 0,
 	class: "flex items-center gap-2 text-[11px] pt-1"
 };
-var _hoisted_50 = { class: "text-slate-500" };
-var _hoisted_51 = { class: "font-mono text-slate-700" };
-var _hoisted_52 = {
+var _hoisted_51 = { class: "text-slate-500" };
+var _hoisted_52 = { class: "font-mono text-slate-700" };
+var _hoisted_53 = {
 	key: 1,
 	class: "flex flex-wrap items-center gap-1.5 text-[11px] pt-1"
 };
-var _hoisted_53 = {
+var _hoisted_54 = {
 	key: 0,
 	class: "text-slate-500"
 };
-var _hoisted_54 = { class: "font-mono text-slate-700" };
-var _hoisted_55 = {
+var _hoisted_55 = { class: "font-mono text-slate-700" };
+var _hoisted_56 = {
 	key: 2,
 	class: "text-[11px] pt-1 text-slate-500"
 };
-var _hoisted_56 = { class: "ml-1.5 italic text-slate-700" };
-var _hoisted_57 = {
+var _hoisted_57 = { class: "ml-1.5 italic text-slate-700" };
+var _hoisted_58 = {
 	key: 3,
 	class: "pt-3 border-t border-slate-100 space-y-1.5"
 };
-var _hoisted_58 = { class: "flex items-baseline justify-between" };
-var _hoisted_59 = { class: "flex items-baseline gap-2" };
-var _hoisted_60 = {
+var _hoisted_59 = { class: "flex items-baseline justify-between" };
+var _hoisted_60 = { class: "flex items-baseline gap-2" };
+var _hoisted_61 = {
 	key: 0,
 	class: "font-mono text-[11px] font-bold text-slate-700"
 };
-var _hoisted_61 = { class: "text-[10px] text-slate-500 w-28 shrink-0" };
-var _hoisted_62 = { class: "font-mono text-[10px] text-slate-600" };
-var _hoisted_63 = {
+var _hoisted_62 = { class: "text-[10px] text-slate-500 w-28 shrink-0" };
+var _hoisted_63 = { class: "font-mono text-[10px] text-slate-600" };
+var _hoisted_64 = {
 	key: 4,
 	class: "pt-3 border-t border-slate-100"
 };
-var _hoisted_64 = { class: "text-[11px] mt-0.5" };
-var _hoisted_65 = { class: "flex items-center justify-between mb-3" };
-var _hoisted_66 = {
+var _hoisted_65 = { class: "text-[11px] mt-0.5" };
+var _hoisted_66 = { class: "flex items-center justify-between mb-3" };
+var _hoisted_67 = {
 	key: 0,
 	class: "flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600"
 };
-var _hoisted_67 = {
+var _hoisted_68 = {
 	key: 1,
 	class: "border-t border-slate-100 pt-4 space-y-4"
 };
-var _hoisted_68 = { class: "grid grid-cols-4 gap-4" };
-var _hoisted_69 = { class: "space-y-0.5" };
+var _hoisted_69 = { class: "grid grid-cols-4 gap-4" };
 var _hoisted_70 = { class: "space-y-0.5" };
 var _hoisted_71 = { class: "space-y-0.5" };
-var _hoisted_72 = { class: "text-xl font-bold font-mono" };
-var _hoisted_73 = {
+var _hoisted_72 = { class: "space-y-0.5" };
+var _hoisted_73 = { class: "text-xl font-bold font-mono" };
+var _hoisted_74 = {
 	key: 0,
 	class: "text-xs ml-0.5 text-slate-400 font-normal"
 };
-var _hoisted_74 = { class: "space-y-0.5" };
-var _hoisted_75 = { class: "text-sm font-bold font-mono text-slate-700 truncate" };
-var _hoisted_76 = { class: "w-full h-1 bg-slate-100" };
-var _hoisted_77 = { key: 1 };
-var _hoisted_78 = { class: "bg-slate-50 border border-slate-100 border-l-2 border-l-sky-400 p-3 font-mono text-[11px] space-y-1.5" };
-var _hoisted_79 = ["title", "onClick"];
-var _hoisted_80 = { class: "truncate cursor-pointer" };
-var _hoisted_81 = { class: "border-t border-slate-100 divide-y divide-slate-100" };
-var _hoisted_82 = { class: "flex items-center justify-between py-2" };
-var _hoisted_83 = { class: "text-[10px] font-mono font-bold text-slate-700" };
-var _hoisted_84 = { class: "flex items-center justify-between py-2" };
-var _hoisted_85 = { class: "text-[10px] font-mono font-bold text-sky-600" };
-var _hoisted_86 = { class: "flex items-center justify-between py-2" };
-var _hoisted_87 = { class: "text-[10px] font-mono font-bold text-emerald-600" };
-var _hoisted_88 = {
+var _hoisted_75 = { class: "space-y-0.5" };
+var _hoisted_76 = { class: "text-sm font-bold font-mono text-slate-700 truncate" };
+var _hoisted_77 = { class: "w-full h-1 bg-slate-100" };
+var _hoisted_78 = { key: 1 };
+var _hoisted_79 = { class: "bg-slate-50 border border-slate-100 border-l-2 border-l-sky-400 p-3 font-mono text-[11px] space-y-1.5" };
+var _hoisted_80 = ["title", "onClick"];
+var _hoisted_81 = { class: "truncate cursor-pointer" };
+var _hoisted_82 = { class: "border-t border-slate-100 divide-y divide-slate-100" };
+var _hoisted_83 = { class: "flex items-center justify-between py-2" };
+var _hoisted_84 = { class: "text-[10px] font-mono font-bold text-slate-700" };
+var _hoisted_85 = { class: "flex items-center justify-between py-2" };
+var _hoisted_86 = { class: "text-[10px] font-mono font-bold text-sky-600" };
+var _hoisted_87 = { class: "flex items-center justify-between py-2" };
+var _hoisted_88 = { class: "text-[10px] font-mono font-bold text-emerald-600" };
+var _hoisted_89 = {
 	key: 0,
 	class: "flex items-center justify-between py-2"
 };
-var _hoisted_89 = {
+var _hoisted_90 = {
 	key: 0,
 	class: "font-normal text-slate-400"
 };
-var _hoisted_90 = {
+var _hoisted_91 = {
 	key: 1,
 	class: "flex items-center justify-between py-2"
 };
-var _hoisted_91 = { class: "flex flex-wrap gap-1 justify-end" };
-var _hoisted_92 = {
+var _hoisted_92 = { class: "flex flex-wrap gap-1 justify-end" };
+var _hoisted_93 = {
 	key: 2,
 	"data-testid": "unresolved-peers"
 };
-var _hoisted_93 = { class: "flex items-center gap-2 mb-3" };
-var _hoisted_94 = { class: "px-2 py-0.5 bg-amber-100 text-amber-700 text-[9px] font-bold rounded-full" };
-var _hoisted_95 = { class: "border-t border-slate-100 divide-y divide-slate-100" };
-var _hoisted_96 = { class: "flex items-baseline gap-2" };
-var _hoisted_97 = { class: "font-mono text-[11px] font-bold text-slate-700" };
-var _hoisted_98 = { class: "font-mono text-[10px] text-slate-500" };
-var _hoisted_99 = {
+var _hoisted_94 = { class: "flex items-center gap-2 mb-3" };
+var _hoisted_95 = { class: "px-2 py-0.5 bg-amber-100 text-amber-700 text-[9px] font-bold rounded-full" };
+var _hoisted_96 = { class: "border-t border-slate-100 divide-y divide-slate-100" };
+var _hoisted_97 = { class: "flex items-baseline gap-2" };
+var _hoisted_98 = { class: "font-mono text-[11px] font-bold text-slate-700" };
+var _hoisted_99 = { class: "font-mono text-[10px] text-slate-500" };
+var _hoisted_100 = {
 	key: 0,
 	class: "px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide bg-slate-100 text-slate-500"
 };
-var _hoisted_100 = {
+var _hoisted_101 = {
 	key: 0,
 	class: "text-[10px] text-amber-700"
 };
-var _hoisted_101 = { class: "font-mono" };
-var _hoisted_102 = {
+var _hoisted_102 = { class: "font-mono" };
+var _hoisted_103 = {
 	key: 1,
 	class: "text-[10px] text-amber-700"
 };
-var _hoisted_103 = { "data-testid": "provenance" };
-var _hoisted_104 = { class: "flex items-center gap-2 mb-3" };
-var _hoisted_105 = {
+var _hoisted_104 = { "data-testid": "provenance" };
+var _hoisted_105 = { class: "flex items-center gap-2 mb-3" };
+var _hoisted_106 = {
 	key: 0,
 	class: "px-2 py-0.5 bg-red-100 text-red-700 text-[9px] font-bold rounded-full",
 	"data-testid": "provenance-policy-count"
 };
-var _hoisted_106 = { class: "border-t border-slate-100 divide-y divide-slate-100" };
-var _hoisted_107 = {
+var _hoisted_107 = { class: "border-t border-slate-100 divide-y divide-slate-100" };
+var _hoisted_108 = {
 	class: "py-2 space-y-1",
 	"data-testid": "provenance-build"
 };
-var _hoisted_108 = { class: "flex items-center justify-between" };
-var _hoisted_109 = {
+var _hoisted_109 = { class: "flex items-center justify-between" };
+var _hoisted_110 = {
 	key: 1,
 	class: "text-[10px] font-mono text-slate-300"
 };
-var _hoisted_110 = { class: "text-[10px] text-slate-500 leading-snug" };
-var _hoisted_111 = {
+var _hoisted_111 = { class: "text-[10px] text-slate-500 leading-snug" };
+var _hoisted_112 = {
 	class: "py-2 space-y-1",
 	"data-testid": "provenance-source"
 };
-var _hoisted_112 = { class: "flex items-center justify-between" };
-var _hoisted_113 = {
+var _hoisted_113 = { class: "flex items-center justify-between" };
+var _hoisted_114 = {
 	key: 1,
 	class: "text-[10px] font-mono text-slate-300"
 };
-var _hoisted_114 = { class: "text-[10px] text-slate-500 leading-snug" };
-var _hoisted_115 = {
+var _hoisted_115 = { class: "text-[10px] text-slate-500 leading-snug" };
+var _hoisted_116 = {
 	key: 0,
 	class: "py-2",
 	"data-testid": "provenance-violations"
 };
-var _hoisted_116 = { class: "space-y-1" };
-var _hoisted_117 = { class: "flex items-center gap-2 mb-3" };
-var _hoisted_118 = {
+var _hoisted_117 = { class: "space-y-1" };
+var _hoisted_118 = { class: "flex items-center gap-2 mb-3" };
+var _hoisted_119 = {
 	key: 0,
 	class: "px-2 py-0.5 bg-rose-100 text-rose-600 text-[9px] font-bold rounded-full"
 };
-var _hoisted_119 = {
+var _hoisted_120 = {
 	key: 0,
 	class: "flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600"
 };
-var _hoisted_120 = {
+var _hoisted_121 = {
 	key: 1,
 	class: "divide-y divide-slate-100"
 };
-var _hoisted_121 = { class: "flex items-center gap-2 mb-1" };
-var _hoisted_122 = ["href"];
-var _hoisted_123 = { class: "hover:underline" };
-var _hoisted_124 = { class: "bg-slate-100 px-1 rounded text-[8px] font-medium text-slate-600 border border-slate-200 uppercase ml-auto shrink-0" };
-var _hoisted_125 = { class: "text-[11px] text-slate-500 leading-snug" };
-var _hoisted_126 = {
+var _hoisted_122 = { class: "flex items-center gap-2 mb-1" };
+var _hoisted_123 = ["href"];
+var _hoisted_124 = { class: "hover:underline" };
+var _hoisted_125 = { class: "bg-slate-100 px-1 rounded text-[8px] font-medium text-slate-600 border border-slate-200 uppercase ml-auto shrink-0" };
+var _hoisted_126 = { class: "text-[11px] text-slate-500 leading-snug" };
+var _hoisted_127 = {
 	key: 2,
 	class: "mt-3 p-2 rounded border border-amber-200 bg-amber-50",
 	"data-testid": "cutoff-held-fix"
 };
-var _hoisted_127 = { class: "text-[11px] text-amber-900 leading-snug" };
-var _hoisted_128 = { class: "text-[11px] text-amber-900 leading-snug mt-1" };
-var _hoisted_129 = { class: "block mt-1 font-mono text-[10px] text-slate-700 break-all" };
-var _hoisted_130 = {
+var _hoisted_128 = { class: "text-[11px] text-amber-900 leading-snug" };
+var _hoisted_129 = { class: "text-[11px] text-amber-900 leading-snug mt-1" };
+var _hoisted_130 = { class: "block mt-1 font-mono text-[10px] text-slate-700 break-all" };
+var _hoisted_131 = {
 	key: 3,
 	class: "mt-6"
 };
-var _hoisted_131 = { class: "flex items-center gap-2 mb-3" };
-var _hoisted_132 = { class: "px-2 py-0.5 bg-slate-100 text-slate-500 text-[9px] font-bold rounded-full border border-slate-200" };
-var _hoisted_133 = { class: "space-y-5 divide-y divide-slate-100" };
-var _hoisted_134 = { class: "flex items-center gap-2 mb-0" };
-var _hoisted_135 = ["title", "onClick"];
-var _hoisted_136 = { class: "text-[10px] font-mono text-slate-400 shrink-0" };
-var _hoisted_137 = { class: "px-1.5 py-0.5 bg-rose-100 text-rose-600 text-[9px] font-bold rounded-full ml-auto shrink-0" };
-var _hoisted_138 = { class: "divide-y divide-slate-100" };
-var _hoisted_139 = { class: "flex items-center gap-2 mb-1" };
-var _hoisted_140 = ["href"];
-var _hoisted_141 = { class: "hover:underline" };
-var _hoisted_142 = { class: "bg-slate-100 px-1 rounded text-[8px] font-medium text-slate-600 border border-slate-200 uppercase ml-auto shrink-0" };
-var _hoisted_143 = { class: "text-[11px] text-slate-500 leading-snug" };
-var _hoisted_144 = {
+var _hoisted_132 = { class: "flex items-center gap-2 mb-3" };
+var _hoisted_133 = { class: "px-2 py-0.5 bg-slate-100 text-slate-500 text-[9px] font-bold rounded-full border border-slate-200" };
+var _hoisted_134 = { class: "space-y-5 divide-y divide-slate-100" };
+var _hoisted_135 = { class: "flex items-center gap-2 mb-0" };
+var _hoisted_136 = ["title", "onClick"];
+var _hoisted_137 = { class: "text-[10px] font-mono text-slate-400 shrink-0" };
+var _hoisted_138 = { class: "px-1.5 py-0.5 bg-rose-100 text-rose-600 text-[9px] font-bold rounded-full ml-auto shrink-0" };
+var _hoisted_139 = { class: "divide-y divide-slate-100" };
+var _hoisted_140 = { class: "flex items-center gap-2 mb-1" };
+var _hoisted_141 = ["href"];
+var _hoisted_142 = { class: "hover:underline" };
+var _hoisted_143 = { class: "bg-slate-100 px-1 rounded text-[8px] font-medium text-slate-600 border border-slate-200 uppercase ml-auto shrink-0" };
+var _hoisted_144 = { class: "text-[11px] text-slate-500 leading-snug" };
+var _hoisted_145 = {
 	key: 0,
 	class: "flex flex-wrap gap-2"
 };
-var _hoisted_145 = ["href"];
-var _hoisted_146 = {
+var _hoisted_146 = ["href"];
+var _hoisted_147 = {
 	key: 1,
 	class: "text-[10px] text-slate-400 italic"
 };
@@ -9788,78 +9801,82 @@ var DependencyDetailPanel_default = /* @__PURE__ */ defineComponent({
 				class: "shrink-0 text-center align-middle transition-colors text-slate-300 hover:text-slate-700",
 				onClick: _cache[0] || (_cache[0] = ($event) => emit("close"))
 			}, [..._cache[3] || (_cache[3] = [createBaseVNode("span", { class: "material-symbols-rounded text-xl leading-none cursor-pointer" }, "close", -1)])])])]), createBaseVNode("div", _hoisted_21, [
-				createBaseVNode("section", null, [_cache[8] || (_cache[8] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-3" }, "Next Step", -1)), createBaseVNode("div", _hoisted_22, [createBaseVNode("p", { class: normalizeClass(["text-lg font-bold", whatsNext.value ? unref(WHATS_NEXT_CLASS)[whatsNext.value] ?? "text-slate-700" : "text-emerald-600"]) }, toDisplayString(whatsNext.value ?? "Nothing to do"), 3), createBaseVNode("div", _hoisted_23, [
+				createBaseVNode("section", null, [_cache[8] || (_cache[8] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-3" }, "Next Step", -1)), createBaseVNode("div", _hoisted_22, [
+					createBaseVNode("p", { class: normalizeClass(["text-lg font-bold", whatsNext.value ? unref(WHATS_NEXT_CLASS)[whatsNext.value] ?? "text-slate-700" : "text-emerald-600"]) }, toDisplayString(whatsNext.value ?? "Nothing to do"), 3),
+					__props.node.held ? (openBlock(), createElementBlock("p", _hoisted_23, " Held in .ossiq.yaml: " + toDisplayString(__props.node.held), 1)) : createCommentVNode("", true),
 					createBaseVNode("div", _hoisted_24, [
-						_cache[5] || (_cache[5] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Recommended", -1)),
-						__props.node.recommended_version ? (openBlock(), createElementBlock("p", _hoisted_25, [
-							createBaseVNode("span", _hoisted_26, toDisplayString(__props.node.version_installed), 1),
-							_cache[4] || (_cache[4] = createBaseVNode("span", { class: "text-slate-300 mx-1" }, "→", -1)),
-							createBaseVNode("span", _hoisted_27, toDisplayString(__props.node.recommended_version), 1)
-						])) : (openBlock(), createElementBlock("p", _hoisted_28, "—")),
-						__props.node.requires_constraint_widening ? (openBlock(), createElementBlock("p", _hoisted_29, " requires widening " + toDisplayString(__props.node.version_constraint_declared ?? "the declared range"), 1)) : createCommentVNode("", true)
-					]),
-					createBaseVNode("div", _hoisted_30, [_cache[6] || (_cache[6] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "EPSS", -1)), createBaseVNode("p", { class: normalizeClass(["text-sm font-bold font-mono", epssColor(__props.node.epss)]) }, toDisplayString(__props.node.epss != null ? `${(__props.node.epss * 100).toFixed(1)}%` : "—"), 3)]),
-					createBaseVNode("div", _hoisted_31, [_cache[7] || (_cache[7] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Maintenance", -1)), maintenance.value ? (openBlock(), createElementBlock("p", _hoisted_32, [createBaseVNode("span", { class: normalizeClass(["px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide", maintenance.value.pill]) }, toDisplayString(maintenance.value.state.replace(/_/g, " ")), 3)])) : (openBlock(), createElementBlock("p", _hoisted_33, "—"))])
-				])])]),
-				ladderRungs.value.length > 0 ? (openBlock(), createElementBlock("section", _hoisted_34, [_cache[10] || (_cache[10] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-3" }, "Version Ladder", -1)), createBaseVNode("div", _hoisted_35, [
-					__props.node.version_constraint_declared ? (openBlock(), createElementBlock("p", _hoisted_36, [_cache[9] || (_cache[9] = createTextVNode(" declared ", -1)), createBaseVNode("span", _hoisted_37, toDisplayString(__props.node.version_constraint_declared), 1)])) : createCommentVNode("", true),
+						createBaseVNode("div", _hoisted_25, [
+							_cache[5] || (_cache[5] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Recommended", -1)),
+							__props.node.recommended_version ? (openBlock(), createElementBlock("p", _hoisted_26, [
+								createBaseVNode("span", _hoisted_27, toDisplayString(__props.node.version_installed), 1),
+								_cache[4] || (_cache[4] = createBaseVNode("span", { class: "text-slate-300 mx-1" }, "→", -1)),
+								createBaseVNode("span", _hoisted_28, toDisplayString(__props.node.recommended_version), 1)
+							])) : (openBlock(), createElementBlock("p", _hoisted_29, "—")),
+							__props.node.requires_constraint_widening ? (openBlock(), createElementBlock("p", _hoisted_30, " requires widening " + toDisplayString(__props.node.version_constraint_declared ?? "the declared range"), 1)) : createCommentVNode("", true)
+						]),
+						createBaseVNode("div", _hoisted_31, [_cache[6] || (_cache[6] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "EPSS", -1)), createBaseVNode("p", { class: normalizeClass(["text-sm font-bold font-mono", epssColor(__props.node.epss)]) }, toDisplayString(__props.node.epss != null ? `${(__props.node.epss * 100).toFixed(1)}%` : "—"), 3)]),
+						createBaseVNode("div", _hoisted_32, [_cache[7] || (_cache[7] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Maintenance", -1)), maintenance.value ? (openBlock(), createElementBlock("p", _hoisted_33, [createBaseVNode("span", { class: normalizeClass(["px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide", maintenance.value.pill]) }, toDisplayString(maintenance.value.state.replace(/_/g, " ")), 3)])) : (openBlock(), createElementBlock("p", _hoisted_34, "—"))])
+					])
+				])]),
+				ladderRungs.value.length > 0 ? (openBlock(), createElementBlock("section", _hoisted_35, [_cache[10] || (_cache[10] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-3" }, "Version Ladder", -1)), createBaseVNode("div", _hoisted_36, [
+					__props.node.version_constraint_declared ? (openBlock(), createElementBlock("p", _hoisted_37, [_cache[9] || (_cache[9] = createTextVNode(" declared ", -1)), createBaseVNode("span", _hoisted_38, toDisplayString(__props.node.version_constraint_declared), 1)])) : createCommentVNode("", true),
 					(openBlock(true), createElementBlock(Fragment, null, renderList(ladderRungs.value, (rung) => {
 						return openBlock(), createElementBlock("div", {
 							key: rung.label,
 							class: "flex items-baseline gap-2"
 						}, [
-							createBaseVNode("span", _hoisted_38, toDisplayString(rung.label), 1),
+							createBaseVNode("span", _hoisted_39, toDisplayString(rung.label), 1),
 							createBaseVNode("span", { class: normalizeClass(["text-sm font-mono", rung.version === __props.node.version_installed ? "text-slate-400" : "font-bold text-slate-700"]) }, toDisplayString(rung.version), 3),
-							rung.isPick ? (openBlock(), createElementBlock("span", _hoisted_39, "← recommended")) : createCommentVNode("", true)
+							rung.isPick ? (openBlock(), createElementBlock("span", _hoisted_40, "← recommended")) : createCommentVNode("", true)
 						]);
 					}), 128)),
-					__props.node.module_system_note ? (openBlock(), createElementBlock("p", _hoisted_40, toDisplayString(__props.node.module_system_note), 1)) : createCommentVNode("", true)
+					__props.node.module_system_note ? (openBlock(), createElementBlock("p", _hoisted_41, toDisplayString(__props.node.module_system_note), 1)) : createCommentVNode("", true)
 				])])) : createCommentVNode("", true),
-				createBaseVNode("section", null, [_cache[19] || (_cache[19] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-3" }, "Risk", -1)), createBaseVNode("div", _hoisted_41, [
-					createBaseVNode("div", _hoisted_42, [
-						createBaseVNode("div", _hoisted_43, [_cache[11] || (_cache[11] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "EPSS", -1)), createBaseVNode("p", { class: normalizeClass(["text-xl font-bold font-mono", epssColor(__props.node.epss)]) }, toDisplayString(__props.node.epss != null ? `${(__props.node.epss * 100).toFixed(1)}%` : "—"), 3)]),
-						createBaseVNode("div", _hoisted_44, [
+				createBaseVNode("section", null, [_cache[19] || (_cache[19] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-3" }, "Risk", -1)), createBaseVNode("div", _hoisted_42, [
+					createBaseVNode("div", _hoisted_43, [
+						createBaseVNode("div", _hoisted_44, [_cache[11] || (_cache[11] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "EPSS", -1)), createBaseVNode("p", { class: normalizeClass(["text-xl font-bold font-mono", epssColor(__props.node.epss)]) }, toDisplayString(__props.node.epss != null ? `${(__props.node.epss * 100).toFixed(1)}%` : "—"), 3)]),
+						createBaseVNode("div", _hoisted_45, [
 							_cache[12] || (_cache[12] = createBaseVNode("p", {
 								class: "text-[10px] font-bold text-slate-400 uppercase",
 								title: "Coefficient of variation of inter-commit gaps from the last 100 commits — ≈1 memoryless, >1 bursty, <1 more regular than chance"
 							}, "Gap CV", -1)),
-							createBaseVNode("p", _hoisted_45, toDisplayString(gapCvDisplay.value), 1),
-							__props.node.commits_sampled ? (openBlock(), createElementBlock("p", _hoisted_46, "over " + toDisplayString(__props.node.commits_sampled) + " commits", 1)) : createCommentVNode("", true)
+							createBaseVNode("p", _hoisted_46, toDisplayString(gapCvDisplay.value), 1),
+							__props.node.commits_sampled ? (openBlock(), createElementBlock("p", _hoisted_47, "over " + toDisplayString(__props.node.commits_sampled) + " commits", 1)) : createCommentVNode("", true)
 						]),
-						createBaseVNode("div", _hoisted_47, [_cache[13] || (_cache[13] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Last Pushed", -1)), createBaseVNode("p", _hoisted_48, toDisplayString(__props.node.days_since_push != null ? unref(formatTimeLag)(__props.node.days_since_push) : "—"), 1)])
+						createBaseVNode("div", _hoisted_48, [_cache[13] || (_cache[13] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Last Pushed", -1)), createBaseVNode("p", _hoisted_49, toDisplayString(__props.node.days_since_push != null ? unref(formatTimeLag)(__props.node.days_since_push) : "—"), 1)])
 					]),
-					silenceDisplay.value ? (openBlock(), createElementBlock("div", _hoisted_49, [createBaseVNode("span", _hoisted_50, [_cache[14] || (_cache[14] = createTextVNode("Silence: ", -1)), createBaseVNode("span", _hoisted_51, toDisplayString(silenceDisplay.value), 1)])])) : createCommentVNode("", true),
-					deprecationSignals.value.length ? (openBlock(), createElementBlock("div", _hoisted_52, [(openBlock(true), createElementBlock(Fragment, null, renderList(deprecationSignals.value, (sig) => {
+					silenceDisplay.value ? (openBlock(), createElementBlock("div", _hoisted_50, [createBaseVNode("span", _hoisted_51, [_cache[14] || (_cache[14] = createTextVNode("Silence: ", -1)), createBaseVNode("span", _hoisted_52, toDisplayString(silenceDisplay.value), 1)])])) : createCommentVNode("", true),
+					deprecationSignals.value.length ? (openBlock(), createElementBlock("div", _hoisted_53, [(openBlock(true), createElementBlock(Fragment, null, renderList(deprecationSignals.value, (sig) => {
 						return openBlock(), createElementBlock("span", {
 							key: sig,
 							class: "px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide bg-red-100 text-red-700"
 						}, toDisplayString(sig.replace(/_/g, " ")), 1);
-					}), 128)), __props.node.deprecation_successor ? (openBlock(), createElementBlock("span", _hoisted_53, [_cache[15] || (_cache[15] = createTextVNode("→ ", -1)), createBaseVNode("span", _hoisted_54, toDisplayString(__props.node.deprecation_successor), 1)])) : createCommentVNode("", true)])) : createCommentVNode("", true),
-					__props.node.deprecation_message ? (openBlock(), createElementBlock("div", _hoisted_55, [_cache[16] || (_cache[16] = createBaseVNode("span", {
+					}), 128)), __props.node.deprecation_successor ? (openBlock(), createElementBlock("span", _hoisted_54, [_cache[15] || (_cache[15] = createTextVNode("→ ", -1)), createBaseVNode("span", _hoisted_55, toDisplayString(__props.node.deprecation_successor), 1)])) : createCommentVNode("", true)])) : createCommentVNode("", true),
+					__props.node.deprecation_message ? (openBlock(), createElementBlock("div", _hoisted_56, [_cache[16] || (_cache[16] = createBaseVNode("span", {
 						class: "text-[10px] text-slate-400 uppercase font-bold",
 						title: "What the registry says about the deprecation, verbatim"
-					}, "Registry note", -1)), createBaseVNode("span", _hoisted_56, "“" + toDisplayString(__props.node.deprecation_message) + "”", 1)])) : createCommentVNode("", true),
-					maintenance.value ? (openBlock(), createElementBlock("div", _hoisted_57, [createBaseVNode("div", _hoisted_58, [_cache[17] || (_cache[17] = createBaseVNode("span", {
+					}, "Registry note", -1)), createBaseVNode("span", _hoisted_57, "“" + toDisplayString(__props.node.deprecation_message) + "”", 1)])) : createCommentVNode("", true),
+					maintenance.value ? (openBlock(), createElementBlock("div", _hoisted_58, [createBaseVNode("div", _hoisted_59, [_cache[17] || (_cache[17] = createBaseVNode("span", {
 						class: "text-[10px] text-slate-400 uppercase font-bold",
 						title: "Most probable maintenance state, from changelog IQ's maintenance model"
-					}, "Maintenance", -1)), createBaseVNode("span", _hoisted_59, [createBaseVNode("span", { class: normalizeClass(["px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide", maintenance.value.pill]) }, toDisplayString(maintenance.value.state.replace(/_/g, " ")), 3), maintenance.value.risk != null ? (openBlock(), createElementBlock("span", _hoisted_60, "risk " + toDisplayString(maintenance.value.risk.toFixed(2)), 1)) : createCommentVNode("", true)])]), (openBlock(true), createElementBlock(Fragment, null, renderList(engagementTrends.value, (t) => {
+					}, "Maintenance", -1)), createBaseVNode("span", _hoisted_60, [createBaseVNode("span", { class: normalizeClass(["px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide", maintenance.value.pill]) }, toDisplayString(maintenance.value.state.replace(/_/g, " ")), 3), maintenance.value.risk != null ? (openBlock(), createElementBlock("span", _hoisted_61, "risk " + toDisplayString(maintenance.value.risk.toFixed(2)), 1)) : createCommentVNode("", true)])]), (openBlock(true), createElementBlock(Fragment, null, renderList(engagementTrends.value, (t) => {
 						return openBlock(), createElementBlock("div", {
 							key: t.label,
 							class: "flex items-center gap-2"
-						}, [createBaseVNode("span", _hoisted_61, toDisplayString(t.label), 1), createBaseVNode("span", _hoisted_62, toDisplayString(t.value), 1)]);
+						}, [createBaseVNode("span", _hoisted_62, toDisplayString(t.label), 1), createBaseVNode("span", _hoisted_63, toDisplayString(t.value), 1)]);
 					}), 128))])) : createCommentVNode("", true),
-					__props.node.dependency_health_action ? (openBlock(), createElementBlock("div", _hoisted_63, [_cache[18] || (_cache[18] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase font-bold" }, "Recommended action", -1)), createBaseVNode("p", _hoisted_64, [createBaseVNode("span", { class: normalizeClass(["font-mono font-bold", triageStyle(__props.node.dependency_health_action).text]) }, toDisplayString(triageStyle(__props.node.dependency_health_action).label), 3)])])) : createCommentVNode("", true)
+					__props.node.dependency_health_action ? (openBlock(), createElementBlock("div", _hoisted_64, [_cache[18] || (_cache[18] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase font-bold" }, "Recommended action", -1)), createBaseVNode("p", _hoisted_65, [createBaseVNode("span", { class: normalizeClass(["font-mono font-bold", triageStyle(__props.node.dependency_health_action).text]) }, toDisplayString(triageStyle(__props.node.dependency_health_action).label), 3)])])) : createCommentVNode("", true)
 				])]),
-				createBaseVNode("section", null, [createBaseVNode("div", _hoisted_65, [_cache[20] || (_cache[20] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Drift Status", -1)), createBaseVNode("span", { class: normalizeClass(["px-2 py-0.5 text-[10px] font-bold", driftConfig[driftStatus.value]?.pill ?? "bg-slate-200 text-slate-600"]) }, toDisplayString(driftConfig[driftStatus.value]?.label ?? driftStatus.value), 3)]), !__props.node.time_lag_days && !__props.node.releases_lag && __props.node.version_age_days && __props.node.version_age_days < 30 ? (openBlock(), createElementBlock("div", _hoisted_66, [..._cache[21] || (_cache[21] = [createBaseVNode("span", { class: "w-2 h-2 bg-emerald-500 rounded-full shrink-0" }, null, -1), createTextVNode(" Up to date ", -1)])])) : (openBlock(), createElementBlock("div", _hoisted_67, [createBaseVNode("div", _hoisted_68, [
-					createBaseVNode("div", _hoisted_69, [_cache[22] || (_cache[22] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Time Lag", -1)), createBaseVNode("p", { class: normalizeClass(["text-xl font-bold font-mono", !__props.node.time_lag_days ? "text-green-600" : (__props.node.time_lag_days ?? 0) > 730 ? "text-red-700" : (__props.node.time_lag_days ?? 0) > 365 ? "text-amber-600" : lagIsHigh.value ? "text-rose-500" : lagIsModerate.value ? "text-amber-500" : ""]) }, toDisplayString(__props.node.time_lag_days != null ? unref(formatTimeLag)(__props.node.time_lag_days) : "—"), 3)]),
-					createBaseVNode("div", _hoisted_70, [_cache[23] || (_cache[23] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Version Age", -1)), createBaseVNode("p", { class: normalizeClass(["text-xl font-bold font-mono", !__props.node.version_age_days ? "text-green-600" : (__props.node.version_age_days ?? 0) > 730 ? "text-red-700" : (__props.node.version_age_days ?? 0) > 365 ? "text-amber-600" : ""]) }, toDisplayString(__props.node.version_age_days != null ? unref(formatTimeLag)(__props.node.version_age_days) : "—"), 3)]),
-					createBaseVNode("div", _hoisted_71, [_cache[24] || (_cache[24] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Releases", -1)), createBaseVNode("p", _hoisted_72, [createTextVNode(toDisplayString(__props.node.releases_lag ?? "—") + " ", 1), __props.node.releases_lag ? (openBlock(), createElementBlock("span", _hoisted_73, "revs")) : createCommentVNode("", true)])]),
-					createBaseVNode("div", _hoisted_74, [_cache[25] || (_cache[25] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Latest Version", -1)), createBaseVNode("p", _hoisted_75, toDisplayString(__props.node.latest_version || "—"), 1)])
-				]), createBaseVNode("div", _hoisted_76, [createBaseVNode("div", {
+				createBaseVNode("section", null, [createBaseVNode("div", _hoisted_66, [_cache[20] || (_cache[20] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Drift Status", -1)), createBaseVNode("span", { class: normalizeClass(["px-2 py-0.5 text-[10px] font-bold", driftConfig[driftStatus.value]?.pill ?? "bg-slate-200 text-slate-600"]) }, toDisplayString(driftConfig[driftStatus.value]?.label ?? driftStatus.value), 3)]), !__props.node.time_lag_days && !__props.node.releases_lag && __props.node.version_age_days && __props.node.version_age_days < 30 ? (openBlock(), createElementBlock("div", _hoisted_67, [..._cache[21] || (_cache[21] = [createBaseVNode("span", { class: "w-2 h-2 bg-emerald-500 rounded-full shrink-0" }, null, -1), createTextVNode(" Up to date ", -1)])])) : (openBlock(), createElementBlock("div", _hoisted_68, [createBaseVNode("div", _hoisted_69, [
+					createBaseVNode("div", _hoisted_70, [_cache[22] || (_cache[22] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Time Lag", -1)), createBaseVNode("p", { class: normalizeClass(["text-xl font-bold font-mono", !__props.node.time_lag_days ? "text-green-600" : (__props.node.time_lag_days ?? 0) > 730 ? "text-red-700" : (__props.node.time_lag_days ?? 0) > 365 ? "text-amber-600" : lagIsHigh.value ? "text-rose-500" : lagIsModerate.value ? "text-amber-500" : ""]) }, toDisplayString(__props.node.time_lag_days != null ? unref(formatTimeLag)(__props.node.time_lag_days) : "—"), 3)]),
+					createBaseVNode("div", _hoisted_71, [_cache[23] || (_cache[23] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Version Age", -1)), createBaseVNode("p", { class: normalizeClass(["text-xl font-bold font-mono", !__props.node.version_age_days ? "text-green-600" : (__props.node.version_age_days ?? 0) > 730 ? "text-red-700" : (__props.node.version_age_days ?? 0) > 365 ? "text-amber-600" : ""]) }, toDisplayString(__props.node.version_age_days != null ? unref(formatTimeLag)(__props.node.version_age_days) : "—"), 3)]),
+					createBaseVNode("div", _hoisted_72, [_cache[24] || (_cache[24] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Releases", -1)), createBaseVNode("p", _hoisted_73, [createTextVNode(toDisplayString(__props.node.releases_lag ?? "—") + " ", 1), __props.node.releases_lag ? (openBlock(), createElementBlock("span", _hoisted_74, "revs")) : createCommentVNode("", true)])]),
+					createBaseVNode("div", _hoisted_75, [_cache[25] || (_cache[25] = createBaseVNode("p", { class: "text-[10px] font-bold text-slate-400 uppercase" }, "Latest Version", -1)), createBaseVNode("p", _hoisted_76, toDisplayString(__props.node.latest_version || "—"), 1)])
+				]), createBaseVNode("div", _hoisted_77, [createBaseVNode("div", {
 					class: normalizeClass(["h-full transition-all", lagIsHigh.value ? "bg-rose-500" : lagIsModerate.value ? "bg-amber-400" : "bg-emerald-500"]),
 					style: normalizeStyle({ width: lagBarWidth.value })
 				}, null, 6)])]))]),
-				__props.node.dependency_path && __props.node.dependency_path.length > 0 ? (openBlock(), createElementBlock("section", _hoisted_77, [_cache[29] || (_cache[29] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-3" }, "Dependency Goggles", -1)), createBaseVNode("div", _hoisted_78, [
+				__props.node.dependency_path && __props.node.dependency_path.length > 0 ? (openBlock(), createElementBlock("section", _hoisted_78, [_cache[29] || (_cache[29] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-3" }, "Dependency Goggles", -1)), createBaseVNode("div", _hoisted_79, [
 					_cache[28] || (_cache[28] = createBaseVNode("div", { class: "flex items-center gap-2 text-slate-400" }, [createBaseVNode("span", { class: "text-sky-400" }, "→"), createBaseVNode("span", null, "root")], -1)),
 					(openBlock(true), createElementBlock(Fragment, null, renderList(__props.node.dependency_path, (ancestor, i) => {
 						return openBlock(), createElementBlock("div", {
@@ -9870,50 +9887,50 @@ var DependencyDetailPanel_default = /* @__PURE__ */ defineComponent({
 							class: "hover:text-sky-600 transition-colors text-left truncate cursor-pointer",
 							title: `Navigate to ${ancestor}`,
 							onClick: ($event) => emit("selectNode", ancestor)
-						}, toDisplayString(ancestor), 9, _hoisted_79)], 4);
+						}, toDisplayString(ancestor), 9, _hoisted_80)], 4);
 					}), 128)),
 					createBaseVNode("div", {
 						class: "flex items-center gap-2 font-bold text-sky-600",
 						style: normalizeStyle({ paddingLeft: `${(__props.node.dependency_path.length + 1) * 12}px` })
-					}, [_cache[27] || (_cache[27] = createBaseVNode("span", { class: "text-sky-400 shrink-0" }, "└─", -1)), createBaseVNode("span", _hoisted_80, toDisplayString(__props.node.name), 1)], 4)
+					}, [_cache[27] || (_cache[27] = createBaseVNode("span", { class: "text-sky-400 shrink-0" }, "└─", -1)), createBaseVNode("span", _hoisted_81, toDisplayString(__props.node.name), 1)], 4)
 				])])) : createCommentVNode("", true),
-				createBaseVNode("section", null, [_cache[35] || (_cache[35] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-2" }, "Policy Compliance", -1)), createBaseVNode("div", _hoisted_81, [
-					createBaseVNode("div", _hoisted_82, [_cache[30] || (_cache[30] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Constraint", -1)), createBaseVNode("span", _hoisted_83, toDisplayString(__props.node.version_defined || "—"), 1)]),
-					createBaseVNode("div", _hoisted_84, [_cache[31] || (_cache[31] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Resolved", -1)), createBaseVNode("span", _hoisted_85, toDisplayString(__props.node.version_installed), 1)]),
-					createBaseVNode("div", _hoisted_86, [_cache[32] || (_cache[32] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Latest", -1)), createBaseVNode("span", _hoisted_87, toDisplayString(__props.node.latest_version || "—"), 1)]),
-					__props.node.constraint_type && __props.node.constraint_type !== "DECLARED" ? (openBlock(), createElementBlock("div", _hoisted_88, [_cache[33] || (_cache[33] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Constraint Type", -1)), createBaseVNode("span", { class: normalizeClass(["text-[10px] font-mono font-bold", {
+				createBaseVNode("section", null, [_cache[35] || (_cache[35] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-2" }, "Policy Compliance", -1)), createBaseVNode("div", _hoisted_82, [
+					createBaseVNode("div", _hoisted_83, [_cache[30] || (_cache[30] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Constraint", -1)), createBaseVNode("span", _hoisted_84, toDisplayString(__props.node.version_defined || "—"), 1)]),
+					createBaseVNode("div", _hoisted_85, [_cache[31] || (_cache[31] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Resolved", -1)), createBaseVNode("span", _hoisted_86, toDisplayString(__props.node.version_installed), 1)]),
+					createBaseVNode("div", _hoisted_87, [_cache[32] || (_cache[32] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Latest", -1)), createBaseVNode("span", _hoisted_88, toDisplayString(__props.node.latest_version || "—"), 1)]),
+					__props.node.constraint_type && __props.node.constraint_type !== "DECLARED" ? (openBlock(), createElementBlock("div", _hoisted_89, [_cache[33] || (_cache[33] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Constraint Type", -1)), createBaseVNode("span", { class: normalizeClass(["text-[10px] font-mono font-bold", {
 						"text-fuchsia-700": __props.node.constraint_type === "OVERRIDE",
 						"text-purple-700": __props.node.constraint_type === "ADDITIVE",
 						"text-red-600": __props.node.constraint_type === "NARROWED",
 						"text-yellow-700": __props.node.constraint_type === "PINNED"
-					}]) }, [createTextVNode(toDisplayString(__props.node.constraint_type) + " ", 1), __props.node.constraint_source_file ? (openBlock(), createElementBlock("span", _hoisted_89, " via " + toDisplayString(__props.node.constraint_source_file), 1)) : createCommentVNode("", true)], 2)])) : createCommentVNode("", true),
-					__props.node.extras && __props.node.extras.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_90, [_cache[34] || (_cache[34] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Extras", -1)), createBaseVNode("div", _hoisted_91, [(openBlock(true), createElementBlock(Fragment, null, renderList(__props.node.extras, (extra) => {
+					}]) }, [createTextVNode(toDisplayString(__props.node.constraint_type) + " ", 1), __props.node.constraint_source_file ? (openBlock(), createElementBlock("span", _hoisted_90, " via " + toDisplayString(__props.node.constraint_source_file), 1)) : createCommentVNode("", true)], 2)])) : createCommentVNode("", true),
+					__props.node.extras && __props.node.extras.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_91, [_cache[34] || (_cache[34] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Extras", -1)), createBaseVNode("div", _hoisted_92, [(openBlock(true), createElementBlock(Fragment, null, renderList(__props.node.extras, (extra) => {
 						return openBlock(), createElementBlock("span", {
 							key: extra,
 							class: "text-[9px] font-mono font-bold px-1.5 py-0.5 bg-sky-50 text-sky-700 border border-sky-200"
 						}, toDisplayString(extra), 1);
 					}), 128))])])) : createCommentVNode("", true)
 				])]),
-				unresolvedPeers.value.length > 0 ? (openBlock(), createElementBlock("section", _hoisted_92, [createBaseVNode("div", _hoisted_93, [_cache[36] || (_cache[36] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Unresolved Peers", -1)), createBaseVNode("span", _hoisted_94, toDisplayString(unresolvedPeers.value.length), 1)]), createBaseVNode("div", _hoisted_95, [(openBlock(true), createElementBlock(Fragment, null, renderList(unresolvedPeers.value, (peer) => {
+				unresolvedPeers.value.length > 0 ? (openBlock(), createElementBlock("section", _hoisted_93, [createBaseVNode("div", _hoisted_94, [_cache[36] || (_cache[36] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Unresolved Peers", -1)), createBaseVNode("span", _hoisted_95, toDisplayString(unresolvedPeers.value.length), 1)]), createBaseVNode("div", _hoisted_96, [(openBlock(true), createElementBlock(Fragment, null, renderList(unresolvedPeers.value, (peer) => {
 					return openBlock(), createElementBlock("div", {
 						key: peer.package_name,
 						class: "py-2 space-y-0.5"
-					}, [createBaseVNode("div", _hoisted_96, [
-						createBaseVNode("span", _hoisted_97, toDisplayString(peer.package_name), 1),
-						createBaseVNode("span", _hoisted_98, toDisplayString(peer.spec), 1),
-						peer.optional ? (openBlock(), createElementBlock("span", _hoisted_99, "optional")) : createCommentVNode("", true)
-					]), peer.installed_elsewhere?.length ? (openBlock(), createElementBlock("p", _hoisted_100, [_cache[37] || (_cache[37] = createTextVNode(" installed only out of reach: ", -1)), createBaseVNode("span", _hoisted_101, toDisplayString(peer.installed_elsewhere.join(", ")), 1)])) : (openBlock(), createElementBlock("p", _hoisted_102, "not installed"))]);
+					}, [createBaseVNode("div", _hoisted_97, [
+						createBaseVNode("span", _hoisted_98, toDisplayString(peer.package_name), 1),
+						createBaseVNode("span", _hoisted_99, toDisplayString(peer.spec), 1),
+						peer.optional ? (openBlock(), createElementBlock("span", _hoisted_100, "optional")) : createCommentVNode("", true)
+					]), peer.installed_elsewhere?.length ? (openBlock(), createElementBlock("p", _hoisted_101, [_cache[37] || (_cache[37] = createTextVNode(" installed only out of reach: ", -1)), createBaseVNode("span", _hoisted_102, toDisplayString(peer.installed_elsewhere.join(", ")), 1)])) : (openBlock(), createElementBlock("p", _hoisted_103, "not installed"))]);
 				}), 128))])])) : createCommentVNode("", true),
-				createBaseVNode("section", _hoisted_103, [createBaseVNode("div", _hoisted_104, [_cache[38] || (_cache[38] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Provenance", -1)), policyViolations.value.length > 0 ? (openBlock(), createElementBlock("span", _hoisted_105, toDisplayString(policyViolations.value.length) + " policy", 1)) : createCommentVNode("", true)]), createBaseVNode("div", _hoisted_106, [
-					createBaseVNode("div", _hoisted_107, [createBaseVNode("div", _hoisted_108, [_cache[39] || (_cache[39] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Build", -1)), buildProvenance.value ? (openBlock(), createElementBlock("span", {
+				createBaseVNode("section", _hoisted_104, [createBaseVNode("div", _hoisted_105, [_cache[38] || (_cache[38] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Provenance", -1)), policyViolations.value.length > 0 ? (openBlock(), createElementBlock("span", _hoisted_106, toDisplayString(policyViolations.value.length) + " policy", 1)) : createCommentVNode("", true)]), createBaseVNode("div", _hoisted_107, [
+					createBaseVNode("div", _hoisted_108, [createBaseVNode("div", _hoisted_109, [_cache[39] || (_cache[39] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Build", -1)), buildProvenance.value ? (openBlock(), createElementBlock("span", {
 						key: 0,
 						class: normalizeClass(["inline-block", buildProvenance.value.classes])
-					}, toDisplayString(buildProvenance.value.label), 3)) : (openBlock(), createElementBlock("span", _hoisted_109, "—"))]), createBaseVNode("p", _hoisted_110, toDisplayString(buildProvenance.value ? buildProvenance.value.meaning : "Not read: the registry could not say how this version was published."), 1)]),
-					createBaseVNode("div", _hoisted_111, [createBaseVNode("div", _hoisted_112, [_cache[40] || (_cache[40] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Source", -1)), sourceProvenance.value ? (openBlock(), createElementBlock("span", {
+					}, toDisplayString(buildProvenance.value.label), 3)) : (openBlock(), createElementBlock("span", _hoisted_110, "—"))]), createBaseVNode("p", _hoisted_111, toDisplayString(buildProvenance.value ? buildProvenance.value.meaning : "Not read: the registry could not say how this version was published."), 1)]),
+					createBaseVNode("div", _hoisted_112, [createBaseVNode("div", _hoisted_113, [_cache[40] || (_cache[40] = createBaseVNode("span", { class: "text-[10px] text-slate-400 uppercase" }, "Source", -1)), sourceProvenance.value ? (openBlock(), createElementBlock("span", {
 						key: 0,
 						class: normalizeClass(["inline-block", sourceProvenance.value.classes])
-					}, toDisplayString(sourceProvenance.value.label), 3)) : (openBlock(), createElementBlock("span", _hoisted_113, "—"))]), createBaseVNode("p", _hoisted_114, toDisplayString(sourceProvenance.value ? sourceProvenance.value.meaning : "Not read: a transitive dependency, or changelog IQ could not say."), 1)]),
-					policyViolations.value.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_115, [_cache[41] || (_cache[41] = createBaseVNode("p", { class: "text-[10px] text-slate-400 uppercase mb-1" }, "Breaks your policy", -1)), createBaseVNode("ul", _hoisted_116, [(openBlock(true), createElementBlock(Fragment, null, renderList(policyViolations.value, (reason) => {
+					}, toDisplayString(sourceProvenance.value.label), 3)) : (openBlock(), createElementBlock("span", _hoisted_114, "—"))]), createBaseVNode("p", _hoisted_115, toDisplayString(sourceProvenance.value ? sourceProvenance.value.meaning : "Not read: a transitive dependency, or changelog IQ could not say."), 1)]),
+					policyViolations.value.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_116, [_cache[41] || (_cache[41] = createBaseVNode("p", { class: "text-[10px] text-slate-400 uppercase mb-1" }, "Breaks your policy", -1)), createBaseVNode("ul", _hoisted_117, [(openBlock(true), createElementBlock(Fragment, null, renderList(policyViolations.value, (reason) => {
 						return openBlock(), createElementBlock("li", {
 							key: reason,
 							class: "text-[10px] text-red-700 leading-snug"
@@ -9921,68 +9938,68 @@ var DependencyDetailPanel_default = /* @__PURE__ */ defineComponent({
 					}), 128))])])) : createCommentVNode("", true)
 				])]),
 				createBaseVNode("section", null, [
-					createBaseVNode("div", _hoisted_117, [_cache[42] || (_cache[42] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Security Advisories", -1)), __props.node.cve && __props.node.cve.length > 0 ? (openBlock(), createElementBlock("span", _hoisted_118, toDisplayString(__props.node.cve.length), 1)) : createCommentVNode("", true)]),
-					!__props.node.cve || __props.node.cve.length === 0 ? (openBlock(), createElementBlock("div", _hoisted_119, [..._cache[43] || (_cache[43] = [createBaseVNode("span", { class: "w-2 h-2 bg-emerald-500 rounded-full shrink-0" }, null, -1), createTextVNode(" No known vulnerabilities ", -1)])])) : (openBlock(), createElementBlock("div", _hoisted_120, [(openBlock(true), createElementBlock(Fragment, null, renderList(__props.node.cve, (cve) => {
+					createBaseVNode("div", _hoisted_118, [_cache[42] || (_cache[42] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Security Advisories", -1)), __props.node.cve && __props.node.cve.length > 0 ? (openBlock(), createElementBlock("span", _hoisted_119, toDisplayString(__props.node.cve.length), 1)) : createCommentVNode("", true)]),
+					!__props.node.cve || __props.node.cve.length === 0 ? (openBlock(), createElementBlock("div", _hoisted_120, [..._cache[43] || (_cache[43] = [createBaseVNode("span", { class: "w-2 h-2 bg-emerald-500 rounded-full shrink-0" }, null, -1), createTextVNode(" No known vulnerabilities ", -1)])])) : (openBlock(), createElementBlock("div", _hoisted_121, [(openBlock(true), createElementBlock(Fragment, null, renderList(__props.node.cve, (cve) => {
 						return openBlock(), createElementBlock("div", {
 							key: cve.id,
 							class: "py-2"
-						}, [createBaseVNode("div", _hoisted_121, [
+						}, [createBaseVNode("div", _hoisted_122, [
 							createBaseVNode("span", { class: normalizeClass(["text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase shrink-0", cveStyle(cve.severity).badge]) }, toDisplayString(cve.severity), 3),
 							createBaseVNode("a", {
 								href: cve.link,
 								target: "_blank",
 								rel: "noopener noreferrer",
 								class: "font-mono text-[10px] text-sky-600 font-bold inline-flex items-center gap-0.5"
-							}, [createBaseVNode("span", _hoisted_123, toDisplayString(cve.id), 1), _cache[44] || (_cache[44] = createBaseVNode("span", {
+							}, [createBaseVNode("span", _hoisted_124, toDisplayString(cve.id), 1), _cache[44] || (_cache[44] = createBaseVNode("span", {
 								class: "material-symbols-rounded leading-none hover:no-underline text-slate-400",
 								style: { "font-size": "14px" }
-							}, "open_in_new", -1))], 8, _hoisted_122),
-							createBaseVNode("span", _hoisted_124, toDisplayString(cve.source), 1)
-						]), createBaseVNode("p", _hoisted_125, toDisplayString(cve.summary), 1)]);
+							}, "open_in_new", -1))], 8, _hoisted_123),
+							createBaseVNode("span", _hoisted_125, toDisplayString(cve.source), 1)
+						]), createBaseVNode("p", _hoisted_126, toDisplayString(cve.summary), 1)]);
 					}), 128))])),
-					__props.node && cutoffHeldFix.value ? (openBlock(), createElementBlock("div", _hoisted_126, [
-						createBaseVNode("p", _hoisted_127, toDisplayString(unref(heldFixReason)(cutoffHeldFix.value)) + ".", 1),
-						createBaseVNode("p", _hoisted_128, " Exempt only that release in " + toDisplayString(cutoffHeldFix.value.exception_setting) + " and install it: ", 1),
-						createBaseVNode("code", _hoisted_129, toDisplayString(cutoffHeldFix.value.command), 1)
+					__props.node && cutoffHeldFix.value ? (openBlock(), createElementBlock("div", _hoisted_127, [
+						createBaseVNode("p", _hoisted_128, toDisplayString(unref(heldFixReason)(cutoffHeldFix.value)) + ".", 1),
+						createBaseVNode("p", _hoisted_129, " Exempt only that release in " + toDisplayString(cutoffHeldFix.value.exception_setting) + " and install it: ", 1),
+						createBaseVNode("code", _hoisted_130, toDisplayString(cutoffHeldFix.value.command), 1)
 					])) : createCommentVNode("", true),
-					transitiveCVEGroups.value.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_130, [createBaseVNode("div", _hoisted_131, [_cache[45] || (_cache[45] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Via Transitive Dependencies", -1)), createBaseVNode("span", _hoisted_132, toDisplayString(transitiveCVEGroups.value.length), 1)]), createBaseVNode("div", _hoisted_133, [(openBlock(true), createElementBlock(Fragment, null, renderList(transitiveCVEGroups.value, (group) => {
-						return openBlock(), createElementBlock("div", { key: `${group.name}@${group.version}` }, [createBaseVNode("div", _hoisted_134, [
+					transitiveCVEGroups.value.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_131, [createBaseVNode("div", _hoisted_132, [_cache[45] || (_cache[45] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono" }, "Via Transitive Dependencies", -1)), createBaseVNode("span", _hoisted_133, toDisplayString(transitiveCVEGroups.value.length), 1)]), createBaseVNode("div", _hoisted_134, [(openBlock(true), createElementBlock(Fragment, null, renderList(transitiveCVEGroups.value, (group) => {
+						return openBlock(), createElementBlock("div", { key: `${group.name}@${group.version}` }, [createBaseVNode("div", _hoisted_135, [
 							createBaseVNode("button", {
 								class: "font-mono text-[11px] font-bold text-slate-700 hover:text-sky-600 transition-colors text-left truncate cursor-pointer",
 								title: `Navigate to ${group.name}`,
 								onClick: ($event) => emit("selectNode", group.name)
-							}, toDisplayString(group.name), 9, _hoisted_135),
-							createBaseVNode("span", _hoisted_136, "v" + toDisplayString(group.version), 1),
-							createBaseVNode("span", _hoisted_137, toDisplayString(group.cves.length), 1)
-						]), createBaseVNode("div", _hoisted_138, [(openBlock(true), createElementBlock(Fragment, null, renderList(group.cves, (cve) => {
+							}, toDisplayString(group.name), 9, _hoisted_136),
+							createBaseVNode("span", _hoisted_137, "v" + toDisplayString(group.version), 1),
+							createBaseVNode("span", _hoisted_138, toDisplayString(group.cves.length), 1)
+						]), createBaseVNode("div", _hoisted_139, [(openBlock(true), createElementBlock(Fragment, null, renderList(group.cves, (cve) => {
 							return openBlock(), createElementBlock("div", {
 								key: cve.id,
 								class: "py-1"
-							}, [createBaseVNode("div", _hoisted_139, [
+							}, [createBaseVNode("div", _hoisted_140, [
 								createBaseVNode("span", { class: normalizeClass(["text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase shrink-0", cveStyle(cve.severity).badge]) }, toDisplayString(cve.severity), 3),
 								createBaseVNode("a", {
 									href: cve.link,
 									target: "_blank",
 									rel: "noopener noreferrer",
 									class: "font-mono text-[10px] text-sky-600 font-bold inline-flex items-center gap-0.5"
-								}, [createBaseVNode("span", _hoisted_141, toDisplayString(cve.id), 1), _cache[46] || (_cache[46] = createBaseVNode("span", {
+								}, [createBaseVNode("span", _hoisted_142, toDisplayString(cve.id), 1), _cache[46] || (_cache[46] = createBaseVNode("span", {
 									class: "material-symbols-rounded leading-none hover:no-underline text-slate-400",
 									style: { "font-size": "14px" }
-								}, "open_in_new", -1))], 8, _hoisted_140),
-								createBaseVNode("span", _hoisted_142, toDisplayString(cve.source), 1)
-							]), createBaseVNode("p", _hoisted_143, toDisplayString(cve.summary), 1)]);
+								}, "open_in_new", -1))], 8, _hoisted_141),
+								createBaseVNode("span", _hoisted_143, toDisplayString(cve.source), 1)
+							]), createBaseVNode("p", _hoisted_144, toDisplayString(cve.summary), 1)]);
 						}), 128))])]);
 					}), 128))])])) : createCommentVNode("", true)
 				]),
-				createBaseVNode("section", null, [_cache[47] || (_cache[47] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-2" }, "License", -1)), __props.node.license && __props.node.license.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_144, [(openBlock(true), createElementBlock(Fragment, null, renderList(__props.node.license, (lic) => {
+				createBaseVNode("section", null, [_cache[47] || (_cache[47] = createBaseVNode("p", { class: "text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono mb-2" }, "License", -1)), __props.node.license && __props.node.license.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_145, [(openBlock(true), createElementBlock(Fragment, null, renderList(__props.node.license, (lic) => {
 					return openBlock(), createElementBlock("a", {
 						key: lic,
 						href: `https://spdx.org/licenses/${lic}.html`,
 						target: "_blank",
 						rel: "noopener noreferrer",
 						class: "inline-flex items-center px-2 py-0.5 text-[9px] font-bold font-mono bg-slate-100 text-slate-600 border border-slate-200 hover:bg-sky-50 hover:text-sky-600 hover:border-sky-200 transition-colors"
-					}, toDisplayString(lic), 9, _hoisted_145);
-				}), 128))])) : (openBlock(), createElementBlock("p", _hoisted_146, "License data not available."))])
+					}, toDisplayString(lic), 9, _hoisted_146);
+				}), 128))])) : (openBlock(), createElementBlock("p", _hoisted_147, "License data not available."))])
 			])])) : createCommentVNode("", true)], 2);
 		};
 	}
@@ -10099,7 +10116,8 @@ var ScanReportView_default = /* @__PURE__ */ defineComponent({
 				build_provenance: row.pkg.build_provenance ?? null,
 				source_level: row.pkg.source_level ?? null,
 				policy_violations: row.pkg.policy_violations ?? [],
-				cutoff_held_fix: row.pkg.cutoff_held_fix ?? null
+				cutoff_held_fix: row.pkg.cutoff_held_fix ?? null,
+				held: row.pkg.held ?? null
 			};
 			const transitives = store.report?.transitive_packages ?? [];
 			const subtreePackages = [];
@@ -15059,6 +15077,7 @@ function useD3Tree(options) {
 			source_level: d.data.source_level,
 			policy_violations: d.data.policy_violations,
 			cutoff_held_fix: d.data.cutoff_held_fix,
+			held: d.data.held,
 			dependencies: d.data.dependencies,
 			optional_dependencies: d.data.optional_dependencies
 		});
@@ -16896,6 +16915,7 @@ function buildPackageRegistry(report) {
 		source_level: pkg.source_level ?? null,
 		policy_violations: pkg.policy_violations ?? [],
 		cutoff_held_fix: pkg.cutoff_held_fix ?? null,
+		held: pkg.held ?? null,
 		childEdges: /* @__PURE__ */ new Map()
 	});
 	const cveMap = /* @__PURE__ */ new Map();
@@ -16965,6 +16985,7 @@ function buildPackageRegistry(report) {
 		source_level: pkg.source_level ?? null,
 		policy_violations: pkg.policy_violations ?? [],
 		cutoff_held_fix: pkg.cutoff_held_fix ?? null,
+		held: pkg.held ?? null,
 		childRefs: []
 	});
 	function walkNode(treeNode, parentRegistryId, parentDirectName) {
@@ -17269,7 +17290,7 @@ var TransitiveDependenciesView_vue_vue_type_script_setup_true_lang_default = /*@
 					showLegend.value ? (openBlock(), createElementBlock("div", _hoisted_7, [createBaseVNode("div", _hoisted_8, [_cache[20] || (_cache[20] = createBaseVNode("span", { class: "font-semibold text-slate-900 uppercase tracking-wide text-[10px]" }, "Legend", -1)), createBaseVNode("button", {
 						class: "text-slate-400 hover:text-slate-700 leading-none",
 						onClick: _cache[6] || (_cache[6] = ($event) => showLegend.value = false)
-					}, [..._cache[19] || (_cache[19] = [createBaseVNode("span", { class: "material-symbols-rounded text-base leading-none" }, "close", -1)])])]), _cache[21] || (_cache[21] = createStaticVNode("<div data-v-b793e49f><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-b793e49f>Node colors</p><div class=\"space-y-1.5\" data-v-b793e49f><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0 text-[8px] font-bold\" style=\"background:#fecaca;outline:2px solid #dc2626;outline-offset:-1px;\" data-v-b793e49f>!</span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>CVE detected</strong> — known vulnerability</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0 text-[8px] font-bold text-white\" style=\"background:#f3e8ff;outline:2px dashed #7e22ce;outline-offset:-1px;\" data-v-b793e49f>✕</span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Yanked</strong> — version retracted by publisher</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fef08a;outline:2px dashed #a16207;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Narrowed</strong> — bounded range (e.g. <code data-v-b793e49f>&lt;y</code>)</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#ffedd5;outline:3px solid #c2410c;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Pinned</strong> — exact version (e.g. <code data-v-b793e49f>1.2.3</code>)</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fed7aa;outline:3px dashed #ea580c;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Override</strong> — forced version replacement</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#bbf7d0;outline:2px dotted #16a34a;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Additive</strong> — external constraint file</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fef3c7;outline:2px dotted #b45309;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Pre-release</strong> — alpha/beta/rc version installed</span></div><div class=\"flex items-center gap-2\" data-v-b793e49f><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#bfdbfe;outline:2px solid #1d4ed8;outline-offset:-1px;\" data-v-b793e49f></span><span data-v-b793e49f><strong class=\"text-slate-800\" data-v-b793e49f>Default</strong> — no specific concern</span></div></div></div><div data-v-b793e49f><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-b793e49f>Interactions</p><ul class=\"space-y-1 text-slate-600 leading-snug\" data-v-b793e49f><li data-v-b793e49f>Click a <strong data-v-b793e49f>tree edge</strong> → selects the child node</li><li data-v-b793e49f>Click a <strong data-v-b793e49f>dashed line</strong> → selects the connected duplicate</li><li data-v-b793e49f>Click a <strong data-v-b793e49f>folded node</strong> → navigate into its subtree</li><li data-v-b793e49f>Click <strong data-v-b793e49f>phantom root</strong> or back line → go back one step</li><li data-v-b793e49f>Click <strong data-v-b793e49f>background</strong> → exit focus mode</li></ul></div><div data-v-b793e49f><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-b793e49f>Duplicate packages</p><p class=\"text-slate-600 leading-snug\" data-v-b793e49f> Dashed curved lines connect nodes sharing the same <em data-v-b793e49f>name@version</em> across different subtrees. Clicking any one highlights all occurrences. </p></div>", 3))])) : createCommentVNode("", true)
+					}, [..._cache[19] || (_cache[19] = [createBaseVNode("span", { class: "material-symbols-rounded text-base leading-none" }, "close", -1)])])]), _cache[21] || (_cache[21] = createStaticVNode("<div data-v-240f6cb0><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-240f6cb0>Node colors</p><div class=\"space-y-1.5\" data-v-240f6cb0><div class=\"flex items-center gap-2\" data-v-240f6cb0><span class=\"inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0 text-[8px] font-bold\" style=\"background:#fecaca;outline:2px solid #dc2626;outline-offset:-1px;\" data-v-240f6cb0>!</span><span data-v-240f6cb0><strong class=\"text-slate-800\" data-v-240f6cb0>CVE detected</strong> — known vulnerability</span></div><div class=\"flex items-center gap-2\" data-v-240f6cb0><span class=\"inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0 text-[8px] font-bold text-white\" style=\"background:#f3e8ff;outline:2px dashed #7e22ce;outline-offset:-1px;\" data-v-240f6cb0>✕</span><span data-v-240f6cb0><strong class=\"text-slate-800\" data-v-240f6cb0>Yanked</strong> — version retracted by publisher</span></div><div class=\"flex items-center gap-2\" data-v-240f6cb0><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fef08a;outline:2px dashed #a16207;outline-offset:-1px;\" data-v-240f6cb0></span><span data-v-240f6cb0><strong class=\"text-slate-800\" data-v-240f6cb0>Narrowed</strong> — bounded range (e.g. <code data-v-240f6cb0>&lt;y</code>)</span></div><div class=\"flex items-center gap-2\" data-v-240f6cb0><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#ffedd5;outline:3px solid #c2410c;outline-offset:-1px;\" data-v-240f6cb0></span><span data-v-240f6cb0><strong class=\"text-slate-800\" data-v-240f6cb0>Pinned</strong> — exact version (e.g. <code data-v-240f6cb0>1.2.3</code>)</span></div><div class=\"flex items-center gap-2\" data-v-240f6cb0><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fed7aa;outline:3px dashed #ea580c;outline-offset:-1px;\" data-v-240f6cb0></span><span data-v-240f6cb0><strong class=\"text-slate-800\" data-v-240f6cb0>Override</strong> — forced version replacement</span></div><div class=\"flex items-center gap-2\" data-v-240f6cb0><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#bbf7d0;outline:2px dotted #16a34a;outline-offset:-1px;\" data-v-240f6cb0></span><span data-v-240f6cb0><strong class=\"text-slate-800\" data-v-240f6cb0>Additive</strong> — narrowed by uv <code data-v-240f6cb0>constraint-dependencies</code></span></div><div class=\"flex items-center gap-2\" data-v-240f6cb0><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#fef3c7;outline:2px dotted #b45309;outline-offset:-1px;\" data-v-240f6cb0></span><span data-v-240f6cb0><strong class=\"text-slate-800\" data-v-240f6cb0>Pre-release</strong> — alpha/beta/rc version installed</span></div><div class=\"flex items-center gap-2\" data-v-240f6cb0><span class=\"inline-block w-4 h-4 rounded-full shrink-0\" style=\"background:#bfdbfe;outline:2px solid #1d4ed8;outline-offset:-1px;\" data-v-240f6cb0></span><span data-v-240f6cb0><strong class=\"text-slate-800\" data-v-240f6cb0>Default</strong> — no specific concern</span></div></div></div><div data-v-240f6cb0><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-240f6cb0>Interactions</p><ul class=\"space-y-1 text-slate-600 leading-snug\" data-v-240f6cb0><li data-v-240f6cb0>Click a <strong data-v-240f6cb0>tree edge</strong> → selects the child node</li><li data-v-240f6cb0>Click a <strong data-v-240f6cb0>dashed line</strong> → selects the connected duplicate</li><li data-v-240f6cb0>Click a <strong data-v-240f6cb0>folded node</strong> → navigate into its subtree</li><li data-v-240f6cb0>Click <strong data-v-240f6cb0>phantom root</strong> or back line → go back one step</li><li data-v-240f6cb0>Click <strong data-v-240f6cb0>background</strong> → exit focus mode</li></ul></div><div data-v-240f6cb0><p class=\"font-semibold text-[10px] uppercase tracking-wide text-slate-500 mb-1.5\" data-v-240f6cb0>Duplicate packages</p><p class=\"text-slate-600 leading-snug\" data-v-240f6cb0> Dashed curved lines connect nodes sharing the same <em data-v-240f6cb0>name@version</em> across different subtrees. Clicking any one highlights all occurrences. </p></div>", 3))])) : createCommentVNode("", true)
 				]),
 				unref(canGoBack) ? (openBlock(), createBlock(NavigationBreadcrumb_default, {
 					key: 0,
@@ -17322,7 +17343,7 @@ var _plugin_vue_export_helper_default = (sfc, props) => {
 	return target;
 };
 // src/views/TransitiveDependenciesView.vue
-var TransitiveDependenciesView_default = /*#__PURE__*/ _plugin_vue_export_helper_default(TransitiveDependenciesView_vue_vue_type_script_setup_true_lang_default, [["__scopeId", "data-v-b793e49f"]]);
+var TransitiveDependenciesView_default = /*#__PURE__*/ _plugin_vue_export_helper_default(TransitiveDependenciesView_vue_vue_type_script_setup_true_lang_default, [["__scopeId", "data-v-240f6cb0"]]);
 // src/router/index.ts
 var router = createRouter({
 	history: createWebHashHistory(),
@@ -19598,39 +19619,39 @@ body {
   border-bottom-color: #4800E2;
 }
 
-[data-v-b793e49f] .node {
+[data-v-240f6cb0] .node {
   cursor: pointer;
 }
-[data-v-b793e49f] .node circle {
+[data-v-240f6cb0] .node circle {
   stroke-width: 2.5px;
   transition: all 0.2s;
 }
-[data-v-b793e49f] .node:hover circle {
+[data-v-240f6cb0] .node:hover circle {
   r: 8px;
   filter: brightness(1.1);
 }
-[data-v-b793e49f] .node text {
+[data-v-240f6cb0] .node text {
   font: 12px sans-serif;
   transition: opacity 0.2s;
 }
-[data-v-b793e49f] .node-label {
+[data-v-240f6cb0] .node-label {
   font-size: 12px;
   font-weight: bold;
   fill: #1e293b;
 }
-[data-v-b793e49f] .version-label {
+[data-v-240f6cb0] .version-label {
   font-size: 10px;
   fill: #64748b;
   font-weight: normal;
 }
-[data-v-b793e49f] .link {
+[data-v-240f6cb0] .link {
   fill: none;
   stroke: #cbd5e1;
   stroke-width: 2.5px;
   opacity: 0.7;
   transition: all 0.3s;
 }
-[data-v-b793e49f] .link-same-version {
+[data-v-240f6cb0] .link-same-version {
   fill: none;
   stroke: #94a3b8;
   stroke-width: 1px;

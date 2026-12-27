@@ -58,6 +58,7 @@ export interface RegistryEntry {
   source_level: string | null
   policy_violations: string[]
   cutoff_held_fix: CutoffHeldFixExport | null
+  held: string | null
   childEdges: Map<number, EdgeData>
 }
 
@@ -115,6 +116,7 @@ export interface DirectEntry {
   source_level: string | null
   policy_violations: string[]
   cutoff_held_fix: CutoffHeldFixExport | null
+  held: string | null
   childRefs: Array<{ ref: number; edgeData: EdgeData }>
 }
 

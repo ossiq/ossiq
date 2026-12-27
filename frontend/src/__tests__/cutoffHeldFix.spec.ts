@@ -118,3 +118,12 @@ describe('ReportTable private badge', () => {
     expect(mountRow({}).find('[data-testid="private-badge"]').exists()).toBe(false)
   })
 })
+
+describe('held package', () => {
+  it('shows the reason in the panel', () => {
+    const node = { name: 'certifi', version_installed: '2026.7.22', isDuplicate: false, held: 'breaks our proxy' }
+    const panel = mount(DependencyDetailPanel, { props: { node, isOpen: true } })
+
+    expect(panel.find('[data-testid="held-reason"]').text()).toContain('breaks our proxy')
+  })
+})

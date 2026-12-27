@@ -111,7 +111,8 @@ import { constraintCircleClasses } from '@/explorer/nodeStyle'
               nothing safe to take yet. <span class="text-amber-600 font-bold">Constrained. Check newer
               version</span>: a minor or patch behind, but the declared range admits no bump — widening it is the
               real next step. <span class="text-slate-400 font-bold">Withheld by strategy</span>: a bump is
-              available, but the update strategy this scan ran under admitted no reason to take it.
+              available, but the update strategy this scan ran under admitted no reason to take it. <span class="text-slate-400 font-bold">Held</span>: a newer
+              version exists, and <code>.ossiq.yaml</code> keeps the package where it is.
               By default the table hides packages with nothing to do — tick
               <span class="font-bold">Show all packages</span> to see them.
             </p>
@@ -215,8 +216,8 @@ import { constraintCircleClasses } from '@/explorer/nodeStyle'
           <div>
             <div class="text-sm font-bold text-slate-900">Constrained: ADDITIVE</div>
             <p class="text-xs text-slate-500 leading-relaxed">
-              Version range narrowed by an external constraint file (pip <code class="font-mono">-c</code>,
-              uv <code class="font-mono">constraint-dependencies</code>) without adding a direct dependency.
+              Version range narrowed by an external setting (uv
+              <code class="font-mono">constraint-dependencies</code>) without adding a direct dependency.
             </p>
           </div>
         </div>

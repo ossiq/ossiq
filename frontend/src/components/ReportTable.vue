@@ -238,6 +238,12 @@ function spdxUrl(spdxId: string): string {
                   data-testid="cutoff-held-fix-badge"
                 >fix held</span>
                 <span
+                  v-if="row.pkg.held"
+                  class="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-slate-200 text-slate-700"
+                  :title="`Held in .ossiq.yaml: ${row.pkg.held}`"
+                  data-testid="held-badge"
+                >held</span>
+                <span
                   v-if="row.pkg.is_private"
                   class="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-slate-200 text-slate-700"
                   title="Private: its name is kept off public services such as OSV, so its CVE count is not a clean result"

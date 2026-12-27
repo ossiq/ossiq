@@ -183,6 +183,7 @@ export function useD3Tree(options: UseD3TreeOptions) {
       source_level: d.data.source_level,
       policy_violations: d.data.policy_violations,
       cutoff_held_fix: d.data.cutoff_held_fix,
+      held: d.data.held,
       dependencies: d.data.dependencies,
       optional_dependencies: d.data.optional_dependencies,
     })

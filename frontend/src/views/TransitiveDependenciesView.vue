@@ -337,7 +337,7 @@ watch(registry, () => navReset())
               </div>
               <div class="flex items-center gap-2">
                 <span class="inline-block w-4 h-4 rounded-full shrink-0" style="background:#bbf7d0; outline:2px dotted #16a34a; outline-offset:-1px"></span>
-                <span><strong class="text-slate-800">Additive</strong> — external constraint file</span>
+                <span><strong class="text-slate-800">Additive</strong> — narrowed by uv <code>constraint-dependencies</code></span>
               </div>
               <div class="flex items-center gap-2">
                 <span class="inline-block w-4 h-4 rounded-full shrink-0" style="background:#fef3c7; outline:2px dotted #b45309; outline-offset:-1px"></span>

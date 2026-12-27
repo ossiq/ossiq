@@ -33,7 +33,7 @@ export const TREE_CONFIG = {
     ubcStroke: '#a16207',        // yellow-700  (legacy alias — same as narrowedStroke)
     narrowedFill: '#fef08a',     // yellow-200
     narrowedStroke: '#a16207',   // yellow-700
-    // Constrained: ADDITIVE (narrows range via constraints file)
+    // Constrained: ADDITIVE (narrows range via uv constraint-dependencies)
     constrainedFill: '#bbf7d0',  // green-200
     constrainedStroke: '#16a34a', // green-600
     // Constrained: OVERRIDE (forces version regardless of other requirements)

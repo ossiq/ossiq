@@ -294,6 +294,9 @@ const transitiveCVEGroups = computed<TransitiveCVEGroup[]>(() => {
               class="text-lg font-bold"
               :class="whatsNext ? (WHATS_NEXT_CLASS[whatsNext] ?? 'text-slate-700') : 'text-emerald-600'"
             >{{ whatsNext ?? 'Nothing to do' }}</p>
+            <p v-if="node.held" class="text-[11px] text-slate-500 leading-snug" data-testid="held-reason">
+              Held in .ossiq.yaml: {{ node.held }}
+            </p>
             <div class="grid grid-cols-3 gap-4">
               <div class="space-y-0.5">
                 <p class="text-[10px] font-bold text-slate-400 uppercase">Recommended</p>

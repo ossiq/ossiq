@@ -65,6 +65,8 @@ export interface DependencyNode {
   policy_violations?: string[]
   // The CVE fix the package manager's release cutoff refuses, and where to exempt it (schema 1.8+).
   cutoff_held_fix?: CutoffHeldFixExport | null
+  // Why .ossiq.yaml keeps the package where it is (schema 1.8+).
+  held?: string | null
   dependencies?: Record<string, DependencyNode>
   optional_dependencies?: Record<string, DependencyNode>
 }
@@ -140,6 +142,8 @@ export interface SelectedNodeDetail {
   policy_violations?: string[]
   // The CVE fix the package manager's release cutoff refuses, and where to exempt it (schema 1.8+).
   cutoff_held_fix?: CutoffHeldFixExport | null
+  // Why .ossiq.yaml keeps the package where it is (schema 1.8+).
+  held?: string | null
   dependencies?: Record<string, DependencyNode>
   optional_dependencies?: Record<string, DependencyNode>
 }

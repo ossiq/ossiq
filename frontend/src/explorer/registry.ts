@@ -65,6 +65,7 @@ export function buildPackageRegistry(report: OSSIQExportSchemaV18): PackageRegis
       source_level: pkg.source_level ?? null,
       policy_violations: pkg.policy_violations ?? [],
       cutoff_held_fix: pkg.cutoff_held_fix ?? null,
+      held: pkg.held ?? null,
       childEdges: new Map(),
     })
   }
@@ -141,6 +142,7 @@ export function buildPackageRegistry(report: OSSIQExportSchemaV18): PackageRegis
       source_level: pkg.source_level ?? null,
       policy_violations: pkg.policy_violations ?? [],
       cutoff_held_fix: pkg.cutoff_held_fix ?? null,
+      held: pkg.held ?? null,
       childRefs: [],
     })
   }
