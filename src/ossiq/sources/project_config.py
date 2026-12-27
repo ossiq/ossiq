@@ -15,6 +15,7 @@ from jsonschema.protocols import Validator
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from ossiq.adapters.package_managers.pnpm.writer import append_entry, dump_workspace, round_trip_yaml
+from ossiq.domain.common import CapReach
 from ossiq.domain.exceptions import InvalidPolicyFile
 from ossiq.domain.gate import GateConfig
 from ossiq.domain.naming import normalize_dist_name
@@ -126,6 +127,8 @@ class UpgradeConfig:
     limit: int | None = None
     test_command: str | None = None
     holds: tuple[ConfigHold, ...] = ()
+    raise_caps_to: CapReach | None = None
+    """How far a widened range's cap rises; None leaves it to the package manager's default."""
 
 
 def load_upgrade_config(project_path: Path) -> UpgradeConfig:
@@ -145,7 +148,13 @@ def load_upgrade_config(project_path: Path) -> UpgradeConfig:
         return UpgradeConfig()
     block = read_project_config(path).get("upgrade") or {}
     holds = tuple(ConfigHold(hold["package"], hold["reason"]) for hold in block.get("holds", ()))
-    return UpgradeConfig(limit=block.get("limit"), test_command=block.get("test-command"), holds=holds)
+    reach = block.get("raise-caps-to")
+    return UpgradeConfig(
+        limit=block.get("limit"),
+        test_command=block.get("test-command"),
+        holds=holds,
+        raise_caps_to=CapReach(reach) if reach else None,
+    )
 
 
 def append_hold(project_path: Path, hold: ConfigHold) -> Path:

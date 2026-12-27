@@ -83,6 +83,7 @@ HELP_ALLOW_PARTIAL = (
 
 IGNORE_REASON_NON_REGISTRY = "not on npm registry (git/URL source)"
 IGNORE_REASON_IGNORE_FLAG = "excluded via --ignore"
+IGNORE_REASON_UNRESOLVED = "without a lockfile, no published release can be matched to it"
 IGNORE_REASON_REGISTRY = "the registry did not return it: {cause}"
 
 # Why a registry refused every request, named from where its credential comes from. `{prefix}` is the
@@ -139,6 +140,12 @@ DEGRADE_REASON_LABELS: dict[DegradeReason, str] = {
 HELP_PIN_ALL = "Write exact ==version specifiers for every updated direct dependency."
 
 HELP_REWRITE_VERSIONS = "Include already-pinned (==x.y.z) dependencies in the plan and rewrite their pinned version."
+
+HELP_RAISE_CAPS_TO = (
+    "Where a declared range ends once a step has widened it: at the version picked, at the end of that version's "
+    "line, or before the next major. Overrides upgrade.raise-caps-to in .ossiq.yaml. Default: version on pip, "
+    "line elsewhere."
+)
 
 ARGS_HELP_CUTOFF_DATE = (
     "Treat versions published after this ISO date (e.g. 2026-05-01) as invisible. "
@@ -226,6 +233,7 @@ ERROR_OVERRIDE_SPEC_INVALID = (
 ERROR_OVERRIDE_DUPLICATE = "Conflicting --override values for `{package}`: specify each package only once."
 
 ERROR_OVERRIDE_IGNORE_CONFLICT = "Cannot both --override and --ignore the same package(s): {packages}."
+HELP_STATUS_HELD = "↳ held in .ossiq.yaml: {reason}"
 ERROR_PACKAGE_HELD = "{package} is held in .ossiq.yaml: {reason}. Delete its entry under upgrade.holds to move it."
 
 ERROR_OVERRIDE_UNKNOWN_PACKAGES = (
@@ -282,6 +290,9 @@ HELP_PLAN_HELD_BY_PEERS_HEADER = (
 
 HELP_PLAN_HELD_BY_POLICY_HEADER = (
     "Held by your supply-chain policy — newer versions exist, but the policy in .ossiq.yaml rules them out:"
+)
+HELP_PLAN_PINNED_TAGS_HEADER = (
+    "The first step also turns these tags into the installed version, so that pnpm can't move the packages:"
 )
 HELP_PLAN_HELD_BY_CONFIG_HEADER = "Held by .ossiq.yaml — delete the entry under upgrade.holds to release it:"
 
@@ -447,6 +458,7 @@ HELP_UPGRADE_ALL_CONFIRM = "Install {count} step{plural}, each tested and put ba
 HELP_UPGRADE_ALL_ACK_HEADER = (
     "These moves widen a declared range or carry a known break; going on agrees to them, at these versions only:"
 )
+HELP_UPGRADE_ALL_RANGES_HEADER = "The declared ranges they rewrite:"
 HELP_UPGRADE_ALL_NO_TESTS = "No test command is set: nothing will be tested, and every step that installs is kept."
 HELP_UPGRADE_ALL_KEEP = "Keep what was installed? Answering no puts every file back as it was at the start."
 HELP_DEPRECATED_ALIAS = "`{old}` is deprecated; use `{new}`, which takes the same options."

@@ -49,6 +49,7 @@ def move_payload(package: StepPackage) -> dict[str, Any]:
         "requires_constraint_widening": package.widens_constraint,
         "from": package.current,
         "to": package.target,
+        "range_changes": [{"from": change.declared, "to": change.written} for change in package.range_changes],
     }
 
 
@@ -127,6 +128,13 @@ def view_payload(view: UpgradeView) -> dict[str, Any]:
         if view.plan
         else [],
         "holds": [{"package": hold.package, "reason": hold.reason} for hold in view.plan.held_by_config]
+        if view.plan
+        else [],
+        "pinned_tags": [
+            {"package": name, "from": change.declared, "to": change.written}
+            for name, changes in view.plan.pinned_tags.items()
+            for change in changes
+        ]
         if view.plan
         else [],
         "open_cves": [dataclasses.asdict(cve) for cve in view.plan.open_cves] if view.plan else [],

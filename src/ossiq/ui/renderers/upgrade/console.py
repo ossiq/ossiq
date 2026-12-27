@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shlex
+from collections.abc import Iterable
 from typing import Any
 
 from rich.console import Console
@@ -14,7 +15,7 @@ from rich.rule import Rule
 from ossiq.domain.changelog import ChangelogStatus, RangeChangelog
 from ossiq.domain.common import Command, UserInterfaceType
 from ossiq.messages import HELP_UPGRADE_ACK_LEGEND, HELP_UPGRADE_OVERRIDES_STEP
-from ossiq.service.upgrade.models import CommandRun, StepPackage, StepStatus, UpgradeStep
+from ossiq.service.upgrade.models import DONE, CommandRun, StepPackage, StepStatus, UpgradeStep
 from ossiq.service.upgrade.view import Outcome, PackagePreview, StepPreview, UpgradeView
 from ossiq.settings import Settings
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
@@ -44,6 +45,20 @@ def without_front_matter(markdown: str) -> str:
 def move_text(package: StepPackage) -> str:
     """`name current → target`; a repair has no installed version, so it says it adds the package."""
     return f"{package.name} {'add' if package.is_repair else package.current} → {package.target}"
+
+
+def range_lines(packages: Iterable[StepPackage]) -> list[str]:
+    """`name  declared → written` for each range the packages' steps rewrite, in columns.
+
+    A package that two sections declare differently gets a line for each.
+    """
+    rows = [
+        (package.name, change.declared or "any version", change.written)
+        for package in packages
+        for change in package.range_changes
+    ]
+    names, declared = (max((len(row[column]) for row in rows), default=0) for column in (0, 1))
+    return [f"{name:<{names}}  {before:<{declared}} → {after}" for name, before, after in rows]
 
 
 def step_line(step: UpgradeStep, is_current: bool, show_status: bool = True) -> str:
@@ -91,6 +106,9 @@ class ConsoleUpgradeRenderer(AbstractUserInterfaceRenderer):
                 self.console.print(step_line(each, step is not None and each.number == step.number, show_status))
             if any(p.needs_ack for each in session.steps for p in each.packages):
                 self.console.print(f"\n  [dim]{HELP_UPGRADE_ACK_LEGEND}[/dim]")
+                ahead = [p for each in session.steps if each.status not in DONE for p in each.packages if p.needs_ack]
+                for line in range_lines(ahead):
+                    self.console.print(f"    {escape(line)}", highlight=False, soft_wrap=True)
             self.console.print()
         if view.message:
             self.console.print(f"  [{'yellow' if view.attention else 'bold'}]{escape(view.message)}[/]")

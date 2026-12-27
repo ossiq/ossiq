@@ -23,6 +23,7 @@ from ossiq.messages import (
     HELP_UPGRADE_ALL_CONFIRM,
     HELP_UPGRADE_ALL_KEEP,
     HELP_UPGRADE_ALL_NO_TESTS,
+    HELP_UPGRADE_ALL_RANGES_HEADER,
     HELP_UPGRADE_CUTOFF_HELD_FIX_PROMPT,
     HINT_UPGRADE_ALL_NEEDS_YES,
 )
@@ -37,7 +38,7 @@ from ossiq.service.upgrade.view import Outcome, UpgradeView
 from ossiq.settings import Settings
 from ossiq.ui.registry import get_renderer
 from ossiq.ui.renderers.impact_utils import format_cutoff
-from ossiq.ui.renderers.upgrade.console import move_text, step_line
+from ossiq.ui.renderers.upgrade.console import move_text, range_lines, step_line
 from ossiq.ui.system import is_interactive, show_error, show_scan_progress
 
 NEEDS_ATTENTION_EXIT = 3
@@ -322,6 +323,10 @@ def confirm_run(session: UpgradeSession) -> bool:
         typer.echo(HELP_UPGRADE_ALL_ACK_HEADER, err=True)
         for package in flagged:
             typer.echo(f"  {move_text(package)}", err=True)
+        if ranges := range_lines(flagged):
+            typer.echo(HELP_UPGRADE_ALL_RANGES_HEADER, err=True)
+            for line in ranges:
+                typer.echo(f"  {line}", err=True)
     if not session.test_command:
         typer.echo(HELP_UPGRADE_ALL_NO_TESTS, err=True)
     count = len(session.steps)

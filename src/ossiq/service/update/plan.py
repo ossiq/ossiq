@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 
-from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.common import CapReach, ProjectPackagesRegistry
 from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.policy import Policy
-from ossiq.domain.update_plan import ConfigHold, UpdatePlan
+from ossiq.domain.update_plan import UpdatePlan
 from ossiq.domain.version import PeerDependency
 from ossiq.service.completeness import check_security_data_complete
 from ossiq.service.install_passes import assign_install_passes
@@ -49,7 +50,7 @@ def build_update_plan(
     enforces_cooldown_on_install: bool = False,
     policy: Policy | None = None,
     past_cutoff: Callable[[str, str], datetime | None] | None = None,
-    holds: tuple[ConfigHold, ...] = (),
+    cap_reach: CapReach = CapReach.LINE,
 ) -> UpdatePlan:
     """Build an UpdatePlan from the scan's solver recommendations that differ from the installed versions.
 
@@ -81,13 +82,12 @@ def build_update_plan(
             waives the cooldown for is never held for it.
         past_cutoff: Looks up (package, version) and returns its publish instant when the package
             manager's release cutoff refuses it; marks forced entries the package manager must exempt.
-        holds: The project's `upgrade.holds`; those the scan reached are listed on the plan.
+        cap_reach: How far a widened range's cap rises; carried onto the plan for the writers.
     """
     plan = strategy or StrategyPlan(default=DEFAULT_STRATEGY)
     direct_records = scan_result.production_packages + scan_result.optional_packages
     all_records = direct_records + scan_result.transitive_packages
     installed_versions = {r.package_name: r.installed_version for r in all_records}
-    scanned_names = {normalize_dist_name(name) for name in installed_versions}
     direct = [
         entry_from_record(r, is_direct=True)
         for r in direct_records
@@ -123,6 +123,7 @@ def build_update_plan(
         direct_entries=direct,
         transitive_entries=transitive,
         pin_all=pin_all,
+        cap_reach=cap_reach,
         installed_versions=installed_versions,
         held_for_cooldown=held,
         cooldown_period=cooldown_period,
@@ -135,7 +136,7 @@ def build_update_plan(
         held_by_user_overrides=user_holds,
         held_by_peers=peer_holds(direct_records),
         held_by_policy=policy_holds(direct_records),
-        held_by_config=[hold for hold in holds if normalize_dist_name(hold.package) in scanned_names],
+        held_by_config=scan_result.holds,
         peer_repairs=list(scan_result.peer_repairs),
         unneeded_overrides=scan_result.unneeded_overrides,
         open_cves=open_cves(all_records, direct + transitive),
@@ -215,8 +216,7 @@ def plan_from_scan(
         published = parse_iso_datetime(release.published_date_iso) if release is not None else None
         return published if published is not None and not cutoff.admits(package_name, published, version) else None
 
-    holds = load_upgrade_config(Path(options.project_path)).holds
-    held = {normalize_dist_name(hold.package) for hold in holds}
+    held = {normalize_dist_name(hold.package) for hold in sources.holds}
     plan = build_update_plan(
         scan_result,
         sources.packages_manager.package_manager_type.name,
@@ -225,11 +225,14 @@ def plan_from_scan(
         strategy=StrategyPlan(default=options.update_strategy, overrides=dict(options.strategy_overrides)),
         # A hold beats an override the session already stored: `skip --hold` can come after `--override`.
         forced_overrides={n: v for n, v in options.overrides if normalize_dist_name(n) not in held},
-        holds=holds,
         rewrite_versions=options.rewrite_versions,
         peers_of=sources.packages_registry.package_version_peers,
         enforces_cooldown_on_install=sources.packages_manager.enforces_cooldown_on_install,
         policy=registry_policy(sources.policy, sources.packages_registry.package_registry),
         past_cutoff=past_cutoff,
+        cap_reach=options.raise_caps_to or sources.cap_reach,
     )
-    return sources, scan_result, plan
+    # Asked of the package manager that will write them, so what the plan shows is what a step does.
+    changes = dict(sources.packages_manager.range_changes(plan))
+    direct = [dataclasses.replace(e, range_changes=changes.pop(e.identity, ())) for e in plan.direct_entries]
+    return sources, scan_result, dataclasses.replace(plan, direct_entries=direct, pinned_tags=changes)

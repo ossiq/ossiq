@@ -13,6 +13,7 @@ from ossiq.commands.shared import (
     OverrideOption,
     PinAllOption,
     ProductionOption,
+    RaiseCapsToOption,
     RegistryTypeOption,
     RewriteVersionsOption,
     StrategyOverrideOption,
@@ -81,6 +82,7 @@ def upgrade_plan(
     rewrite_versions: RewriteVersionsOption = False,
     override: OverrideOption = None,
     allow_partial: AllowPartialOption = False,
+    raise_caps_to: RaiseCapsToOption = None,
     package: Annotated[str | None, typer.Option("--package", help=HELP_UPGRADE_PACKAGE)] = None,
     to: UpgradeToOption = None,
     output_format: UpgradeFormatOption = "console",
@@ -103,6 +105,7 @@ def upgrade_plan(
         rewrite_versions,
         override,
         allow_partial,
+        raise_caps_to,
     )
     with error_boundary(context.obj):
         command_upgrade_plan(context, options, output_format, to, package)
@@ -123,6 +126,7 @@ def upgrade_start(
     rewrite_versions: RewriteVersionsOption = False,
     override: OverrideOption = None,
     allow_partial: AllowPartialOption = False,
+    raise_caps_to: RaiseCapsToOption = None,
     package: Annotated[str | None, typer.Option("--package", help=HELP_UPGRADE_PACKAGE)] = None,
     limit: Annotated[int | None, typer.Option("--limit", min=1, help=HELP_UPGRADE_LIMIT)] = None,
     test_command: Annotated[str | None, typer.Option("--test-command", help=HELP_UPGRADE_TEST_COMMAND)] = None,
@@ -149,6 +153,7 @@ def upgrade_start(
         rewrite_versions,
         override,
         allow_partial,
+        raise_caps_to,
     )
     with error_boundary(context.obj):
         command_upgrade_start(
@@ -178,6 +183,7 @@ def upgrade_all(
     rewrite_versions: RewriteVersionsOption = False,
     override: OverrideOption = None,
     allow_partial: AllowPartialOption = False,
+    raise_caps_to: RaiseCapsToOption = None,
     package: Annotated[str | None, typer.Option("--package", help=HELP_UPGRADE_PACKAGE)] = None,
     limit: Annotated[int | None, typer.Option("--limit", min=1, help=HELP_UPGRADE_LIMIT)] = None,
     test_command: Annotated[str | None, typer.Option("--test-command", help=HELP_UPGRADE_TEST_COMMAND)] = None,
@@ -203,6 +209,7 @@ def upgrade_all(
         rewrite_versions,
         override,
         allow_partial,
+        raise_caps_to,
     )
     with error_boundary(context.obj):
         command_upgrade_all(

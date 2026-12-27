@@ -7,12 +7,13 @@ import abc
 from ossiq.adapters.api_epss import EpssApiFirstOrg
 from ossiq.adapters.api_interfaces import AbstractPackageManagerApi, AbstractPackageRegistryApi
 from ossiq.adapters.api_osv import CveApiOsv
-from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.common import CapReach, ProjectPackagesRegistry
 from ossiq.domain.gate import GateConfig
 from ossiq.domain.policy import Policy
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import PrivateNames
 from ossiq.domain.release_cutoff import ReleaseCutoff
+from ossiq.domain.update_plan import ConfigHold
 from ossiq.settings import Settings
 from ossiq.strategy.overrides import StrategyPlan
 
@@ -29,6 +30,10 @@ class AbstractProjectSources(abc.ABC):
     """Packages whose names stay off public services; a scan asks this before it sends any name out."""
     gate: GateConfig = GateConfig()
     """What the install gate blocks, warns about and lets through, read from the `.ossiq.yaml`."""
+    holds: tuple[ConfigHold, ...] = ()
+    """The packages `upgrade.holds` in the `.ossiq.yaml` keeps where they are, for the scan to name."""
+    cap_reach: CapReach = CapReach.LINE
+    """How far the cap of a widened range rises: `upgrade.raise-caps-to`, else the package manager's default."""
     project_path: str
     narrow_package_manager: ProjectPackagesRegistry | None
     packages_manager: AbstractPackageManagerApi

@@ -25,6 +25,7 @@ from ossiq.sources.project_config import (
     load_http_pool_size,
     load_private_names,
     load_project_policy,
+    load_upgrade_config,
 )
 from ossiq.strategy.overrides import StrategyPlan
 from ossiq.strategy.pyramid import DEFAULT_STRATEGY, PRERELEASE_TIERS
@@ -140,6 +141,9 @@ class ProjectSources(AbstractProjectSources):
         self.settings = packages_manager.settings
         self.private_names = load_private_names(config_path, self.settings)
         self.gate = load_gate_config(config_path)
+        upgrade_config = load_upgrade_config(Path(self.project_path))
+        self.holds = upgrade_config.holds
+        self.cap_reach = upgrade_config.raise_caps_to or packages_manager.default_cap_reach
         self.packages_registry = create_package_registry_api(
             packages_manager.package_manager_type.package_registry,
             self.settings,

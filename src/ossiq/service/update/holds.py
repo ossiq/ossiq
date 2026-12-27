@@ -39,16 +39,11 @@ def is_held_for_widening(entry: UpdateEntry, strategy: UpdateStrategy, *, rewrit
     `--override` entries (`is_forced`) and entries that a CVE or end-of-life motive escalated
     (`widening_authorized`) are never held, and neither is anything under `latest`, whose reach already
     includes widening. `rewrite_versions` also exempts `==x.y.z` pins, because widening them is the
-    flag's purpose, but not npm aliases, whose inner constraint can't be rewritten (as in
-    clamp_recommendations).
+    flag's purpose.
     """
     if entry.is_forced or not entry.widens_constraint:
         return False
-    if (
-        rewrite_versions
-        and entry.constraint_type == ConstraintType.PINNED
-        and not (entry.version_defined or "").startswith("npm:")
-    ):
+    if rewrite_versions and entry.constraint_type == ConstraintType.PINNED:
         return False
     return withholds_widening(strategy, entry.from_rung, entry.widening_authorized)
 

@@ -27,6 +27,7 @@ from ossiq.messages import (
     HELP_PLAN_OPEN_CVE_REASONS,
     HELP_PLAN_OPEN_CVES_HEADER,
     HELP_PLAN_OPEN_CVES_HINT,
+    HELP_PLAN_PINNED_TAGS_HEADER,
 )
 from ossiq.ui.renderers.impact_utils import (
     cutoff_fix_lines,
@@ -47,8 +48,9 @@ def new_dependency_impacts(plan: UpdatePlan) -> list[TransitiveImpact]:
 
 
 def render_plan_notes(console: Console, plan: UpdatePlan) -> None:
-    """Print the forced-version warning, the new dependencies, every hold and the higher-tier footer."""
+    """Print the forced-version warning, pinned tags, new dependencies, every hold and the higher-tier footer."""
     render_forced_warning(console, plan)
+    render_pinned_tags(console, plan)
     render_new_dependencies(console, plan)
     render_holds(console, plan)
     render_open_cves(console, plan)
@@ -95,6 +97,17 @@ def render_forced_warning(console: Console, plan: UpdatePlan) -> None:
     if any(entry.is_forced and not entry.is_aimed for entry in plan.all_entries):
         console.print(f"[yellow]{HELP_PLAN_FORCED_WARNING}[/yellow]")
         console.print()
+
+
+def render_pinned_tags(console: Console, plan: UpdatePlan) -> None:
+    """List the tags the first step rewrites for packages the plan does not move."""
+    if not plan.pinned_tags:
+        return
+    console.print(f"[yellow]{HELP_PLAN_PINNED_TAGS_HEADER}[/yellow]", soft_wrap=True)
+    for name, changes in plan.pinned_tags.items():
+        for change in changes:
+            console.print(escape(f"  {name}  {change.declared} → {change.written}"), highlight=False, soft_wrap=True)
+    console.print()
 
 
 def render_new_dependencies(console: Console, plan: UpdatePlan) -> None:

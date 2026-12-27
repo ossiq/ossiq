@@ -38,6 +38,7 @@ def step_package(entry: UpdateEntry, bump: Callable[[str, str], int]) -> StepPac
         needs_ack=entry.widens_constraint or entry.carries_known_break,
         widens_constraint=entry.widens_constraint,
         crosses_major=bump(entry.current_version, entry.recommended_version) >= VERSION_DIFF_MAJOR,
+        range_changes=entry.range_changes,
     )
 
 

@@ -11,6 +11,7 @@ from ossiq.commands.plan import (
     check_strategy_override_ignore_conflict,
     parse_override_specs,
 )
+from ossiq.domain.common import CapReach
 from ossiq.domain.exceptions import ApplicationError
 from ossiq.messages import (
     HELP_ALLOW_PARTIAL,
@@ -18,6 +19,7 @@ from ossiq.messages import (
     HELP_OVERRIDE_PACKAGE,
     HELP_PIN_ALL,
     HELP_PRODUCTION_ONLY,
+    HELP_RAISE_CAPS_TO,
     HELP_REGISTRY_TYPE,
     HELP_REWRITE_VERSIONS,
     HELP_STRATEGY_OVERRIDE,
@@ -47,6 +49,7 @@ ProductionOption = Annotated[bool, typer.Option("--production", help=HELP_PRODUC
 IgnoreOption = Annotated[list[str] | None, typer.Option("--ignore", "-i", help=HELP_IGNORE_PACKAGE)]
 PinAllOption = Annotated[bool, typer.Option("--pin-all", help=HELP_PIN_ALL)]
 RewriteVersionsOption = Annotated[bool, typer.Option("--rewrite-versions", help=HELP_REWRITE_VERSIONS)]
+RaiseCapsToOption = Annotated[CapReach | None, typer.Option("--raise-caps-to", help=HELP_RAISE_CAPS_TO)]
 OverrideOption = Annotated[list[str] | None, typer.Option("--override", help=HELP_OVERRIDE_PACKAGE)]
 AllowPartialOption = Annotated[bool, typer.Option("--allow-partial", help=HELP_ALLOW_PARTIAL)]
 
@@ -94,6 +97,7 @@ def plan_options(
     rewrite_versions: bool,
     override: list[str] | None,
     allow_partial: bool,
+    raise_caps_to: CapReach | None,
 ) -> PlanOptions:
     """Validate the flags every planning command shares and build the options they plan with.
 
@@ -119,6 +123,7 @@ def plan_options(
         rewrite_versions=rewrite_versions,
         overrides=overrides,
         allow_partial=allow_partial,
+        raise_caps_to=raise_caps_to,
     )
 
 

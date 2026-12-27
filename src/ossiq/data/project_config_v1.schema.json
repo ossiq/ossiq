@@ -25,6 +25,10 @@
           "type": "string",
           "minLength": 1
         },
+        "raise-caps-to": {
+          "description": "Where a declared range ends once a step has widened it: at the version picked, at the end of that version's line, or before the next major. The default is version on pip, which has no lockfile, and line everywhere else.",
+          "enum": ["version", "line", "major"]
+        },
         "holds": {
           "description": "Packages every upgrade plan leaves out until the entry is deleted. `upgrade skip --hold` adds one.",
           "type": "array",

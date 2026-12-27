@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from ossiq.domain.common import CapReach
 from ossiq.domain.exceptions import UpgradeSessionError
+from ossiq.domain.update_plan import RangeChange
 from ossiq.service.update.models import PlanOptions
 from ossiq.strategy.pyramid import UpdateStrategy
 
@@ -52,6 +54,8 @@ class StepPackage:
     """The target lies outside the declared range. Kept apart from `needs_ack`, which a known break sets too."""
     crosses_major: bool = False
     """The move changes the major version; set once by the queue, so no surface recomputes it."""
+    range_changes: tuple[RangeChange, ...] = ()
+    """The declared ranges the step rewrites; empty when they already admit the target."""
 
 
 @dataclass(frozen=True)
@@ -114,7 +118,15 @@ def run_from_dict(data: dict[str, Any] | None) -> CommandRun | None:
     return CommandRun(**data) if data else None
 
 
+def package_from_dict(data: dict[str, Any]) -> StepPackage:
+    package = StepPackage(**data)
+    # JSON gives back dicts; a session written before the field existed has none.
+    return dataclasses.replace(package, range_changes=tuple(RangeChange(**c) for c in data.get("range_changes", ())))
+
+
 def options_from_dict(data: dict[str, Any]) -> PlanOptions:
+    # A session written before the field existed has none.
+    reach = data.get("raise_caps_to")
     return PlanOptions(
         project_path=data["project_path"],
         registry_type=data["registry_type"],
@@ -128,6 +140,7 @@ def options_from_dict(data: dict[str, Any]) -> PlanOptions:
         rewrite_versions=data["rewrite_versions"],
         overrides=tuple((name, version) for name, version in data["overrides"]),
         allow_partial=data["allow_partial"],
+        raise_caps_to=CapReach(reach) if reach else None,
     )
 
 
@@ -148,7 +161,7 @@ def session_from_json(text: str) -> UpgradeSession:
             UpgradeStep(
                 number=step["number"],
                 status=StepStatus(step["status"]),
-                packages=tuple(StepPackage(**package) for package in step["packages"]),
+                packages=tuple(package_from_dict(package) for package in step["packages"]),
                 last_run=run_from_dict(step["last_run"]),
                 note=step["note"],
                 removes_overrides=tuple(step.get("removes_overrides", ())),
