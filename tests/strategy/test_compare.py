@@ -11,7 +11,13 @@ def compare(a: str, b: str) -> int:
 
 
 def verdict_for(target: str, recommended: str | None = "11.1.1", **flags: object):
-    kwargs: dict = {"is_deprecated": False, "is_yanked": False, "has_qualifying_cve": False, "breaking_change": None}
+    kwargs: dict = {
+        "is_deprecated": False,
+        "is_yanked": False,
+        "has_qualifying_cve": False,
+        "policy_violations": (),
+        "breaking_change": None,
+    }
     kwargs.update(flags)
     return compare_target(target, recommended, compare=compare, **kwargs)
 
@@ -45,6 +51,24 @@ def test_the_worst_problem_wins_but_every_problem_is_named():
 
     assert result.verdict == TargetVerdict.VULNERABLE
     assert len(result.reasons) == 2
+
+
+def test_a_target_the_policy_refuses_says_which_rules_it_breaks():
+    result = verdict_for("11.2.0", policy_violations=("trust downgrade", "no provenance"))
+
+    assert result.verdict == TargetVerdict.POLICY_VIOLATION
+    assert result.reasons == ("11.2.0 breaks your supply-chain policy: trust downgrade; no provenance",)
+    assert result.better_available == "11.1.1"
+
+
+def test_a_policy_violation_outranks_a_deprecation_but_not_a_cve():
+    refused = ("no provenance",)
+
+    deprecated = verdict_for("9.0.1", policy_violations=refused, is_deprecated=True)
+    vulnerable = verdict_for("9.0.1", policy_violations=refused, has_qualifying_cve=True)
+
+    assert deprecated.verdict == TargetVerdict.POLICY_VIOLATION
+    assert vulnerable.verdict == TargetVerdict.VULNERABLE
 
 
 def test_a_yanked_target_counts_as_deprecated():

@@ -1,5 +1,7 @@
 """The version diff between an installed package and a target."""
 
+from collections.abc import Mapping
+from functools import cmp_to_key
 from typing import Any
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
@@ -8,20 +10,42 @@ from ossiq.domain.packages_manager import PackageManagerCli
 from ossiq.domain.runtime import ENGINE_CONTEXT_KEY_BY_REGISTRY, EngineContext
 from ossiq.domain.version import PackageVersion
 from ossiq.risk.triage import is_exploitable
+from ossiq.service.agent.summaries import cve_summary
 from ossiq.service.package.models import PackageDetailResult
 from ossiq.service.project.breaking_changes import (
     compute_latest_compatible_major,
     esm_interop_note,
     module_system_label,
 )
-from ossiq.service.project.models import ScanRecord
+from ossiq.service.project.ladder import installable_releases
 from ossiq.solver.version_matchers import cve_affects_version, engine_compatibility
 from ossiq.strategy.compare import compare_target
 
 
-def target_has_qualifying_cve(record: ScanRecord, version: str) -> bool:
-    """Whether *version* is malicious or affected by an exploitable CVE, the installed version's or another."""
-    return any(is_exploitable(cve) and cve_affects_version(cve, version) for cve in record.known_advisories)
+def policy_refusals(
+    blocks: Mapping[str, tuple[str, ...]],
+    releases: list[PackageVersion],
+    registry: AbstractPackageRegistryApi,
+    installed: str,
+    target: str,
+) -> list[dict[str, Any]]:
+    """The stable releases after *installed*, up to *target*, that the supply-chain policy refuses.
+
+    Grouped by reason, because one rule can refuse every release of a package and an agent reads the whole payload.
+
+    Returns:
+        One entry per reason, with its versions from oldest to newest.
+    """
+    stable = [pv for pv in releases if pv.version in blocks and not pv.is_prerelease]
+    refused = [
+        pv.version
+        for pv in installable_releases(stable, registry, newer_than=installed)
+        if registry.compare_versions(pv.version, target) <= 0
+    ]
+    by_reason: dict[str, list[str]] = {}
+    for version in sorted(refused, key=cmp_to_key(registry.compare_versions)):
+        by_reason.setdefault("; ".join(blocks[version]), []).append(version)
+    return [{"reason": reason, "versions": versions} for reason, versions in by_reason.items()]
 
 
 def build_update_context(
@@ -77,14 +101,23 @@ def build_update_context(
     engine_key = ENGINE_CONTEXT_KEY_BY_REGISTRY.get(registry_enum)
     context_version = engine_context.versions.get(engine_key) if engine_key else None
 
+    known = record.known_advisories if record else detail.prospective_cves
+    cves = sorted((cve for cve in known if cve_affects_version(cve, to_version)), key=lambda cve: cve.id)
+    unchecked = f"the CVEs of {to_version} were not fully checked: OSV did not answer, or the package's name is private"
     comparison = compare_target(
         to_version,
         recommended,
         is_deprecated=bool(target_release and target_release.is_deprecated),
         is_yanked=bool(target_release and target_release.is_yanked),
-        has_qualifying_cve=bool(record) and target_has_qualifying_cve(record, to_version),
+        has_qualifying_cve=any(map(is_exploitable, cves)),
+        policy_violations=detail.policy_blocks.get(to_version, ()),
         breaking_change=breaking_change,
         compare=registry.compare_versions,
+    )
+    refusals = (
+        policy_refusals(detail.policy_blocks, releases, registry, record.installed_version, to_version)
+        if record
+        else []
     )
     note = (
         (record.compatibility.module_system_note if record else None)
@@ -105,10 +138,12 @@ def build_update_context(
         },
         "comparison": {
             "verdict": comparison.verdict.value,
-            "reasons": list(comparison.reasons),
+            "reasons": [*comparison.reasons, *([] if detail.advisories_checked else [unchecked])],
             "recommended_version": recommended,
             "better_available": comparison.better_available,
         },
+        # Null, not empty, when nobody could look: an empty list reads as a clean release.
+        "cves": [cve_summary(cve) for cve in cves] if cves or detail.advisories_checked else None,
         "breaking_change": breaking_change,
         **({"module_system_note": note} if note else {}),
         **({"held": record.held_reason} if record and record.held_reason else {}),
@@ -122,4 +157,5 @@ def build_update_context(
         "package_manager": package_manager,
         "package_manager_version": package_manager_version,
         "rejected_candidates": [{"version": rc.version, "reason": rc.reason} for rc in rejected_up_to_target],
+        **({"policy_refusals": refusals} if refusals else {}),
     }

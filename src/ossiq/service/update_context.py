@@ -67,7 +67,7 @@ def build_update_context_payload(
     )
     return diff_detail(
         sources,
-        fetch_prospective_detail(package_name, sources, sources.settings),
+        fetch_prospective_detail(package_name, sources, sources.settings, requested_version=target_version),
         package_name,
         target_version,
         engine_context=engine_context,
@@ -82,6 +82,7 @@ def update_context_from_scan(
     scan_result: ScanResult,
     package_name: str,
     target_version: str | None = None,
+    detail: PackageDetailResult | None = None,
 ) -> dict[str, Any]:
     """The `build_update_context_payload` diff for a project that is already scanned.
 
@@ -90,17 +91,21 @@ def update_context_from_scan(
         scan_result: The scan to read the installed package from.
         package_name: The package to diff, matched by alias or canonical name.
         target_version: The version to diff against; falls back to OSS IQ's own recommendation.
+        detail: The package's detail when the caller already built it for `target_version`.
 
     Returns:
         The same payload `build_update_context_payload` returns.
     """
-    all_records = scan_result.production_packages + scan_result.optional_packages + scan_result.transitive_packages
-    matched = [record for record in all_records if matches(record, package_name)]
-    detail = (
-        build_installed_detail(matched, scan_result, package_name, sources, sources.settings)
-        if matched
-        else fetch_prospective_detail(package_name, sources, sources.settings)
-    )
+    if detail is None:
+        records = scan_result.production_packages + scan_result.optional_packages + scan_result.transitive_packages
+        matched = [record for record in records if matches(record, package_name)]
+        detail = (
+            build_installed_detail(
+                matched, scan_result, package_name, sources, sources.settings, requested_version=target_version
+            )
+            if matched
+            else fetch_prospective_detail(package_name, sources, sources.settings, requested_version=target_version)
+        )
 
     return diff_detail(
         sources,

@@ -45,7 +45,7 @@ def build_preview(
                 detail = build_installed_detail(
                     matched, scan, package.name, sources, sources.settings, requested_version=package.target
                 )
-                context = update_context_from_scan(sources, scan, package.name, package.target)
+                context = update_context_from_scan(sources, scan, package.name, package.target, detail)
         if fetch_changelog and package in subjects and not changelog_withheld(sources.private_names, package):
             changelog = fetch_changelog(ecosystem, package)
         previews.append(

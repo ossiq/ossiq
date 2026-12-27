@@ -10,6 +10,8 @@ from __future__ import annotations
 import dataclasses
 import json
 
+import pytest
+
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
 from ossiq.adapters.api_pypi import PackageRegistryApiPypi
 from ossiq.domain.common import ConstraintType, CveDatabase
@@ -419,3 +421,119 @@ def test_a_target_inside_an_npm_advisory_range_is_judged_vulnerable():
 
     assert payload["comparison"]["verdict"] == "vulnerable"
     assert payload["comparison"]["better_available"] == "4.17.21"
+
+
+class TestATargetUnderAPolicy:
+    """chokidar on npm: 4.0.1 has provenance, 4.0.2 and 4.0.3 lost it, 5.0.0 has it again."""
+
+    DROPPED = "trust downgrade"
+    BLOCKS = {"4.0.2": (DROPPED,), "4.0.3": (DROPPED,), "4.1.0-rc.1": (DROPPED,), "3.0.0": ("no provenance",)}
+    RELEASES = ("3.0.0", "4.0.1", "4.0.2", "4.0.3", "4.1.0-rc.1", "5.0.0")
+
+    def payload(self, target: str, detail: PackageDetailResult | None = None, blocks=BLOCKS) -> dict:
+        # The scan keeps only the newest refusal of each rung.
+        newest = RejectedCandidate(version="4.0.3", reason=self.DROPPED, held_by_policy=True)
+        detail = detail or make_installed_detail(
+            make_record(name="chokidar", installed="4.0.1", rejected_candidates=[newest])
+        )
+        detail.policy_blocks = blocks
+        return build_update_context(
+            detail,
+            target_version=target,
+            releases=[dataclasses.replace(pv(v), is_prerelease="-" in v) for v in reversed(self.RELEASES)],
+            registry=NPM,
+            engine_context=EngineContext({}, EngineContextSource.NONE),
+            project_declares_esm=False,
+        )
+
+    @pytest.mark.parametrize("target", ["4.0.2", "4.0.3", "4.1.0-rc.1", "3.0.0"])
+    def test_a_refused_target_is_a_policy_violation(self, target: str) -> None:
+        comparison = self.payload(target)["comparison"]
+
+        assert comparison["verdict"] == "policy_violation"
+        assert comparison["reasons"] == [f"{target} breaks your supply-chain policy: {self.BLOCKS[target][0]}"]
+
+    @pytest.mark.parametrize(
+        ("target", "refused"), [("4.0.2", ["4.0.2"]), ("4.0.3", ["4.0.2", "4.0.3"]), ("5.0.0", ["4.0.2", "4.0.3"])]
+    )
+    def test_every_stable_release_refused_on_the_way_is_listed(self, target: str, refused: list[str]) -> None:
+        assert self.payload(target)["policy_refusals"] == [{"reason": self.DROPPED, "versions": refused}]
+
+    def test_a_clean_target_past_a_refused_one_is_not_a_violation(self) -> None:
+        assert self.payload("5.0.0")["comparison"]["verdict"] == "beyond_recommendation"
+
+    def test_releases_refused_for_different_reasons_are_listed_apart(self) -> None:
+        blocks = {"4.0.2": ("no provenance",), "4.0.3": (self.DROPPED, "no provenance")}
+
+        assert self.payload("5.0.0", blocks=blocks)["policy_refusals"] == [
+            {"reason": "no provenance", "versions": ["4.0.2"]},
+            {"reason": f"{self.DROPPED}; no provenance", "versions": ["4.0.3"]},
+        ]
+
+    def test_a_package_that_is_not_installed_is_judged_on_the_target_alone(self) -> None:
+        payload = self.payload("4.0.3", detail=make_prospective_detail("chokidar"))
+
+        assert payload["comparison"]["verdict"] == "policy_violation"
+        assert "policy_refusals" not in payload
+
+    def test_without_a_refusal_the_payload_does_not_mention_the_policy(self) -> None:
+        assert "policy_refusals" not in self.payload("5.0.0", blocks={})
+
+
+class TestTheTargetsOwnAdvisories:
+    def payload(self, *advisories: CVE, checked: bool = True, installed: bool = False) -> dict:
+        record = make_record(name="lodash", installed="4.18.1")
+        record.package_advisories = list(advisories)
+        detail = make_installed_detail(record) if installed else make_prospective_detail("lodash")
+        detail.prospective_cves = [] if installed else list(advisories)
+        detail.advisories_checked = checked
+        return build_update_context(
+            detail,
+            target_version="4.17.15",
+            releases=[pv("4.17.15"), pv("4.18.1")],
+            registry=NPM,
+            engine_context=EngineContext({}, EngineContextSource.NONE),
+            project_declares_esm=False,
+        )
+
+    def advisory(self, epss: float | None) -> CVE:
+        return CVE(
+            id="GHSA-1",
+            cve_ids=(),
+            source=CveDatabase.OSV,
+            package_name="lodash",
+            package_registry=NPM.package_registry,
+            summary="bad",
+            severity=Severity.HIGH,
+            affected_versions=(),
+            published=None,
+            link="https://example.test",
+            epss=epss,
+            affected_ranges=(AffectedRange(fixed="4.17.21"),),
+        )
+
+    @pytest.mark.parametrize("installed", [True, False])
+    def test_a_target_with_an_exploitable_cve_is_vulnerable_and_names_it(self, installed: bool) -> None:
+        payload = self.payload(self.advisory(0.2), installed=installed)
+
+        assert payload["comparison"]["verdict"] == "vulnerable"
+        assert [cve["id"] for cve in payload["cves"]] == ["GHSA-1"]
+
+    @pytest.mark.parametrize("installed", [True, False])
+    def test_a_cve_too_unlikely_to_be_exploited_is_listed_but_does_not_decide(self, installed: bool) -> None:
+        payload = self.payload(self.advisory(0.001), installed=installed)
+
+        assert payload["comparison"]["verdict"] == "beyond_recommendation"
+        assert [cve["id"] for cve in payload["cves"]] == ["GHSA-1"]
+
+    def test_no_cve_reads_as_an_empty_list(self) -> None:
+        payload = self.payload()
+
+        assert payload["cves"] == []
+        assert not any("not fully checked" in reason for reason in payload["comparison"]["reasons"])
+
+    def test_no_answer_is_null_and_said_not_an_empty_list(self) -> None:
+        payload = self.payload(checked=False)
+
+        assert payload["cves"] is None
+        assert any("were not fully checked" in reason for reason in payload["comparison"]["reasons"])

@@ -9,7 +9,7 @@ writer (`service.project.strategy.apply.apply_update_strategy`), and a second ta
 a second answer to the same question.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -18,7 +18,10 @@ class TargetVerdict(StrEnum):
     """How a proposed target compares, worst first."""
 
     VULNERABLE = "vulnerable"
-    """The target is itself affected by a qualifying CVE of the installed version."""
+    """The target is itself affected by a qualifying CVE."""
+
+    POLICY_VIOLATION = "policy_violation"
+    """The project's supply-chain policy refuses the target release."""
 
     DEPRECATED = "deprecated"
     """The maintainer deprecated or yanked the target release."""
@@ -53,6 +56,7 @@ def compare_target(
     is_deprecated: bool,
     is_yanked: bool,
     has_qualifying_cve: bool,
+    policy_violations: Sequence[str],
     breaking_change: str | None,
     compare: Callable[[str, str], int],
 ) -> TargetComparison:
@@ -68,6 +72,7 @@ def compare_target(
         is_yanked: The target release was yanked.
         has_qualifying_cve: The target is affected by a CVE at/above the EPSS noise floor, or an
             unscored one - the same rule the candidate ladder uses.
+        policy_violations: Why the supply-chain policy refuses the target; empty when it passes.
         breaking_change: The known break the target crosses, e.g. "ESM-only from 5.0.0".
         compare: Registry version ordering; negative when the first argument is older.
 
@@ -79,6 +84,9 @@ def compare_target(
     if has_qualifying_cve:
         problems.append(TargetVerdict.VULNERABLE)
         reasons.append(f"{target} is itself affected by a known CVE")
+    if policy_violations:
+        problems.append(TargetVerdict.POLICY_VIOLATION)
+        reasons.append(f"{target} breaks your supply-chain policy: {'; '.join(policy_violations)}")
     if is_deprecated or is_yanked:
         problems.append(TargetVerdict.DEPRECATED)
         reasons.append(f"{target} is {'yanked' if is_yanked else 'deprecated'} by its maintainer")

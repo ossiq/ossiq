@@ -143,9 +143,12 @@ TOOLS: list[dict[str, Any]] = [
             "(default: OSS IQ's own recommendation) — module-system/API breaking changes, engine "
             "(Node/Python) compatibility, and structural rejections along the way. `comparison.verdict` "
             "judges the target against OSS IQ's recommendation (recommended / suboptimal / breaking / "
-            "vulnerable / deprecated / beyond_recommendation) and `better_available` names the version "
-            "to take instead. Use before applying an update to a specific version, especially one that "
-            "isn't the recommended one. It changes nothing: to move an installed package, run "
+            "vulnerable / policy_violation / deprecated / beyond_recommendation) and `better_available` names "
+            "the version to take instead. `cves` lists the target's known CVEs, or is null when they could not be "
+            "checked. A target that breaks the supply-chain policy needs the user's decision, "
+            "whatever the verdict; `policy_refusals` lists the releases the policy refuses on the way. Use before "
+            "applying an update to a specific version, especially one that isn't the recommended one. It changes "
+            "nothing: to move an installed package, run "
             "`ossiq upgrade start --to <package>@<range>` (the ossiq-upgrade skill)."
         ),
         "inputSchema": {
