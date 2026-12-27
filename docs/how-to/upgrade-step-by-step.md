@@ -5,59 +5,77 @@ description: Step through your updates with ossiq upgrade. Preview each one, ins
 
 # Upgrade one package at a time
 
-Run `ossiq upgrade start`, and OSS IQ queues the updates `ossiq upgrade plan` lists as steps. Each step shows what
-changes, installs it and runs your tests. You then keep it, roll it back or skip it before the next
-step begins. A failing step stops one package, not the whole batch.
-To have OSS IQ decide every step for you, see [Upgrade your dependencies](../basics/upgrade.md).
+Run `ossiq upgrade start`, and OSS IQ queues the updates `ossiq upgrade plan` lists as steps. You see what
+each step changes, install it and run your tests. Then you decide whether it stays:
 
-`ossiq upgrade` works with npm, pnpm, uv and pip projects that have a `requirements.txt`. It does not
-commit anything, so commit between steps if you want a commit per package.
+```bash
+ossiq upgrade start --test-command "npm test"   # queue the steps
+ossiq upgrade apply                             # install and test
+ossiq upgrade continue                          # keep, show next
+ossiq upgrade finish                            # end, keep result
+```
 
-The session lives in a `.ossiq/` directory in the project. It holds `update-progress.json` and a copy
-of the manifest and lockfile from before each step, and it ignores itself, so `git add -A` skips it.
-Every command reads the session from there, so you can close the terminal and come back.
+Repeat `apply` and `continue` for each step. When the tests fail, you can fix your code, roll the step back
+or skip it, and the other steps still go ahead. To have OSS IQ decide every step for you, see
+[Upgrade your dependencies](../basics/upgrade.md).
+
+`ossiq upgrade` works with npm, pnpm and uv, and with pip projects that have a `requirements.txt`. It commits
+nothing, so commit between steps if you want one commit per package.
+
+You can close the terminal and come back, because the session lives in a `.ossiq/` directory in your project.
+Git ignores that directory. [It also holds the copies](../reference/commands.md#files-the-session-keeps) of
+your manifest and lockfile that a rollback restores.
 
 ## Start a session
 
-1. Start the session with the command that tests your project:
+1. Start with the command that tests your project:
 
    ```bash
    ossiq upgrade start --test-command "npm test"
    ```
 
-   OSS IQ runs the test command once before it changes anything. If that run fails, no session
-   starts, so a failure after a step always points at that step.
+   OSS IQ runs the tests once before it changes anything. If they already fail, no session starts, so a
+   later failure points at the step you installed.
 
 2. Read the queue it prints:
 
    ```text
-   ──────────────────────── OSS IQ — Upgrade: step 1 of 7 ─────────────────────────
-     ▶    1  lodash 4.17.15 → 4.18.1  PENDING
-          2  qs 6.10.1 → 6.17.1  PENDING
-          3  semver 7.3.5 → 7.8.6  PENDING
-          4  uuid 8.3.2 → 14.0.3  PENDING
-          5  dayjs 1.10.0 → 1.11.23  PENDING
-          6  chalk 4.0.0 → 6.0.1  PENDING
-          7  get-intrinsic 1.3.0 → 1.3.1  PENDING
-   ```
+     ▶    1  lodash 4.17.15 → 4.18.1 CVE ⚠  PENDING
+          2  qs 6.10.1 → 6.17.2 CVE ⚠  PENDING
+          3  get-intrinsic 1.3.0 → 1.3.1  PENDING
+          4  semver 7.3.5 → 7.8.6 CVE ⚠  PENDING
+          5  uuid 8.3.2 → 11.1.1 CVE ⚠  PENDING
 
-   When a step carries a `⚠`, the queue ends with the declared ranges those steps rewrite, old and new:
-
-   ```text
      ⚠ widens a declared range or carries a known break
-       appdirs  >=1.4,<=1.4.3 → >=1.4,<=1.4.4
-       toml     >=0.9,<0.10   → >=0.9,<0.11
+       lodash  4.17.15 → 4.18.1
+       qs      6.10.1  → 6.17.2
+       semver  7.3.5   → 7.8.6
+       uuid    8.3.2   → 11.1.1
    ```
 
-   [How a step is written](../recommendations/the-cycle.md#how-a-step-is-written) explains the new range.
+   | Mark | Meaning |
+   |---|---|
+   | `CVE` | The installed version has a known vulnerability |
+   | `⚠` | The step changes a range or an exact pin that leaves the new version out, or it moves to a version with a known break |
+   | `+1 more` | Another package moves in the same step |
+
+   The lines under `⚠` show what changes in your manifest.
+   [How a step is written](../recommendations/the-cycle.md#how-a-step-is-written) explains the new ranges.
+
+### What a step holds
 
 A step is one direct dependency plus the packages that must move with it. Those are the transitive
 copies it pulls in and the peers that only work together, such as `react` and `react-dom`.
 
-A transitive update that no direct dependency pulls in is its own step, right after the step of
-the direct dependency it sits under. A [peer repair](../reference/update-rules.md#peer-repairs-npm-and-pnpm)
-is a step of its own too, right after the first step that moves a package needing the peer. It lists
-no installed version, because it adds the peer to your manifest.
+Three other kinds of step can appear in the queue:
+
+- **A transitive update** that no direct update brings along. It usually comes right after the step of the
+  direct dependency it sits under.
+- **A [peer repair](../reference/update-rules.md#peer-repairs-npm-and-pnpm)**, which adds a missing peer to your
+  manifest. It comes right after the first step that moves a package needing the peer.
+- **A cleanup**, on npm and pnpm. It comes first, moves no package, and
+  [removes overrides](../reference/constraints.md#oss-iq-removes-its-own-overrides-once-nothing-needs-them) that
+  OSS IQ wrote and nothing needs any more.
 
 OSS IQ orders the steps by:
 
@@ -66,8 +84,10 @@ OSS IQ orders the steps by:
 3. Smaller version bumps before larger ones.
 4. Name.
 
-`start` accepts the options of [`upgrade plan`](../reference/commands.md#plan-and-apply), such as
-`--update-strategy latest`, and four of its own:
+### Choose what goes into the queue
+
+`start` takes every option of [`upgrade plan`](../reference/commands.md#plan-and-apply), such as
+`--update-strategy latest`. These options shape the session:
 
 | Option | Effect |
 |---|---|
@@ -76,84 +96,15 @@ OSS IQ orders the steps by:
 | `--package NAME` | Queue only the step of one direct dependency, at the version the plan picks |
 | `--to NAME@RANGE` | [Move one package to a version you need](#upgrade-one-package-to-a-version) |
 
-## See what a plan leaves open
-
-`upgrade plan` ends with *Still open after this plan*. It lists each advisory that the plan leaves in
-place, with one of three reasons:
-
-- Too unlikely to be exploited to move for.
-- A fix exists, and the plan does not take it.
-- No release fixes it.
-
-To take a fix, aim `--to` at a range that contains it.
-
-## Upgrade one package to a version
-
-When you need a feature from a newer release, aim `--to` at the range. The package can be one you
-declare or one that another package pulls in. `upgrade plan` shows the path first and changes nothing:
-
-```bash
-ossiq upgrade plan --to 'semver@^7'
-ossiq upgrade start --to 'semver@^7' --test-command "npm test"
-```
-
-OSS IQ picks the newest release in the range that isn't deprecated. It must also pass the cooldown, your
-[supply-chain policy](set-a-supply-chain-policy.md), your runtime and the package manager's own limits.
-
-Other packages move only where they must, all in one step:
-
-- Peers: the ones the new release needs, and the installed packages whose peer range rejects it.
-- Parents: a package whose range rejects the new version. OSS IQ takes its lowest release that accepts
-  it and passes the same filters, then checks that package's own parents the same way.
-- With uv, which installs one copy of each package, what the new releases require moves too.
-
-The manifest gets the exact versions, as `--override` writes them. A package you don't declare gets an
-override: `overrides` for npm and pnpm, `override-dependencies` for uv. OSS IQ doesn't check npm aliases
-as parents, or packages the scan leaves out, such as dev-only ones under `--production`.
-
-Before it shows the path, OSS IQ has your package manager resolve each step, lockfile only, and then
-puts your files back. Your installed packages don't change.
-
-For example, `debug@2.6.9` pins `ms` at `2.0.0`. Reaching `ms@^2.1` means moving `debug` across a major
-version, which the default tier refuses:
-
-```bash
-ossiq upgrade plan --to 'ms@^2.1'
-```
-
-```text
-  Reaching the target would move debug across a major version (2.6.9 → 3.2.7). Only 
---update-strategy latest or cutting-edge allows that for a package other than ms.
-```
-
-With `latest`, one step moves both:
-
-```bash
-ossiq upgrade plan --to 'ms@^2.1' --update-strategy latest
-```
-
-```text
-──────────────────────────────────── OSS IQ — Upgrade: planned ─────────────────────────────────────
-       1  debug 2.6.9 → 3.2.7 +1 more
-```
-
-`--to` answers `BLOCKED` (exit status 3) with what stands in the way, in these cases:
-
-- No release in the range passes the filters.
-- The package isn't installed (add it with `ossiq add`), or a package the path needs is [held](#hold-a-package-out-of-later-runs).
-- A needed release is older than the installed one.
-- A peer or a parent has no release that fits.
-- Under `security`, `deprecation` or `standard`, the path would move another package across a major
-  version. `--update-strategy latest` or `cutting-edge` allows it.
-- Your package manager refuses a step. The message holds its own error.
+`upgrade plan` takes `--package` and `--to` too, so you can preview the same step without starting a session.
 
 ## Read a step
 
-`start` also shows everything OSS IQ knows about the first update:
+After the queue, `start` prints what OSS IQ knows about the first step:
 
 - the row `status --full` prints for the package
 - the `info` report for the target version
-- the module-system and engine breaks
+- the module-system and engine breaks, under *What changes*
 - a summary of the changelog
 
 A package that moves with it gets its row too.
@@ -167,9 +118,12 @@ ossiq upgrade changelog
 Add `--web` to open the same range on [changelogiq.dev](https://changelogiq.dev) in your browser.
 
 The changelogs come from changelog IQ. OSS IQ sends it the ecosystem, the package name and the two
-versions. The first request for a range can take a while, because the service writes the changelog then.
-OSS IQ waits and reports progress on stderr. When the service is unreachable, the step shows "Not
-available" with the web link, and nothing else changes.
+versions. A [private package](../private-registries/limits.md#what-a-private-package-doesnt-get) has no changelog, because
+OSS IQ keeps its name to itself.
+
+The first request for a range can take a while, because the service writes the changelog then. OSS IQ
+waits up to 15 minutes and reports progress on stderr. If no changelog arrives, the step shows "Not
+available" with the web link, and you can still install it.
 
 ## Apply a step and test it
 
@@ -185,8 +139,8 @@ available" with the web link, and nothing else changes.
 2. Check the result:
 
    ```text
-     ▶ ●  1  lodash 4.17.15 → 4.18.1  AWAITING_REVIEW
-
+     ▶ ●  1  lodash 4.17.15 → 4.18.1 CVE ⚠  AWAITING_REVIEW
+   ...
      Installed. The tests passed.
 
      Next
@@ -206,13 +160,17 @@ available" with the web link, and nothing else changes.
 
 Without a test command, `apply` stops at "Installed. No test command is set, so nothing was checked."
 
+If your package manager refuses the install, OSS IQ puts your files back, shows the error and exits with
+status 3. The step is still `PENDING`, so you can skip it or try again.
+
 ## Fix a step whose tests fail
 
-A failing step exits with status 3 and waits in `AWAITING_REFACTOR`:
+A failing step exits with status 3 and waits in `AWAITING_REFACTOR`. Here, `chalk` 6 breaks a project that
+loads it with `require()`:
 
 ```text
-  ▶ ✗  6  chalk 4.0.0 → 6.0.1  AWAITING_REFACTOR
-
+  ▶ ✗  1  chalk 4.0.0 → 6.0.1 ⚠  AWAITING_REFACTOR
+...
   Installed, but the tests failed (exit 1).
 
   Test command exited with 1. Last output:
@@ -220,31 +178,16 @@ A failing step exits with status 3 and waits in `AWAITING_REFACTOR`:
                               ^
 
     TypeError: chalk.bold is not a function
-  ...
+...
 ```
 
-`continue` and `finish` refuse until the tests pass. You have three choices:
+`continue` and `finish` refuse until the tests pass. Pick what to do with the step:
 
-- **Fix the code, then run the tests again.** Repeat as often as you need, by hand or with a
-  coding agent:
-
-  ```bash
-  ossiq upgrade test
-  ```
-
-  Once they pass, run `ossiq upgrade continue`.
-
-- **Roll the step back** to its preview, and decide again:
-
-  ```bash
-  ossiq upgrade rollback
-  ```
-
-- **Skip the step** with a reason, which rolls it back first:
-
-  ```bash
-  ossiq upgrade skip --reason "chalk 6 needs ESM"
-  ```
+| To | Run |
+|---|---|
+| Fix your code and test again, as often as you need | `ossiq upgrade test`, then `ossiq upgrade continue` once the tests pass |
+| Undo the step and decide again | `ossiq upgrade rollback` |
+| Undo the step and leave it out | `ossiq upgrade skip --reason "chalk 6 is ESM-only"` |
 
 A rollback puts the manifest and lockfile back and reinstalls from them. It does not touch your
 code. Code you changed to fit the new version stays in your working tree, so revert it with git.
@@ -253,12 +196,137 @@ code. Code you changed to fit the new version stays in your working tree, so rev
 
 | Command | Effect |
 |---|---|
-| `ossiq upgrade finish` | Ends the session and keeps what is installed. An applied step whose tests pass counts as kept. It refuses while the tests fail |
+| `ossiq upgrade finish` | Ends the session and keeps what is installed, including a step you applied but didn't `continue`. It refuses while the tests fail or a step is unfinished |
 | `ossiq upgrade abort` | Puts the manifest and lockfile back as they were at `start`, reinstalls, and ends the session |
 
-After you keep or skip the last step the session stays open, so `abort` can still put back
-everything since `start`. Run `finish` to keep the result, or `abort` to undo it. Only those two end
-the session.
+After you keep or skip the last step, the session stays open, so `abort` can still undo everything
+since `start`. Run `finish` to keep the result. Only those two commands end the session.
+
+## Upgrade one package to a version
+
+When you need a feature from a newer release, name the package and a range with `--to`. The package can be one
+you declare or one that another package pulls in. `upgrade plan` shows the path first and changes nothing:
+
+```bash
+ossiq upgrade plan --to 'semver@^7'
+ossiq upgrade start --to 'semver@^7' --test-command "npm test"
+```
+
+OSS IQ picks the newest stable release in the range that passes these checks:
+
+- The release isn't deprecated or malicious.
+- It passes the cooldown and your [supply-chain policy](set-a-supply-chain-policy.md).
+- It runs on your runtime, and your package manager's own limits allow it.
+
+A release with no exploitable CVE wins over a newer one that has one. A CVE counts as exploitable when its EPSS
+score is 0.005 or more, or when it has no score.
+
+The manifest gets the exact version, even where you declared a range: with `--to 'semver@~7.5.0'`, `^7.3.5`
+becomes `7.5.4`. A package you don't declare gets an override: `overrides` for npm and pnpm,
+`override-dependencies` for uv. On pip, `--to` moves only packages listed in your `requirements.txt`.
+
+### What moves with it
+
+Other packages move only where they must, all in one step:
+
+- **Peers:** the ones the new release needs, and the installed packages whose peer range rejects it.
+- **Parents:** a package whose range rejects the new version moves to its lowest release that accepts it and
+  passes the same checks. OSS IQ then checks that package's own parents the same way. On npm and pnpm, this
+  applies only when you don't declare the target yourself. When you do, its parents keep their own copy.
+- **Requirements, with uv and pip:** what the new releases require, because these install one copy of each
+  package.
+
+OSS IQ doesn't check npm aliases as parents, or packages the scan leaves out, such as dev-only ones
+under `--production`.
+
+Before it shows the path, OSS IQ has your package manager resolve each step without installing it, and then
+puts your files back.
+
+For example, `debug@2.6.9` pins `ms` at `2.0.0`. Reaching `ms@^2.1` means moving `debug` across a major
+version, which the default tier refuses:
+
+```bash
+ossiq upgrade plan --to 'ms@^2.1'
+```
+
+```text
+  Reaching the target would move debug across a major version (2.6.9 → 3.2.7). Only
+--update-strategy latest or cutting-edge allows that for a package other than ms.
+```
+
+With `latest`, one step moves both:
+
+```bash
+ossiq upgrade plan --to 'ms@^2.1' --update-strategy latest
+```
+
+```text
+       1  debug 2.6.9 → 3.2.7 +1 more
+```
+
+### When the answer is `BLOCKED`
+
+When no path exists, OSS IQ answers `BLOCKED`, says what stands in the way and exits with status 3:
+
+| What stands in the way | What you can do |
+|---|---|
+| No release in the range passes the checks | Try a wider range, or [resolve the block](resolve-blocked-updates.md) |
+| The package isn't installed | Add it with `ossiq add` |
+| The package, or one the path needs, is [held](#hold-a-package-out-of-later-runs) | Delete the hold |
+| The newest usable release is older than the installed one | Aim at a newer range |
+| A peer or a parent has no release that fits | Try a wider range |
+| The path moves another package across a major version | Add `--update-strategy latest`. The package you name can cross one at any tier |
+| Your package manager refuses a step | Read its error, which the message quotes |
+
+A range that matches no release at all, such as `semver@^99`, is an error with exit status 1.
+
+## See what a plan leaves open
+
+`upgrade plan` and `upgrade start` list the advisories that the plan doesn't fix, and why:
+
+```text
+Still open after this plan — 2 advisories:
+  semver 7.3.5  GHSA-c2qf-rxjj-qqgw HIGH EPSS 0.0276, fixed in 7.5.2 — the plan does not take the fix
+  semver 7.3.5  GHSA-rfgr-cjwv-66j6 MEDIUM EPSS 0.0031, fixed in 7.8.6 — too unlikely to be exploited to move for
+```
+
+| Reason | Meaning |
+|---|---|
+| "too unlikely to be exploited to move for" | The EPSS score is under 0.005 |
+| "the plan does not take the fix" | A fix exists, but something keeps it out, such as a hold, the tier or `--package` |
+| "no fixed release" | No newer release fixes it |
+
+To take a fix, aim [`--to`](#upgrade-one-package-to-a-version) at a range that contains it.
+
+## Hold a package out of later runs
+
+`skip` leaves a step out of this session only. Add `--hold` to keep its package out of every later
+run:
+
+```bash
+ossiq upgrade skip --reason "chalk 6 is ESM-only" --hold
+```
+
+OSS IQ writes the package and the reason to the `.ossiq.yaml` that covers the project, which can be in a parent
+directory. It keeps your comments, and creates the file when there is none:
+
+```yaml
+# .ossiq.yaml
+version: 1
+upgrade:
+  holds:
+    - package: chalk
+      reason: chalk 6 is ESM-only
+```
+
+Commit the file so your team gets the hold. `--hold` needs `--reason`, because later runs show it:
+
+- `upgrade plan`, `upgrade start` and `upgrade all` list the package under *Held by .ossiq.yaml* and leave
+  it where it is.
+- `status` and `info` still show the newer version, with `↳ held in .ossiq.yaml: <reason>`. *What's Next*
+  reads `Held`, unless a more urgent label applies, such as `Check for the Fix` or `Find alternative`.
+
+To release the package, delete its entry.
 
 ## Run every step without stopping
 
@@ -268,125 +336,106 @@ the session.
 
 Each step ends with a status, and a skipped step has a note that says why:
 
-| What happens | The step ends |
+| What happens | How the step ends |
 |---|---|
-| The tests pass | `COMPLETED`, and the run moves on |
-| The tests fail | Rolled back and `SKIPPED`, with the note "tests failed (exit 1); rolled back" |
-| The package manager refuses the install | Rolled back and `SKIPPED`, with the note "install refused: ..." |
-| Planning again adds a move you did not agree to | `SKIPPED` with a note, and nothing is installed |
-| An earlier step already moved the package | `SKIPPED` with the note "no longer recommended". Installing `vue` often moves the packages under it |
+| The tests pass | `COMPLETED` |
+| The tests fail | Rolled back and `SKIPPED`: "tests failed (exit 1); rolled back" |
+| The package manager refuses the install | Rolled back and `SKIPPED`: "install refused: ..." |
+| Planning again adds a move you did not agree to | `SKIPPED` before anything is installed. The note names the move |
+| An earlier step already moved the package | `SKIPPED`: "no longer recommended". This doesn't count as a failure |
 
-After a run, read the notes of the skipped steps. Then step through them with
-`ossiq upgrade start --package NAME`, or leave them out.
+After the run, read the notes of the skipped steps. Then run `ossiq upgrade start` to go through what is left, or
+`ossiq upgrade start --package NAME` for one direct dependency.
 
 ### When planning again changes a step
 
-OSS IQ plans again before every step after the first. A release can appear while the run goes, and
-an earlier step can change what a later one needs. The rule is:
+OSS IQ plans again before every step after the first. A release can appear during the run, and an earlier step
+can change what a later one needs. Two rules apply:
 
-- **It takes the new versions.** A later patch release, or a newer version of a package without `⚠`,
-  is installed without asking.
-- **It skips the step when the new plan adds a move you did not agree to.** The first question names
-  every `⚠` move with the version it will install. The step is skipped, with a note, when planning
-  again adds another `⚠` move, or moves one of them to a different version. The note names the move.
-- **It skips a step that nothing recommends any more**, with the note "no longer recommended". That
-  happens when an earlier step already moved its packages, and it does not count as a failure.
+- **It installs new versions without asking**, such as a later patch release.
+- **It skips a step that needs a new agreement from you.** Before the run, OSS IQ names every `⚠` move and its
+  version. If planning again adds a `⚠` move or changes the version of one, OSS IQ skips that step.
 
-A `⚠` move widens the declared range of a package (`^4.0.0` becomes `^5.0.0`) or goes to a version
-with a known break. Both need your agreement, which is why a changed one is never installed unseen.
-The summary at the end of the run lists each skipped step with its note. Run `ossiq upgrade all` again to see what is left.
+Run `ossiq upgrade all` again to see what is left.
 
 ### Stop or interrupt a run
 
-Press Ctrl-C, or lose the terminal, and the session stays in `.ossiq/`. `ossiq upgrade status` shows
-it, with the step that was running still `PENDING`. Run `ossiq upgrade abort` to put everything back
-as it was at the start, or `ossiq upgrade finish` to keep what is installed.
+If you press Ctrl-C or lose the terminal, the session stays in `.ossiq/`. `ossiq upgrade status` shows how far
+the running step got:
 
-A run also stops when the package manager fails where a step cannot be put back. It prints "The run
-stopped at step N", exits with status 3, and leaves the session. The project files are as they were
-before that step, but the installed packages might not match them. Fix the cause (a registry that is
-down, no network), then run `ossiq upgrade abort`.
+| State | What it means | What to run |
+|---|---|---|
+| `AWAITING_TEST` | The step is installed, but its tests didn't finish | `ossiq upgrade test`, then `continue` once they pass |
+| `INTERRUPTED` | The install or the rollback didn't finish, so the packages may be half installed | `ossiq upgrade rollback`, then `apply` to try again |
 
-## Hold a package out of later runs
+You can also leave the step out with `skip`. `continue` and `finish` refuse a step in either state. To put
+everything back as it was at the start, run `ossiq upgrade abort`.
 
-`skip` leaves a step out of this session only. Add `--hold` to keep its package out of every later
-run:
+Interrupting `ossiq upgrade apply` leaves the step in the same states.
 
-```bash
-ossiq upgrade skip --reason "the new major breaks our parser" --hold
-```
-
-OSS IQ writes the package and the reason to `.ossiq.yaml`, keeping your comments, and creates the file
-when there is none:
-
-```yaml
-# .ossiq.yaml
-version: 1
-upgrade:
-  holds:
-    - package: semver
-      reason: the new major breaks our parser
-```
-
-Every `upgrade plan`, `upgrade start` and `upgrade all` then lists it under *Held by .ossiq.yaml* and leaves it where it is.
-`status` and `info` still show the newer version, with `↳ held in .ossiq.yaml: <reason>`. *What's Next* reads
-`Held`, unless a CVE, policy or deprecation label wins. Delete the entry to release it. `--hold` needs `--reason`. Commit the file so your team gets the hold.
+A run also stops when the package manager fails and OSS IQ can't put the step back. It prints "The run
+stopped at step N", exits with status 3 and leaves that step `INTERRUPTED`. Your manifest and lockfile are as
+they were before the step, but the installed packages might not match them. Fix the cause, such as a registry
+that is down. Then run `ossiq upgrade rollback` to try the step again, or `ossiq upgrade abort` to undo the
+whole run.
 
 ## Work from a menu
 
-Add `--interactive` to `start`, `continue` or `status`, and OSS IQ asks which action to take after
-each step, offering only the actions the step allows:
+Add `--interactive` to `start`, `continue` or `status`, and OSS IQ asks for the next action after each step. It
+offers only what the step allows:
 
 ```text
-  a apply   c changelog   w web   s skip   f finish   x abort   q quit
+  c changelog   a apply   s skip   f finish   x abort   w web   q quit
+Choose: a
+  t test   r rollback   n next step   s skip   f finish   x abort   q quit
 Choose:
 ```
 
-Each key runs the subcommand with the same name, `n` (next step) runs `continue`, and `w` opens the
-changelog on the web. `q` leaves the session as it is. Run `ossiq upgrade continue --interactive`
-to pick it up again. On a step you have not applied yet, `continue` shows it without changing
-anything.
+Each key runs the subcommand of the same name, with three exceptions:
+
+| Key | What it does |
+|---|---|
+| `n` | Runs `continue` |
+| `w` | Opens the changelog in your browser |
+| `q` | Leaves the session as it is. `ossiq upgrade continue --interactive` picks it up again |
 
 ## Let a coding agent drive
 
-Every subcommand takes `--format agent` and prints one JSON document on stdout. Output from npm,
-uv and your test command goes to stderr, so stdout stays valid JSON.
+Add `--format agent` to any subcommand, and it prints one JSON document on stdout. Output from npm,
+uv and your test command goes to stderr. An error goes to stderr too, and leaves stdout empty, so check the
+exit status first:
 
 | Exit status | Meaning |
 |---|---|
 | `0` | The command did what you asked |
 | `1` | An error stopped it. See [Troubleshoot a session](#troubleshoot-a-session) |
-| `3` | The step needs attention: the tests failed, the install was refused, or the versions to install changed. For `upgrade all`, a step was skipped or the run stopped |
+| `3` | The step needs attention, or `--to` is `BLOCKED`. `message` says why. For `upgrade all`, a step failed or needs your review, or the run stopped |
 
 The loop for an agent:
 
-1. `ossiq upgrade start --format agent --test-command "npm test"`, then read `step.packages`. Each
-   package has `from`, `to`, `cves` and the flags `is_security`, `needs_ack`, `crosses_major` and
-   `requires_constraint_widening`. `range_changes` lists each declared range the step rewrites, as `from`
-   and `to`. It is empty when the manifest stays as it is. `pinned_tags` in the output of
-   `upgrade plan` lists the tags, such as `latest`, that the first step replaces with the installed version on
-   [pnpm projects](../reference/npm-and-pnpm.md#what-upgrade-and-add-write-and-run). A direct package also has `breaking_change`, `engine_compatible`
-   and a `changelog` summary: `risk_level`, `breaking_change` and `migration_guides`.
-2. `ossiq upgrade apply --format agent`.
-3. On exit status 3, read `step.last_test.output_tail`, fix the code, and run
-   `ossiq upgrade test --format agent` until it exits 0.
-4. `ossiq upgrade continue --format agent`.
-5. `rollback` or `skip` when the fix isn't worth it. The `commands` field lists the subcommands
-   that make sense next.
+1. Run `ossiq upgrade start --format agent --test-command "npm test"`. Read `step.packages`: what moves, its CVEs
+   and what might break. [Upgrade sessions](../reference/export-and-agent-format.md#upgrade-sessions) lists the
+   fields.
+2. Run `ossiq upgrade apply --format agent`.
+3. On exit status 3, read `step.status`:
+   - `AWAITING_REFACTOR`: the tests failed. Read `step.last_test.output_tail`, fix the code, and run
+     `ossiq upgrade test --format agent` until it exits 0.
+   - `PENDING`: nothing was installed. The versions changed since the preview, or the package manager refused
+     the install. `message` says which.
+4. Run `ossiq upgrade continue --format agent`, and go back to step 2.
+5. Run `rollback` or `skip` when the fix isn't worth it. `commands` lists the subcommands that make sense next.
+6. When `outcome` is `COMPLETED`, run `ossiq upgrade finish --format agent`.
 
-`outcome` is `IN_PROGRESS` while a step is open and `COMPLETED` once you have kept or skipped every step.
-The session ends as `FINISHED` or `ABORTED`. `NOTHING_TO_DO` means the plan is empty.
-`ossiq upgrade changelog --format agent` adds the breaking items (`changelogs[].breaking`) and the
-whole changelog (`changelogs[].markdown`).
+If something cuts a command off, such as a shell timeout, make sure it is no longer running. Then run
+`ossiq upgrade status --format agent`. When `step.status` is `AWAITING_TEST`, run `test`. When it is
+`INTERRUPTED`, run `rollback`, then `apply` again.
 
-Every document starts with `schema_version`, which is `1`. `steps` lists the whole queue only in
-the output of `plan` and `status`; elsewhere it is `null`, and `session.pending` counts the steps
-left. The `ossiq-upgrade` and `ossiq-security` skills teach Claude Code, Codex and Copilot this loop,
-with a commit per step: see [Work with a coding agent](work-with-a-coding-agent.md#the-session-loop).
+The `ossiq-upgrade` and `ossiq-security` skills teach Claude Code, Codex and Copilot this loop, with a commit
+per step. See [Work with a coding agent](work-with-a-coding-agent.md#the-session-loop).
 
 ## Set defaults for the project
 
-Put the test command and a step limit in the project's `.ossiq.yaml`, and `start` uses them unless
+Put the test command and a step limit in the project's `.ossiq.yaml`. `start` and `all` use them unless
 a flag says otherwise:
 
 ```yaml
@@ -397,8 +446,9 @@ upgrade:
   test-command: "npm test"
 ```
 
-The command runs in your shell, from the project directory, so commit it only if everyone who
-runs `ossiq upgrade` should run it. See [Project policy file](../reference/configuration.md#project-policy-file).
+OSS IQ runs the command with `/bin/sh` on macOS and Linux, from the project directory. Commit it only if
+everyone who runs `ossiq upgrade` should run it. See
+[Project policy file](../reference/configuration.md#project-policy-file).
 
 (troubleshoot-a-session)=
 ## Troubleshoot a session
@@ -415,8 +465,8 @@ those tests first, or start without `--test-command`.
 
 ### "`ossiq upgrade` does not support ... projects yet."
 
-Only npm, pnpm, uv and pip projects with a `requirements.txt` can step through updates. A project
-with a `pylock.toml` is scanned, but `plan`, `start` and `all` refuse it.
+Only npm, pnpm, uv, and pip with a `requirements.txt` can step through updates. OSS IQ scans a project
+with a `pylock.toml`, but `plan`, `start` and `all` refuse it.
 
 ### "`upgrade all` asks before it starts, and nobody can answer here."
 
@@ -426,7 +476,7 @@ passed `--format agent`. Add `--yes` to run without asking.
 ### "The versions to install changed since the preview."
 
 A newer release appeared between the preview and `apply`, and the step now shows the new versions.
-If the new versions only install with another package's update, that package joins this step too.
+If they only install with another package's update, that package joins this step too.
 Read them, then run `ossiq upgrade apply` again.
 
 ### "No upgrade session in this project."
@@ -436,6 +486,9 @@ directory you started in.
 
 ### "The session file is unreadable"
 
-Someone edited the file in `.ossiq/`, or another OSS IQ version wrote it. Run `ossiq upgrade abort` with
-the version that started the session, or delete `.ossiq/` to forget it. Deleting it leaves the project
-files as they are now.
+Someone edited `.ossiq/update-progress.json`, or another OSS IQ version wrote it. `ossiq upgrade abort` can't
+read the file either, unless you run the version that started the session. To recover without it:
+
+1. To undo the session, copy the files in `.ossiq/snapshots/start/` back to your project and reinstall. To keep
+   what is installed, skip this step.
+2. Delete `.ossiq/`.

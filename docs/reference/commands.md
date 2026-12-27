@@ -141,8 +141,9 @@ ossiq update-context [OPTIONS] PACKAGE_NAME [PROJECT_PATH]
 ```
 
 Compares the installed version of a package with a target version you name, which need not be
-the one OSS IQ recommends. It reports module-system breaks, engine compatibility and rejected
-releases along the way, as JSON in the
+the one OSS IQ recommends. It reports the target's CVEs and the
+[policy](../how-to/set-a-supply-chain-policy.md) rules it breaks. It also reports module-system breaks, engine
+compatibility and rejected releases along the way. The output is JSON in the
 [agent format](export-and-agent-format.md#update-context-comparison).
 
 | Option | Description |
@@ -262,7 +263,7 @@ stdout, and npm, uv and the test command write to stderr instead.
 | `--package NAME` | `plan`, `start`, `all` | Queue only the step of one direct dependency |
 | `--to NAME@RANGE` | `plan`, `start`, `all` | [Move one installed package into a version range](../how-to/upgrade-step-by-step.md#upgrade-one-package-to-a-version), direct or not, with what has to move with it. Not with `--package` |
 | `--yes`, `-y` | `all` | Do not ask before starting, and end the session when the run is over, keeping what was upgraded |
-| `--interactive` | `start`, `status` | Carry on as a menu. Needs `--format console` |
+| `--interactive` | `start`, `status`, `continue` | Carry on as a menu. Needs `--format console` |
 | `--show-progress` | `plan`, `start`, `all`, `status`, `continue`, `skip`, `apply`, `rollback` | Draw the step list while the project is scanned. Without it, `upgrade` draws one spinner line, because it scans again after every step. Beats `--silent` |
 | `--web` | `changelog` | Open the changelog on changelogiq.dev instead of printing it |
 | `--reason TEXT` | `skip` | Why the step is skipped. The session keeps it |
@@ -306,13 +307,14 @@ The test command is optional. Without one, every step that installs is kept, and
 | Exit status | Meaning |
 |---|---|
 | `0` | Every step was kept or no longer needed (an earlier step already moved its packages), or you answered `n` to either question |
-| `3` | A step was skipped because its tests failed, its install was refused, or planning again added a move to review, or the run stopped: the package manager failed where a step could not be put back. The session stays open, and the message names the step. Run `ossiq upgrade abort` once the cause is fixed |
+| `3` | A step was skipped because its tests failed, its install was refused, or planning again added a move to review, or the run stopped: the package manager failed where a step could not be put back. The session stays open, and the message names the step. Once the cause is fixed, run `ossiq upgrade rollback` to try the step again, or `ossiq upgrade abort` |
 | `1` | An error, such as a session already in progress or a failing baseline test command |
 
 With `--format agent`, the command prints one JSON document on stdout: `outcome` is `FINISHED` and
 `steps` lists every step with its `status` and `note`. Each step is also printed on stderr as it
-starts and as it ends. An interrupted run (Ctrl-C or a crash) leaves its session, so `ossiq upgrade
-status` shows it, with the step that was running still `PENDING`.
+starts and as it ends. An interrupted run (Ctrl-C or a crash) leaves its session open, with the step
+that was running in `AWAITING_TEST` or `INTERRUPTED`. See
+[Stop or interrupt a run](../how-to/upgrade-step-by-step.md#stop-or-interrupt-a-run).
 
 ### Steps and their states
 
@@ -325,6 +327,8 @@ target and every package that has to move with it. A step is in one state:
 | State | Meaning |
 |---|---|
 | `PENDING` | Previewed, not installed |
+| `INTERRUPTED` | An install or a rollback began and didn't finish. Only `rollback`, `skip` and `abort` work on it |
+| `AWAITING_TEST` | Installed, but the test run didn't finish. `continue` and `finish` refuse it |
 | `AWAITING_REVIEW` | Installed, and the tests passed or no test command is set |
 | `AWAITING_REFACTOR` | Installed, and the tests failed |
 | `COMPLETED` | Kept with `continue` |

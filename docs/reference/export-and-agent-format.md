@@ -16,6 +16,7 @@ decision that `--format agent` and the MCP tools return. Part of the
 | A field that is missing from your export | [Profiles](#profiles) and [Schema versions](#schema-versions) |
 | An entry in a `cve` array | [CVE fields](#cve-fields) |
 | A `next_action` an agent received | [Agent format](#agent-format) |
+| The output of `ossiq upgrade --format agent` | [Upgrade sessions](#upgrade-sessions) |
 | An MCP tool to call | [MCP tools](#mcp-tools) |
 
 In both outputs, `null` means the value could not be measured. It never means "no risk".
@@ -165,15 +166,22 @@ contains `<` counts as `NARROWED`.
 
 [Repository stability](../explanation/repository-stability.md) explains the maintenance fields.
 
+### Supply-chain policy fields
+
+These describe the installed version, on npm and PyPI. Schema `1.7` added them.
+
+| Field | Meaning |
+|---|---|
+| `policy_violations` | Why the version breaks the [supply-chain policy](../how-to/set-a-supply-chain-policy.md) in `.ossiq.yaml`, one reason per rule. Empty or absent when it passes or no policy is set |
+| `build_provenance` | *(`--full`)* How strong the registry's build evidence for the version is: `none`, `provenance` or `trusted-publisher`. `null` when the registry could not be read, which is not the same as `none` |
+| `source_level` | *(`--full`)* How well the package's source repository protects its default branch, as changelog IQ last read it: `version-controlled`, `protected-history` or `reviewed`. `null` for transitive packages and repositories changelog IQ could not read |
+
 (peer-fields)=
 ### Peer fields (npm and pnpm)
 
 | Field | Meaning |
 |---|---|
 | `unresolved_peers` | Peers the package declares that nothing installed *where the package looks* satisfies. Each has `package_name`, `spec`, `optional` and `installed_elsewhere` |
-| `policy_violations` | Why the installed version breaks the [supply-chain policy](../how-to/set-a-supply-chain-policy.md) in the config file, one reason per rule. Empty when it passes or no policy is set. Schema `1.7` |
-| `build_provenance` | *(full export, schema `1.7`)* How strong the registry's build evidence for the installed version is: `none`, `provenance` or `trusted-publisher`. `null` when the registry could not be read, which is not the same as `none` |
-| `source_level` | *(full export, schema `1.7`)* How well the package's source repository protects its default branch, as changelog IQ last read it: `version-controlled`, `protected-history` or `reviewed`. `null` for transitive packages and repositories changelog IQ could not read |
 | `peer_repairs` (root) | How `ossiq upgrade` puts such peers back. Each has `package_name` and `suggested_constraint` to add to the manifest, `is_dev_dependency`, the `requirers` that need it, and `family_moves` |
 
 Both are empty for PyPI projects. See [Unresolved peers](#unresolved-peers).
@@ -299,6 +307,51 @@ package once the plan is applied. Each has `package`, `version` (the one it will
 `severity`, `epss`, `fix_versions` and `reason`: `below_threshold` (EPSS under 0.005), `held` (a fix
 exists and the plan does not take it) or `no_fix`.
 
+### Upgrade sessions
+
+Every `ossiq upgrade` subcommand prints one document with the same root fields. For the order to call them in, see
+[Let a coding agent drive](../how-to/upgrade-step-by-step.md#let-a-coding-agent-drive).
+
+| Field | Meaning |
+|---|---|
+| `outcome` | Where the session stands: one of the values in the next table |
+| `needs_attention` | `true` when the command exits with status 3 |
+| `message` | What happened, in one or two sentences, or `null` |
+| `session` | The counts `total_steps`, `completed`, `skipped` and `pending`, the `test_command`, and the `baseline_exit_code` of its first run. `null` when there is nothing to queue |
+| `step` | The current step: `status`, `packages`, and `last_test` with `exit_code` and `output_tail` |
+| `steps` | The whole queue, in the output of `plan`, `status` and `all`. Otherwise `null` |
+| `changelogs` | From `changelog` only: each package's breaking items in `breaking`, and the whole text in `markdown` |
+| `commands` | The subcommands that make sense next |
+| `pinned_tags` | From `plan` and `start` on [pnpm projects](npm-and-pnpm.md#what-upgrade-and-add-write-and-run): the tags, such as `latest`, that the first step replaces with the installed version |
+
+| `outcome` | Meaning |
+|---|---|
+| `PLANNED` | `plan` found steps. No session started |
+| `IN_PROGRESS` | A step is open |
+| `COMPLETED` | You kept or skipped every step, and the session is still open |
+| `FINISHED`, `ABORTED` | The session ended with `finish` or `abort`. `all --yes` ends with `FINISHED` |
+| `NOTHING_TO_DO` | The plan has no steps |
+| `BLOCKED` | `--to` found no path to the version |
+
+Each package in `packages` has `name`, `is_direct`, `is_repair` (a peer the step adds) and these fields:
+
+| Field | Meaning |
+|---|---|
+| `from`, `to` | The installed version and the target |
+| `range_changes` | Each declared range the step rewrites, as `from` and `to`. Empty when the manifest stays as it is |
+| `is_security` | `true` when the installed version has a CVE |
+| `needs_ack` | `true` for a `⚠` move: it widens a declared range or carries a known break |
+| `requires_constraint_widening` | `true` when `to` is outside the declared range |
+| `crosses_major` | `true` when the major version changes |
+
+While `step` is `PENDING`, its packages also have `cves`, and a direct package has these:
+
+| Field | Meaning |
+|---|---|
+| `breaking_change` | The known module-system break as text, or `null` when none is known |
+| `engine_compatible` | Whether the target runs on your runtime, or `null` when that is unknown |
+| `changelog` | A summary with `risk_level`, `breaking_change`, `security_fix` and `migration_guides`, or `null` for a private package |
+
 ### Runtime
 
 Engine requirements are checked against the runtime the project runs on.
@@ -322,9 +375,21 @@ target you asked about against OSS IQ's own recommendation:
 
 | Field | Meaning |
 |---|---|
-| `verdict` | `recommended`, `suboptimal`, `breaking`, `vulnerable`, `deprecated` or `beyond_recommendation` |
-| `reasons` | Why the verdict is what it is |
+| `verdict` | `recommended`, `suboptimal`, `beyond_recommendation`, or the worst problem the target has: `vulnerable`, then `policy_violation`, `deprecated` and `breaking` |
+| `reasons` | Why the verdict is what it is, with every problem the target has |
 | `better_available` | The version to take instead |
+
+`cves` lists the target's known CVEs, whether or not the package is installed. The verdict is `vulnerable` when
+one of them is malware, has an EPSS of 0.005 or more, or has no score. `cves` is `null` when OSS IQ could not
+check: OSV did not answer, or the package's name is private. `reasons` then says so.
+
+`policy_violation` means your [supply-chain policy](../how-to/set-a-supply-chain-policy.md) refuses the target.
+For an installed package, `policy_refusals` also lists each stable release the policy refuses after the
+installed version, up to the target. Each entry has a `reason` and its `versions`. The field is absent when
+the policy refuses none of them.
+
+`rejected_candidates` covers every kind of refusal, but names only the newest release at each
+[version ladder](#version-ladder) rung.
 
 ## MCP tools
 

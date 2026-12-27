@@ -75,15 +75,15 @@ The JSON Schema ships with OSS IQ as `ossiq/data/project_config_v1.schema.json`.
 | `registries.private-packages` | A list of package names or globs, such as `@myorg/*` or `acme-*` | Packages whose names OSS IQ keeps off public services. A package routed to a registry or index of its own is private without being listed: an npm scope routed with `@scope:registry` (unless the registry [only mirrors public packages](../private-registries/npm-registries.md#scopes-that-mirror-the-public-registry)), a PyPI package [pinned to an index](../private-registries/python-indexes.md#indexes-beside-the-default-one), and one an extra index serves. A listed name is always private. Write PyPI names as PyPI canonicalizes them: lowercase, with hyphens |
 | `registries.public-packages` | A list of package names or globs, such as `torch*` | Routed packages that are public, such as ones an index mirrors from pypi.org. OSS IQ treats them as it treats any public package. A name that `registries.private-packages` lists stays private |
 | `registries.share-private-names-with` | A list of `osv`, `changelog-iq`, `downloads` | Public services that may still receive the names of private packages. Empty by default. `github` is accepted and ignored: a scan sends it nothing |
-| `upgrade.limit` | A whole number, `1` or more | Queue only this many steps in `ossiq upgrade start`. The `--limit` flag beats it |
-| `upgrade.test-command` | A non-empty string | Shell command `ossiq upgrade` runs before the first step and after every install. It runs in your shell from the project directory. The `--test-command` flag beats it |
+| `upgrade.limit` | A whole number, `1` or more | Queue only this many steps in `ossiq upgrade start` and `ossiq upgrade all`. The `--limit` flag beats it |
+| `upgrade.test-command` | A non-empty string | Shell command `ossiq upgrade` runs before the first step and after every install. It runs with `/bin/sh` on macOS and Linux, from the project directory. The `--test-command` flag beats it |
 | `upgrade.raise-caps-to` | `version`, `line` or `major` | Where a declared range ends once a step has widened it: at the version picked, at the end of that version's line, or before the next major. The default is `version` on pip and `line` everywhere else. The `--raise-caps-to` flag beats it. [How a step is written](../recommendations/the-cycle.md#how-a-step-is-written) shows each one |
 | `upgrade.holds` | A list of `package` and `reason` | Packages every `upgrade plan`, `upgrade start` and `upgrade all` leaves where they are. `ossiq upgrade skip --hold` [adds one](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs); delete the entry to release it. Reports still show the newer version of a held package, and [say that it is held](reports.md#whats-next-labels) |
 | `gate.block`, `gate.warn` | A list of `deprecated`, `abandoned`, `winding-down`, `lookalike`, `single-version`, `single-maintainer`, `cooldown` | Which signals stop `ossiq check` and `ossiq add` and which only warn. See [Tune the install gate](../how-to/set-a-supply-chain-policy.md#tune-the-install-gate) |
 | `gate.allow`, `gate.deny` | A list of package names or globs | Names the gate waves through despite their health signals, or always blocks. `gate.allow` never lifts malware, a quarantine or a name the registry does not have |
 | `http.pool-size` | A whole number, `1` or more | Connections OSS IQ keeps open to each server. Used only when no flag, environment variable or config file sets the pool size |
 
-A rule is off unless its block is present. Each entry under `policy.exceptions` takes these keys:
+A build or source rule is off until you set it. Each entry under `policy.exceptions` takes these keys:
 
 | Key | Required | Values |
 |---|---|---|
