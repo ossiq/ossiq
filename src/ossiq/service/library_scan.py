@@ -21,11 +21,20 @@ from packaging.version import InvalidVersion as PackagingInvalidVersion
 from packaging.version import Version as PackagingVersion
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
+from ossiq.domain.common import CapReach, ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.exceptions import ApplicationError
 from ossiq.domain.project import Dependency, Project
-from ossiq.domain.version import normalize_version, pad_npm_version
+from ossiq.domain.version import normalize_version, pad_npm_version, split_npm_alias
+from ossiq.solver.range_widening import widen_npm_range
+from ossiq.solver.version_matchers import (
+    is_version_range,
+    npm_version_satisfies_range,
+    strip_npm_alias,
+    version_satisfies_constraint,
+)
+from ossiq.tree.builder import CATEGORY_PEER
 
-_BARE_SEMVER = re.compile(r"^v?\d+(\.\d+){0,2}([.-][a-zA-Z0-9._-]+)*$")
+_BARE_SEMVER = re.compile(r"^v?\d+(\.\d+){2}([.-][a-zA-Z0-9._-]+)*$")
 
 
 def parse_npm_version(v: str) -> semver.Version:
@@ -53,8 +62,8 @@ def _max_pep440(versions: list[str]) -> str | None:
 def latest_version_for_constraint(versions: list[str], constraint: str) -> str:
     """Return the latest version from *versions* that satisfies *constraint*.
 
-    Handles the common npm constraint prefixes (^, ~) and bare semver pins.
-    Falls back to normalize_version(constraint) for complex or unrecognised forms.
+    Reads PEP 440 specifiers and every npm range. Falls back to normalize_version(constraint) for an
+    exact version, for a range no version satisfies, and for what is no range at all.
     """
     if not versions:
         return normalize_version(constraint)
@@ -64,32 +73,8 @@ def latest_version_for_constraint(versions: list[str], constraint: str) -> str:
     if not s or s in ("*", "latest"):
         return _max_stable(versions)
 
-    if s.startswith("^"):
-        try:
-            base = parse_npm_version(s[1:])
-            candidates = [
-                v for v in versions if parse_npm_version(v).major == base.major and parse_npm_version(v) >= base
-            ]
-            return str(max(candidates, key=parse_npm_version)) if candidates else s[1:]
-        except ValueError:
-            return normalize_version(constraint)
-
-    if s.startswith("~") and not s.startswith("~="):
-        try:
-            base = parse_npm_version(s[1:])
-            candidates = [
-                v
-                for v in versions
-                if parse_npm_version(v).major == base.major
-                and parse_npm_version(v).minor == base.minor
-                and parse_npm_version(v) >= base
-            ]
-            return str(max(candidates, key=parse_npm_version)) if candidates else s[1:]
-        except ValueError:
-            return normalize_version(constraint)
-
     if _BARE_SEMVER.fullmatch(s):
-        return s
+        return s.removeprefix("v")
 
     try:
         spec = SpecifierSet(s)
@@ -99,7 +84,10 @@ def latest_version_for_constraint(versions: list[str], constraint: str) -> str:
             if result:
                 return result
     except InvalidSpecifier:
-        pass
+        if is_version_range(s, ProjectPackagesRegistry.NPM):
+            admitted = [v for v in versions if npm_version_satisfies_range(v, s)]
+            if admitted:
+                return _max_stable(admitted)
 
     return normalize_version(constraint)
 
@@ -118,6 +106,7 @@ class UpgradePath:
 def compute_upgrade_paths(
     project: Project,
     registry: AbstractPackageRegistryApi,
+    reach: CapReach = CapReach.LINE,
 ) -> list[UpgradePath]:
     """Return constraint widening opportunities for a no-lockfile project.
 
@@ -125,7 +114,7 @@ def compute_upgrade_paths(
     satisfying the declared constraint (version_installed, enriched by
     resolve_library_constraints) against the registry's absolute latest stable release.
     Where the latest available is outside the current range, emits an UpgradePath with
-    a suggested updated constraint.
+    a suggested updated constraint, whose cap rises as far as *reach* says.
 
     Returns an empty list if the project has a lockfile or no widening is needed.
     Must be called after resolve_library_constraints so version_installed reflects
@@ -138,26 +127,37 @@ def compute_upgrade_paths(
         **project.dependency_tree.dependencies,
         **project.dependency_tree.optional_dependencies,
     }
-    deps_with_constraint = {name: dep for name, dep in all_deps.items() if dep.version_defined}
+    deps_with_constraint = [dep for dep in all_deps.values() if dep.version_defined and not dep.is_unresolved]
     if not deps_with_constraint:
         return []
 
     try:
-        packages = registry.packages_info_batch(list(deps_with_constraint.keys())).data
+        packages = registry.packages_info_batch([dep.canonical_name for dep in deps_with_constraint]).data
     except (ApplicationError, requests.RequestException):
         return []
 
     paths: list[UpgradePath] = []
-    for name, dep in deps_with_constraint.items():
+    for dep in deps_with_constraint:
         try:
             version_defined = dep.version_defined
             if not version_defined:
                 continue
-            pkg = packages.get(name)
+            pkg = packages.get(dep.canonical_name)
             if not pkg or not pkg.latest_version:
                 continue
             latest_available = pkg.latest_version
-            suggested = registry.rewrite_specifier(version_defined, latest_available)
+            # Rewriting a range that admits the latest release would narrow it. A tag names no range to widen.
+            if version_satisfies_constraint(
+                latest_available, version_defined, project.package_manager_type.package_registry
+            ):
+                continue
+            if dep.categories == [CATEGORY_PEER]:
+                # A peer range is a promise to the project's users: `upgrade` adds to it, so suggest that.
+                alias, declared = split_npm_alias(version_defined)
+                widened = widen_npm_range(declared, latest_available, add=True, reach=reach)
+                suggested = widened and f"{alias}{widened}"
+            else:
+                suggested = registry.rewrite_specifier(version_defined, latest_available, reach=reach)
             if not suggested or suggested == version_defined:
                 continue
             paths.append(
@@ -182,6 +182,11 @@ def resolve_library_constraints(project: Project, registry: AbstractPackageRegis
     (e.g. "4.18.0" from "^4.18.0") with the latest published version that still
     satisfies the declared constraint (e.g. "4.21.2"). This prevents the solver
     from recommending updates that would not require any change to package.json.
+    An npm alias is resolved under its registry name, and a dist-tag by what it points at.
+
+    A dependency no published release answers is marked `is_unresolved`: `workspace:` and
+    `catalog:`, an unknown tag, a range nothing meets. The registry is not asked about a
+    `workspace:` one, whose name may be private.
 
     Returns the project unchanged when:
     - the project has a lockfile (enrichment is not needed)
@@ -195,25 +200,41 @@ def resolve_library_constraints(project: Project, registry: AbstractPackageRegis
         **project.dependency_tree.dependencies,
         **project.dependency_tree.optional_dependencies,
     }
-    if not all_deps:
+    deps: list[Dependency] = []
+    for dep in all_deps.values():
+        if dep.version_defined is None:
+            continue
+        # A range or a tag has no colon; `workspace:`, `catalog:` and a URL do.
+        dep.is_unresolved = ":" in strip_npm_alias(dep.version_defined)
+        if not dep.is_unresolved:
+            deps.append(dep)
+    if not deps:
         return project
 
     try:
-        registry.packages_info_batch(list(all_deps.keys()))
+        packages = registry.packages_info_batch([dep.canonical_name for dep in deps]).data
     except (ApplicationError, requests.RequestException):
         return project
 
-    for name, dep in all_deps.items():
-        if not dep.version_defined:
-            continue
+    for dep in deps:
         try:
-            versions = [str(pv.version) for pv in registry.package_versions(name) if not pv.is_prerelease]
+            releases = list(registry.package_versions(dep.canonical_name))
         except (ApplicationError, requests.RequestException):
             continue
-        if not versions:
+        if not releases:
             continue
+        declared = strip_npm_alias(dep.version_defined or "")
+        package = packages.get(dep.canonical_name)
+        if package and (tagged := package.dist_tags.get(declared.strip())):
+            dep.version_installed = tagged
+            continue
+        versions = [str(pv.version) for pv in releases if not pv.is_prerelease] or [str(pv.version) for pv in releases]
         # The installer takes the newest release both the declared range and its own cap admit.
-        spec = ",".join(filter(None, (dep.version_defined, dep.constraint_info.constraint_range)))
+        spec = ",".join(filter(None, (declared, dep.constraint_info.constraint_range)))
         dep.version_installed = latest_version_for_constraint(versions, spec)
+        # An exact version stays even when the registry no longer lists it: it may be installed all the same.
+        dep.is_unresolved = dep.constraint_info.type != ConstraintType.PINNED and not any(
+            dep.version_installed == str(pv.version) for pv in releases
+        )
 
     return project

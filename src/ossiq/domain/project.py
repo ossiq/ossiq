@@ -103,7 +103,7 @@ class Dependency:
     """
 
     name: str
-    # Factually installed version. Fallback to version_defined if there's no lockfile
+    # Factually installed version. Without a lockfile, the newest release the declared range admits
     version_installed: str
     # Real registry name for package registry lookups. For npm aliases (e.g. alias "chalk-legacy" -> "chalk"),
     # this holds the actual package name. For non-aliased packages it equals `name`. Never None.
@@ -151,6 +151,10 @@ class Dependency:
 
     # Peers this package declares that resolve to nothing from where it sits (npm only).
     unresolved_peers: list[UnresolvedPeer] = field(default_factory=list, compare=False)
+
+    # There is no lockfile, and the registry has no release for version_defined (`workspace:*`, an unknown
+    # tag, a range nothing meets), so version_installed is no version. Set by service/library_scan.py.
+    is_unresolved: bool = field(default=False, compare=False)
 
 
 class Project:

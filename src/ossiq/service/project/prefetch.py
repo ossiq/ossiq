@@ -35,6 +35,7 @@ from ossiq.messages import (
     HINT_REGISTRY_TOKEN_UNSET,
     IGNORE_REASON_IGNORE_FLAG,
     IGNORE_REASON_NON_REGISTRY,
+    IGNORE_REASON_UNRESOLVED,
 )
 from ossiq.service.project.models import DependencyDescriptor, IgnoredDependency, ScanRecord
 from ossiq.service.project.stability import (
@@ -491,20 +492,18 @@ def build_ignored_packages(
     git_hosted: list[Dependency],
     direct_descriptors: list[DependencyDescriptor],
     ignore_set: frozenset[str],
+    unresolved: Iterable[Dependency] = (),
 ) -> list[IgnoredDependency]:
-    """Build the ignored-dependencies report: git/URL-hosted deps (auto-skipped) plus explicit
-    --ignore deps. Deduplicated by canonical name; git-hosted wins on overlap.
+    """Build the ignored-dependencies report: git/URL-hosted and unresolved deps (auto-skipped) plus
+    explicit --ignore deps. Deduplicated by canonical name; the first of these reasons wins on overlap.
     """
     ignored: dict[str, IgnoredDependency] = {}
-    for dep in git_hosted:
-        ignored.setdefault(
-            dep.canonical_name,
-            IgnoredDependency(
-                name=dep.name,
-                spec=dep.version_defined or dep.source or "",
-                reason=IGNORE_REASON_NON_REGISTRY,
-            ),
-        )
+    for deps, reason in ((git_hosted, IGNORE_REASON_NON_REGISTRY), (unresolved, IGNORE_REASON_UNRESOLVED)):
+        for dep in deps:
+            ignored.setdefault(
+                dep.canonical_name,
+                IgnoredDependency(name=dep.name, spec=dep.version_defined or dep.source or "", reason=reason),
+            )
     for descriptor in direct_descriptors:
         if descriptor.canonical_name in ignore_set:
             ignored.setdefault(

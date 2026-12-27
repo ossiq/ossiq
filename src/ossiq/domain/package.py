@@ -30,6 +30,8 @@ class Package:
     classifiers: list[str]
     all_releases_yanked: bool
     deprecation_message: str | None
+    # npm only: the version each dist-tag points at.
+    dist_tags: dict[str, str]
 
     _repository: Repository | None
 
@@ -54,6 +56,7 @@ class Package:
         classifiers: list[str] | None = None,
         all_releases_yanked: bool = False,
         deprecation_message: str | None = None,
+        dist_tags: dict[str, str] | None = None,
     ):
         self.registry = registry
         self.name = name
@@ -74,6 +77,7 @@ class Package:
         self.classifiers = classifiers or []
         self.all_releases_yanked = all_releases_yanked
         self.deprecation_message = deprecation_message
+        self.dist_tags = dist_tags or {}
 
         self._repository = None
 

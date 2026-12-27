@@ -71,9 +71,10 @@ def installed_package_names(descriptors: ScanDescriptors) -> set[str]:
 
 
 def build_scan_descriptors(project_info: Project, sources: AbstractProjectSources) -> ScanDescriptors:
-    """Partition git/URL-hosted deps out, build the direct, optional and transitive descriptors, and
-    report what was left out. Git-hosted deps can't be fetched from the registry, so like `--ignore`
-    they are listed as ignored instead of crashing the prefetch.
+    """Partition git/URL-hosted and unresolved deps out, build the direct, optional and transitive
+    descriptors, and report what was left out. Git-hosted deps can't be fetched from the registry, and
+    an unresolved one has no version to judge, so like `--ignore` they are listed as ignored instead of
+    crashing the scan.
     """
     ignore_set: frozenset[str] = frozenset(sources.ignore_packages)
     # PyPI strips VCS deps upstream, and a PyPI dep whose metadata mentions github.com is not git-hosted.
@@ -82,6 +83,8 @@ def build_scan_descriptors(project_info: Project, sources: AbstractProjectSource
 
     prod_source, prod_git = partition_git_hosted(project_info.dependencies.values(), detect_git_hosted)
     git_hosted_deps += prod_git
+    unresolved_deps = [dep for dep in prod_source if dep.is_unresolved]
+    prod_source = [dep for dep in prod_source if not dep.is_unresolved]
     prod_deps = [direct_descriptor(dep, is_optional=False) for dep in prod_source]
 
     opt_deps: list[DependencyDescriptor] = []
@@ -89,6 +92,8 @@ def build_scan_descriptors(project_info: Project, sources: AbstractProjectSource
     if not sources.production:
         opt_source, opt_git = partition_git_hosted(project_info.optional_dependencies.values(), detect_git_hosted)
         git_hosted_deps += opt_git
+        unresolved_deps += [dep for dep in opt_source if dep.is_unresolved]
+        opt_source = [dep for dep in opt_source if not dep.is_unresolved]
         # A package under both [project].dependencies and an extra is one package: the production row stands for it.
         prod_names = {dep.canonical_name for dep in prod_deps}
         opt_deps = [
@@ -108,6 +113,8 @@ def build_scan_descriptors(project_info: Project, sources: AbstractProjectSource
             continue
         if detect_git_hosted and is_git_hosted_source(node.version_defined, node.source):
             git_hosted_deps.append(node)
+            continue
+        if node.is_unresolved:
             continue
         trans_nodes.setdefault(node.canonical_name, {})[node.version_installed] = (node, path)
         last_reached[node.canonical_name] = node.version_installed
@@ -143,7 +150,7 @@ def build_scan_descriptors(project_info: Project, sources: AbstractProjectSource
         prod_deps=prod_deps,
         opt_deps=opt_deps,
         trans_deps=trans_deps,
-        ignored_packages=build_ignored_packages(git_hosted_deps, prod_deps + opt_deps, ignore_set),
+        ignored_packages=build_ignored_packages(git_hosted_deps, prod_deps + opt_deps, ignore_set, unresolved_deps),
         ignore_set=ignore_set,
         walker=walker,
     )
