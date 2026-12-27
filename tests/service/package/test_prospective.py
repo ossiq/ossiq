@@ -1,6 +1,7 @@
 """Tests for the deep-dive of a package that is not installed yet."""
 
 import dataclasses
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -287,6 +288,9 @@ class TestProspectiveAddUnderAPolicy:
         assert recommended_of(detail) == "1.1.0"
         assert not [w for w in detail.warnings if w.severity == "critical"]
 
+    def test_every_refused_release_is_on_the_detail(self) -> None:
+        assert set(self.fetch(DROPPED_PROVENANCE).policy_blocks) == {"1.2.0"}
+
     def test_asking_for_the_release_that_dropped_provenance_is_a_stop(self) -> None:
         detail = self.fetch(DROPPED_PROVENANCE, requested="1.2.0")
 
@@ -337,6 +341,19 @@ class TestProspectiveAddUnderAPolicy:
         detail = self.fetch(DROPPED_PROVENANCE, policy, requested="1.2.0")
 
         assert RULE_POLICY_VIOLATION not in {w.rule_id for w in detail.warnings}
+
+    @pytest.mark.parametrize(
+        ("waived", "expected"),
+        [((), "1.0.0"), (("1.1.0",), "1.1.0"), (("1.0.9",), "1.0.0")],
+        ids=["no exception", "this release", "another release"],
+    )
+    def test_a_cooldown_exception_lets_add_pick_the_fresh_release(self, waived, expected) -> None:
+        rules = frozenset({PolicyRule.COOLDOWN})
+        exceptions = (PolicyException(package="pkg", reason="test", versions=waived, rules=rules),) if waived else ()
+        today = datetime.now(UTC).date().isoformat()
+        releases = [tiered("1.0.0", TrustTier.NONE, "2024-01-01"), tiered("1.1.0", TrustTier.NONE, today)]
+
+        assert recommended_of(self.fetch(releases, Policy(exceptions=exceptions))) == expected
 
     def test_the_agent_decision_is_do_not_install(self) -> None:
         detail = self.fetch(DROPPED_PROVENANCE, requested="1.2.0")

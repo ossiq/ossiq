@@ -17,7 +17,7 @@ from ossiq.domain.cve import CVE
 from ossiq.domain.diagnostics import SourceFetch
 from ossiq.domain.exceptions import PackageManagerExecutionError
 from ossiq.domain.package import Package
-from ossiq.domain.policy import Policy
+from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.prereleases import Prereleases
 from ossiq.domain.privacy import PrivateNames
 from ossiq.domain.project import InstalledCopy, PeerRequirement
@@ -64,13 +64,14 @@ class World:
         # Advisories on the installed version, and every advisory of a package.
         self.cves: dict[str, list[CVE]] = {}
         self.advisories: dict[str, list[CVE]] = {}
+        self.policy = Policy()
 
     def sources(self) -> MagicMock:
         sources = MagicMock()
         sources.private_names = PrivateNames()
         sources.prereleases = Prereleases()
         sources.release_cutoff = None
-        sources.policy = Policy()
+        sources.policy = self.policy
         sources.settings = Settings()
         sources.packages_manager.installer_caps.return_value = {}
         sources.packages_manager.snapshot_files.return_value = self.files
@@ -182,6 +183,15 @@ def moves(result: Any) -> dict[str, str]:
 
 def vite_world(*releases: Any) -> World:
     return World({"vite": "1.0.0"}, {"vite": [release("1.0.0"), *releases]})
+
+
+def test_a_fresh_release_the_policy_exempts_from_the_cooldown_is_taken() -> None:
+    world = vite_world(release("1.4.0"), release("1.5.0", published=datetime.now(UTC).isoformat()))
+    assert moves(aim(world, "vite@^1")) == {"vite": "1.4.0"}
+
+    rules = frozenset({PolicyRule.COOLDOWN})
+    world.policy = Policy(exceptions=(PolicyException("vite", reason="test", versions=("1.5.0",), rules=rules),))
+    assert moves(aim(world, "vite@^1")) == {"vite": "1.5.0"}
 
 
 def test_the_newest_release_in_the_range_is_taken() -> None:

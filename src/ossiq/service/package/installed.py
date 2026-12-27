@@ -2,12 +2,14 @@
 
 from itertools import chain
 
+from ossiq.domain.diagnostics import DataSourceStatus, ScanStep
 from ossiq.domain.privacy import EgressService
 from ossiq.domain.project import Project
 from ossiq.service.package.models import PackageDetailResult, TransitiveCVEGroup
-from ossiq.service.package.rules import build_package_insight, evaluate_package_rules
+from ossiq.service.package.rules import build_package_insight, evaluate_package_rules, unchecked_advisories
 from ossiq.service.project.models import ScanRecord, ScanResult
-from ossiq.service.project.provenance import registry_policy
+from ossiq.service.project.prefetch import fetch_package_advisories
+from ossiq.service.project.provenance import compute_version_blocks, registry_policy
 from ossiq.service.project.recommendations import apply_recommendations, clamp_recommendations
 from ossiq.settings import Settings
 from ossiq.solver import dependencies_solver
@@ -141,26 +143,35 @@ def build_installed_detail(
     # These fetches hit the already-warm in-process cache — no extra HTTP round-trips.
     package = sources.packages_registry.package_info(canonical_name)
     versions = list(sources.packages_registry.package_versions(canonical_name))
-    if not sources.private_names.holds_back(EgressService.DOWNLOADS, canonical_name):
+    # The scan's verdict, not the config's: only the scan knows which index served a package, and which mirror
+    # serves public ones.
+    shared_with = sources.private_names.shared_with
+    if not record.is_private or EgressService.DOWNLOADS in shared_with:
         package.downloads_recent = sources.packages_registry.fetch_downloads_recent(canonical_name)
-    if sources.private_names.covers(canonical_name):
+    if record.is_private:
         package.package_url = None
 
     rec_version = record.recommended_version
     rec_age = record.recommended_version_reason.age_days if record.recommended_version_reason else None
 
+    held_back = record.is_private and EgressService.OSV not in shared_with
+    answered = scan_result.data_completeness.status_for(ScanStep.VULNERABILITIES) == DataSourceStatus.OK
     # The scan asks for every advisory only where a newer release exists; an asked-for version can be any.
-    if (
-        requested_version
-        and not record.package_advisories
-        and not sources.private_names.holds_back(EgressService.OSV, canonical_name)
-    ):
-        fetch = sources.cve_database.get_package_advisories([package])
-        record.package_advisories = sorted(fetch.data.get(package.name, ()), key=lambda cve: cve.id)
+    if requested_version and not record.package_advisories and not held_back:
+        fetch = fetch_package_advisories(sources, package)
+        record.package_advisories = fetch.data
+        answered = answered and fetch.status == DataSourceStatus.OK
+    unchecked = unchecked_advisories(canonical_name, held_back=held_back, answered=answered)
     judged_version = requested_version or rec_version or record.installed_version
     malware = sorted(
         cve.id for cve in record.known_advisories if cve.is_malware and cve_affects_version(cve, judged_version)
     )
+
+    policy = registry_policy(sources.policy, sources.packages_registry.package_registry)
+    level = record.provenance.source_level if record.provenance else None
+    policy_blocks = compute_version_blocks(
+        [canonical_name], sources.packages_registry, policy, {canonical_name: level} if level else {}
+    ).get(canonical_name, {})
 
     insight = build_package_insight(
         package=package,
@@ -169,7 +180,9 @@ def build_installed_detail(
         recommended_version=rec_version,
         recommended_version_age_days=rec_age,
         requested_version=requested_version,
-        policy=registry_policy(sources.policy, sources.packages_registry.package_registry),
+        policy=policy,
+        # Only an asked-for version is judged here: `status` already flags the installed one.
+        policy_violations=policy_blocks.get(requested_version, ()) if requested_version else (),
         # The scan's own verdict, so `info` and `status` agree and nothing is fetched again.
         maintenance_state=record.maintenance.state if record.maintenance else None,
         malware=tuple(malware),
@@ -183,5 +196,7 @@ def build_installed_detail(
         project_name=scan_result.project_name,
         packages_registry=scan_result.packages_registry,
         insight=insight,
-        warnings=warnings,
+        warnings=[*warnings, *unchecked],
+        policy_blocks=policy_blocks,
+        advisories_checked=not unchecked,
     )

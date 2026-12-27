@@ -12,28 +12,25 @@ from ossiq.domain.diagnostics import DataSourceStatus
 from ossiq.domain.exceptions import PackageNotOnRegistry, UnknownPackageVersion
 from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.package import Package
-from ossiq.domain.policy import Policy
+from ossiq.domain.policy import Policy, PolicyRule
 from ossiq.domain.privacy import EgressService, PrivateNames
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.provenance import SourceLevel
 from ossiq.domain.update_plan import RecommendationReason
 from ossiq.domain.version import PackageVersion
-from ossiq.messages import WARNING_ADVISORIES_NOT_CHECKED, WARNING_PRIVATE_NOT_CHECKED
 from ossiq.risk.triage import is_exploitable
 from ossiq.service.package.models import PackageDetailResult, PackageWarning
 from ossiq.service.package.rules import (
     REGISTRY_LABELS,
-    RULE_ADVISORIES_NOT_CHECKED,
     RULE_NOT_FOUND,
-    RULE_PRIVATE_NOT_CHECKED,
     build_package_insight,
     evaluate_package_rules,
+    unchecked_advisories,
 )
 from ossiq.service.project.mirrors import with_served_routes
 from ossiq.service.project.models import DependencyDescriptor
 from ossiq.service.project.prefetch import (
-    enrich_advisories_with_epss,
-    fetch_epss_scores,
+    fetch_package_advisories,
     prefetch_packages_info,
     prefetch_remote_maintenance,
 )
@@ -198,6 +195,11 @@ def solve_release(
         source_levels[name] = level
     version_blocks = compute_version_blocks([name], sources.packages_registry, policy, source_levels)
     blocks = {**version_blocks.get(name, {}), **(extra_blocks or {})}
+    cooldown_waived = {
+        release.version
+        for release in sources.packages_registry.package_versions(name)
+        if policy.waives(PolicyRule.COOLDOWN, name, release.version)
+    }
 
     # The package manager's own cap is the only constraint a package not yet declared has: past it,
     # `add` would hand the installer a version it refuses. A requested range joins it as one specifier set
@@ -220,10 +222,8 @@ def solve_release(
     advisories: tuple[CVE, ...] = ()
     status = DataSourceStatus.OK
     if not private.holds_back(EgressService.OSV, name):
-        fetch = sources.cve_database.get_package_advisories([package])
-        scores = fetch_epss_scores(sources.epss_score_database, fetch.data)
-        advisories = tuple(enrich_advisories_with_epss(fetch.data, scores.data).get(package.name, ()))
-        status = fetch.status
+        fetch = fetch_package_advisories(sources, package)
+        advisories, status = tuple(fetch.data), fetch.status
 
     # A release with no exploitable advisory is preferred; where there is none, only malware stays ruled out.
     exploitable = tuple(cve for cve in advisories if is_exploitable(cve))
@@ -240,6 +240,7 @@ def solve_release(
             cooldown_period=settings.cooldown_period,
             release_cutoff=sources.release_cutoff,
             version_blocks={name: blocks} if blocks else {},
+            cooldown_waivers={name: cooldown_waived},
             cves_by_package={name: ruled_out},
         )
         if solver_output.recommendations:
@@ -329,13 +330,11 @@ def fetch_prospective_detail(
         malware_version=judged_version,
     )
     warnings = evaluate_package_rules(insight, settings, name=pkg_canonical, gate=sources.gate)
-    if private.holds_back(EgressService.OSV, pkg_canonical):
-        # No CVEs here means OSV was never asked, which an agent would otherwise read as clean.
-        message = WARNING_PRIVATE_NOT_CHECKED.format(names=pkg_canonical)
-        warnings.append(PackageWarning(rule_id=RULE_PRIVATE_NOT_CHECKED, message=message, severity="warning"))
-    elif solved.advisories_status != DataSourceStatus.OK:
-        message = WARNING_ADVISORIES_NOT_CHECKED
-        warnings.append(PackageWarning(rule_id=RULE_ADVISORIES_NOT_CHECKED, message=message, severity="warning"))
+    unchecked = unchecked_advisories(
+        pkg_canonical,
+        held_back=private.holds_back(EgressService.OSV, pkg_canonical),
+        answered=solved.advisories_status == DataSourceStatus.OK,
+    )
 
     return PackageDetailResult(
         records=[],
@@ -343,12 +342,14 @@ def fetch_prospective_detail(
         project_name="",
         packages_registry=sources.packages_registry.package_registry.value.lower(),
         insight=insight,
-        warnings=warnings,
+        warnings=[*warnings, *unchecked],
         is_prospective=True,
         prospective_name=pkg_canonical,
         prospective_cves=cves,
         prospective_package=package,
         prospective_reason=prospective_reason,
+        policy_blocks=version_blocks,
+        advisories_checked=not unchecked,
     )
 
 

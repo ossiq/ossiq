@@ -44,6 +44,7 @@ from ossiq.service.project.stability import (
     optional_text,
     remote_maintenance,
 )
+from ossiq.sources.core import AbstractProjectSources
 from ossiq.timeutil import age_days_from_iso, parse_iso_datetime
 
 logger = logging.getLogger(__name__)
@@ -349,6 +350,14 @@ def enrich_cves_with_epss_and_fix_age(
 def enrich_advisories_with_epss(advisories: dict[str, set[CVE]], scores: Mapping[str, float]) -> dict[str, set[CVE]]:
     """Return a copy of the package advisories with EPSS scores; fix ages belong to installed versions only."""
     return {key: {replace(cve, epss=highest_epss(cve, scores)) for cve in cves} for key, cves in advisories.items()}
+
+
+def fetch_package_advisories(sources: AbstractProjectSources, package: Package) -> SourceFetch[list[CVE]]:
+    """Fetch every advisory of one package, whatever version it affects, each with its EPSS score."""
+    fetch = sources.cve_database.get_package_advisories([package])
+    scores = fetch_epss_scores(sources.epss_score_database, fetch.data)
+    advisories = enrich_advisories_with_epss(fetch.data, scores.data).get(package.name, ())
+    return SourceFetch(sorted(advisories, key=lambda cve: cve.id), fetch.status)
 
 
 def package_meta(payload: object) -> PackageMeta | None:

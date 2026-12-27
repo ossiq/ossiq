@@ -7,6 +7,7 @@ from ossiq.domain.gate import GateConfig
 from ossiq.domain.package import Package
 from ossiq.domain.policy import Policy, PolicyRule
 from ossiq.domain.version import PackageVersion
+from ossiq.messages import WARNING_ADVISORIES_NOT_CHECKED, WARNING_PRIVATE_NOT_CHECKED
 from ossiq.risk.maintenance import MaintenanceState
 from ossiq.service.package.models import PackageInsight, PackageWarning
 from ossiq.service.project.records import calculate_version_age_days
@@ -262,3 +263,25 @@ def evaluate_package_rules(
         warnings.append(PackageWarning(rule_id=RULE_COOLDOWN_PERIOD, message=msg, severity="warning"))
 
     return apply_gate(warnings, gate, name) if gate else warnings
+
+
+def unchecked_advisories(name: str, *, held_back: bool, answered: bool) -> list[PackageWarning]:
+    """Warn that finding no CVE means nothing, because OSV was not asked about the package or did not answer.
+
+    Kept out of `evaluate_package_rules` so that `gate.allow` cannot hide it.
+
+    Args:
+        name: The package.
+        held_back: Whether its name is private, so it was not sent to OSV.
+        answered: Whether OSV answered in full.
+
+    Returns:
+        One warning, or none when the advisories were checked.
+    """
+    if held_back:
+        rule_id, message = RULE_PRIVATE_NOT_CHECKED, WARNING_PRIVATE_NOT_CHECKED.format(names=name)
+    elif not answered:
+        rule_id, message = RULE_ADVISORIES_NOT_CHECKED, WARNING_ADVISORIES_NOT_CHECKED
+    else:
+        return []
+    return [PackageWarning(rule_id=rule_id, message=message, severity="warning")]

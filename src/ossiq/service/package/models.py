@@ -1,5 +1,6 @@
 """Data models of the single-package deep-dive (info/add commands)."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from ossiq.domain.common import ProjectPackagesRegistry, RegistryStatus
@@ -72,3 +73,7 @@ class PackageDetailResult:
     prospective_cves: list[CVE] = field(default_factory=list)
     prospective_package: Package | None = None
     prospective_reason: RecommendationReason | None = None
+    policy_blocks: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    """Every release the supply-chain policy refuses, each with its reasons."""
+    advisories_checked: bool = True
+    """False when OSV did not answer in full or the package's name is private, so finding no CVE means nothing."""
