@@ -48,7 +48,7 @@ Windows (x64). On Windows on Arm and on Alpine Linux, install from PyPI.
 
 Every PyPI wheel, release binary and npm package carries signed SLSA Build Level 3 provenance.
 To check an artifact before you run it, see
-[Verifying a release](https://ossiq.dev/how-to/verifying-a-release.html). The Docker image
+[Verify a release](https://ossiq.dev/how-to/verifying-a-release.html). The Docker image
 installs from PyPI and sits outside that chain.
 
 ## Five questions, one command each
@@ -150,18 +150,25 @@ See [Private registries](https://ossiq.dev/private-registries/index.html), and w
 
 ## Documentation
 
-- [Getting started](https://ossiq.dev/getting-started.html)
-- [Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html)
-- [Set a supply-chain policy](https://ossiq.dev/how-to/set-a-supply-chain-policy.html)
-- [Upgrade one package at a time](https://ossiq.dev/how-to/upgrade-step-by-step.html)
+Short pages, one per job:
+
+- [Get started](https://ossiq.dev/getting-started.html)
+- [Add a package](https://ossiq.dev/basics/add-a-package.html)
+- [Upgrade your dependencies](https://ossiq.dev/basics/upgrade.html)
+- [Set up your coding agent](https://ossiq.dev/basics/coding-agents.html)
+- [Reports and CI](https://ossiq.dev/basics/reports-and-ci.html)
+
+[More details](https://ossiq.dev/more-details.html), when you need them:
+
+- [How-to guides](https://ossiq.dev/how-to/index.html): a [supply-chain policy](https://ossiq.dev/how-to/set-a-supply-chain-policy.html),
+  [one package at a time](https://ossiq.dev/how-to/upgrade-step-by-step.html), and
+  [verifying a release](https://ossiq.dev/how-to/verifying-a-release.html)
 - [Private registries](https://ossiq.dev/private-registries/index.html): Artifactory, Nexus, GitHub Packages,
   GitLab and other mirrors, with CI logins and what isn't supported
 - [Reference](https://ossiq.dev/reference.html)
 - [Explanation](https://ossiq.dev/explanation/index.html), starting with
-  [the update pyramid](https://ossiq.dev/recommendations/update-pyramid.html)
-- [Tutorials](https://ossiq.dev/tutorials/index.html), including a
-  [GitHub Actions quality gate](https://ossiq.dev/tutorials/tutorial-github-actions.html)
-- [Verifying a release](https://ossiq.dev/how-to/verifying-a-release.html)
+  [the update tiers](https://ossiq.dev/recommendations/update-pyramid.html)
+- [GitHub Actions quality gate](https://ossiq.dev/tutorials/tutorial-github-actions.html), step by step
 
 ## Contributing
 

@@ -11,6 +11,11 @@ OSS IQ is a Software Composition Analysis (SCA) tool for platform engineers and 
 - Reports a next action per package, plus a repository-stability verdict (`retain`, `patch`, `refactor` or `evict`) built from exploit probability and upstream maintenance
 - Supports JavaScript (npm, pnpm) and Python (uv, pip lock, pip) ecosystems
 - Outputs reports as terminal console, HTML, JSON, or a versioned, compact agent format
+- A package declared in several dependency sections is held to all of them; an exact pin in any section pins it
+- A move past a capped range raises the cap at its own precision (`>=1.10,<1.17` becomes `>=1.10,<1.18`); a range in `peerDependencies` gains the new version and keeps the old ones
+- On pip, which has no lockfile, a widened range ends at the version picked (`>=1.10,<=1.17.0`); `upgrade.raise-caps-to` in `.ossiq.yaml` or the `--raise-caps-to` flag (`version`, `line` or `major`) changes the reach on every package manager
+- `upgrade plan` shows each range a `⚠` step rewrites, old and new; the agent format has them in `range_changes`
+- `upgrade.holds` in `.ossiq.yaml` keeps a package where it is; reports and the agent format say so, with the reason
 - Findings never change the exit code; gate CI with your own check over the `ossiq export` JSON
 
 ## Commands
@@ -18,20 +23,20 @@ OSS IQ is a Software Composition Analysis (SCA) tool for platform engineers and 
 Each command answers one question about a dependency, in your terminal or through your coding agent:
 
 - `ossiq status`: What state is my project in? One scan covers every direct and transitive dependency: version drift, known CVEs with their exploit probability, and maintenance health. Each package gets a next action, so you know what to fix first.
-- `ossiq info <package>`: Is this package worth depending on? It reports one package inside your project: its version drift, its CVEs and those of its transitive dependencies, and where it sits in your dependency tree. See [Package details](https://ossiq.dev/getting-started.html#package-details).
+- `ossiq info <package>`: Is this package worth depending on? It reports one package inside your project: its version drift, its CVEs and those of its transitive dependencies, and where it sits in your dependency tree. See [Package details](https://ossiq.dev/basics/add-a-package.html#look-at-a-package-you-already-use).
 - `ossiq check <package>[@range]`: May I install this? One verdict for one package before it is installed: `allow`, `warn` or `block`, with the registry and changelog IQ health status and a one-line reason. It does not scan the project. `--format agent` prints it as JSON, and a `block` exits with status 3. A `gate` block in `.ossiq.yaml` sets what blocks. See [`check`](https://ossiq.dev/reference/commands.html#check).
-- `ossiq add <package>`: Is it safe to add right now? A quality gate in front of `npm install`, `pnpm add` and `uv add`. It shows CVEs, maintainer information and health warnings. After you confirm (or pass `--yes`), it installs the recommended version, not the newest; a blocked package exits with status 3. npm installs run with `--ignore-scripts`. See [Gated package add](https://ossiq.dev/getting-started.html#gated-package-add).
+- `ossiq add <package>`: Is it safe to add right now? A quality gate in front of `npm install`, `pnpm add` and `uv add`. It shows CVEs, maintainer information and health warnings. After you confirm (or pass `--yes`), it installs the recommended version, not the newest; a blocked package exits with status 3. npm installs run with `--ignore-scripts`. See [Add a package](https://ossiq.dev/basics/add-a-package.html).
   - Critical warnings block the add unless you pass `--force`. They cover a release OSV lists as malicious, a package its registry has retired or quarantined, a deprecated release you request with `--version`, and a package with a single published version (a common typosquat pattern).
   - A release still inside the cooldown period (7 days by default) gets a warning, not a block.
-- `ossiq upgrade plan` and `ossiq upgrade all`: What can I upgrade without breaking the tree? The solver simulates the full transitive cascade before it recommends a version. `upgrade plan` lists the steps and writes nothing. `upgrade all` asks once, then installs one step at a time, runs your test command after each, and rolls back a step whose tests fail or whose install is refused. `ossiq plan` and `ossiq apply` are deprecated aliases of the two. See [Plan and apply updates](https://ossiq.dev/getting-started.html#plan-and-apply-updates).
+- `ossiq upgrade plan` and `ossiq upgrade all`: What can I upgrade without breaking the tree? The solver simulates the full transitive cascade before it recommends a version. `upgrade plan` lists the steps and writes nothing. `upgrade all` asks once, then installs one step at a time, runs your test command after each, and rolls back a step whose tests fail or whose install is refused. `ossiq plan` and `ossiq apply` are deprecated aliases of the two. See [Upgrade your dependencies](https://ossiq.dev/basics/upgrade.html).
   - `--update-strategy` sets how far to move: `security`, `deprecation`, `standard` (the default), `latest` or `cutting-edge`.
   - `--strategy-override <package>=<tier>` moves one package differently.
   - `upgrade all --yes` asks nothing and keeps the result, for CI. It exits with status 3 when a step needs attention: failed tests, a refused install, or a new move to review.
   - Under pnpm, `upgrade` and `add` run pnpm with the cooldown period as its `minimumReleaseAge`, so new transitive dependencies are held to the cooldown. `--cooldown-period 0` turns that off.
-  - When the project's release cutoff (uv `exclude-newer`, pnpm `minimumReleaseAge`, npm `min-release-age` or `before`) refuses the only releases that fix a CVE, `status` and `upgrade plan` name the fix, and `ossiq upgrade start --override <package>==<fix>` exempts that release only. On npm this needs an npm that knows `min-release-age-exclude`. pip's `uploaded-prior-to` is read but has no per-package exception. See [CVE fixes past the release cutoff](https://ossiq.dev/recommendations/target-selection.html#cve-fixes-past-the-release-cutoff).
+  - When the project's release cutoff (uv `exclude-newer`, pnpm `minimumReleaseAge`, npm `min-release-age` or `before`) refuses the only releases that fix a CVE, `status` and `upgrade plan` name the fix, and `ossiq upgrade start --override <package>==<fix>` exempts that release only. On npm this needs an npm that knows `min-release-age-exclude`. pip's `uploaded-prior-to` is read but has no per-package exception. See [CVE fixes past the release cutoff](https://ossiq.dev/explanation/held-updates.html#cve-fixes-past-the-release-cutoff).
 - `ossiq upgrade start`: Step through the updates yourself, one tested step at a time (npm, pnpm, uv, and pip with a `requirements.txt`). `upgrade plan --to <package>@<range>` shows the path to a version you need, for a direct or a transitive package, `--to` starts it, and `upgrade skip --reason <why> --hold` keeps a package out of later runs. See [Upgrade one package at a time](https://ossiq.dev/how-to/upgrade-step-by-step.html).
 - `ossiq install hooks`: Can my agent be stopped from bypassing this? A pre-tool hook for Claude Code, Codex and Copilot denies raw package-manager commands and manifest edits and points to `ossiq add` and `ossiq upgrade`. See [`install hooks`](https://ossiq.dev/reference/commands.html#install-hooks).
-- `ossiq install skills`: Can my coding agent do all of this? It installs four skills (`ossiq-add`, `ossiq-status`, `ossiq-security`, `ossiq-upgrade`) for Claude Code, OpenAI Codex and GitHub Copilot, and registers a local MCP server for Claude Code and Codex. The skills tell the agent to change dependencies only through OSS IQ: check a new package, then add it, and upgrade one tested step at a time. The MCP tools (`ossiq_check`, `ossiq_evaluate_dependency`, `ossiq_evaluate_updates`, `ossiq_update_context`) are read-only: nothing changes until you run `ossiq add` or `ossiq upgrade start`. Ask for a skill by name (`/ossiq-upgrade` in Claude Code). `ossiq uninstall skills` and `ossiq uninstall hooks` remove what the two `install` commands wrote ([`uninstall`](https://ossiq.dev/reference/commands.html#uninstall)). See [The coding agent workflow](https://ossiq.dev/getting-started.html#the-coding-agent-workflow) and [Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html).
+- `ossiq install skills`: Can my coding agent do all of this? It installs four skills (`ossiq-add`, `ossiq-status`, `ossiq-security`, `ossiq-upgrade`) for Claude Code, OpenAI Codex and GitHub Copilot, and registers a local MCP server for Claude Code and Codex. The skills tell the agent to change dependencies only through OSS IQ: check a new package, then add it, and upgrade one tested step at a time. The MCP tools (`ossiq_check`, `ossiq_evaluate_dependency`, `ossiq_evaluate_updates`, `ossiq_update_context`) are read-only: nothing changes until you run `ossiq add` or `ossiq upgrade start`. Ask for a skill by name (`/ossiq-upgrade` in Claude Code). `ossiq uninstall skills` and `ossiq uninstall hooks` remove what the two `install` commands wrote ([`uninstall`](https://ossiq.dev/reference/commands.html#uninstall)). See [The coding agent workflow](https://ossiq.dev/basics/coding-agents.html) and [Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html).
 
 ## Install
 
@@ -54,10 +59,15 @@ Source: the Round 3 agent benchmark of 28 September 2026, with 60 sessions acros
 
 ## Documentation
 
-- [Getting Started](https://ossiq.dev/getting-started.html): Installation, first scan, and basic usage
+- [Get started](https://ossiq.dev/getting-started.html): Install OSS IQ, run a first scan, and read the *What's Next* column
+- [Add a package](https://ossiq.dev/basics/add-a-package.html): Check a package before you install it, and what allow, warn and block mean
+- [Upgrade your dependencies](https://ossiq.dev/basics/upgrade.html): Preview the updates, install them one tested step at a time, or fix vulnerabilities only
+- [Set up your coding agent](https://ossiq.dev/basics/coding-agents.html): Install the four skills and the hook, and a tested prompt for each skill
+- [Reports and CI](https://ossiq.dev/basics/reports-and-ci.html): Share an HTML report, or export JSON and fail a build on known CVEs
+- [More details](https://ossiq.dev/more-details.html): Map of the detailed pages that follow
 - [Resolve a blocked update or a peer problem](https://ossiq.dev/how-to/resolve-blocked-updates.html): Move past a transitive constraint, fix a peer violation, or repair an unresolved peer
 - [Set a supply-chain policy](https://ossiq.dev/how-to/set-a-supply-chain-policy.html): Refuse versions that are too new or lack the build or source evidence you require, with a committed `.ossiq.yaml`
-- [Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html): Ask Claude Code, Codex or Copilot for an OSS IQ skill by name: which skill fits the task, what the agent runs, what it asks you, the commit-per-step session loop, the hook, and the MCP tools
+- [Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html): What the agent runs in each skill, when it stops to ask you, the commit-per-step session loop, and how to troubleshoot a setup
 - [Upgrade one package at a time](https://ossiq.dev/how-to/upgrade-step-by-step.html): Step through updates with `ossiq upgrade`: preview, install, test, then keep, roll back or skip each one, by hand or with a coding agent
 - [Private registries](https://ossiq.dev/private-registries/index.html): What OSS IQ follows when a project installs from Artifactory, Nexus, GitHub Packages, GitLab or another mirror, and the three rules it keeps: the same registry and login, no fallback to npmjs or pypi.org, private names kept off public services
 - [Scan a project that uses a private registry](https://ossiq.dev/private-registries/use-cases.html): One company registry, a private npm scope, a private Python index beside PyPI, a registry that blocks versions, CI logins for GitHub Actions and GitLab, and troubleshooting "Registry Refused Access" and "Unusable Registry URL"
@@ -65,13 +75,16 @@ Source: the Round 3 agent benchmark of 28 September 2026, with 60 sessions acros
 - [Python indexes](https://ossiq.dev/private-registries/python-indexes.html): Which uv or pip index OSS IQ asks, extra and pinned indexes, where release data comes from, logins, and refusals
 - [What OSS IQ doesn't support with private registries](https://ossiq.dev/private-registries/limits.html): Package managers, options, logins and index features OSS IQ doesn't follow, which of them send names to the default registry, and what to do
 - [How OSS IQ treats a private registry](https://ossiq.dev/private-registries/how-it-works.html): Why the registry is the source of truth, why there is no fallback, how a name becomes private, and what that risks
-- [Verifying a release](https://ossiq.dev/how-to/verifying-a-release.html): Check the signed SLSA build provenance of an installed artifact with `gh attestation verify`
-- [Explanation](https://ossiq.dev/explanation/index.html): Map of the explanation pages, in the order of a run: what OSS IQ measures, how it picks an update, and what it writes
-- [The update pyramid](https://ossiq.dev/recommendations/update-pyramid.html): The five update strategy tiers, how far each one reaches, and what choosing a tier risks
-- [How a recommendation is decided](https://ossiq.dev/recommendations.html): The three questions OSS IQ answers before it recommends a version, and how to read the result
-- [Constraint provenance](https://ossiq.dev/explanation/constraint-provenance.html): Why OSS IQ reports where each version constraint comes from, and who can change the version it holds
-- [Cooldown](https://ossiq.dev/explanation/cooldown.html): Why a release must age 7 days before OSS IQ recommends it, and what skips the wait
-- [Reference](https://ossiq.dev/reference.html): Map of the reference pages, grouped by what you have in front of you: a command, a report, a rule, or code
+- [Verify a release](https://ossiq.dev/how-to/verifying-a-release.html): Check the signed SLSA build provenance of an installed artifact with `gh attestation verify`
+- [Explanation](https://ossiq.dev/explanation/index.html): Map of the explanation pages, by the question each one answers
+- [Update tiers](https://ossiq.dev/recommendations/update-pyramid.html): The five update strategy tiers, the motives that let a package move, how far each tier reaches, and what choosing a tier risks
+- [Target versions](https://ossiq.dev/recommendations/target-selection.html): Which version each tier picks for a package, as a table and a flowchart per tier
+- [Held updates](https://ossiq.dev/explanation/held-updates.html): Why a newer version is held back: the 7-day cooldown, the package manager's release cutoff, the runtime a release needs, and constraints that someone else controls
+- [Recommendations](https://ossiq.dev/recommendations/catalogue.html): What the target version, `next_action`, `dependency_health`, the add decision and each hold mean
+- [The upgrade cycle](https://ossiq.dev/recommendations/the-cycle.html): What `status`, `upgrade plan` and `upgrade` read, write and ask
+- [Repository stability](https://ossiq.dev/explanation/repository-stability.html): How OSS IQ judges whether a package is still maintained and whether a CVE is being exploited
+- [Partial data](https://ossiq.dev/recommendations/partial-data.html): What changes in a report when a data source doesn't answer, and where that shows
+- [Reference](https://ossiq.dev/reference.html): Map of the reference pages, by what you want to look up: a command, a column, a field, a rule or a type
 - [Commands](https://ossiq.dev/reference/commands.html): Every command with its arguments, options and exit codes
 - [Configuration](https://ossiq.dev/reference/configuration.html): Global flags, `OSSIQ_*` environment variables, the config file, and the hosts a scan calls and what each receives
 - [Console and HTML reports](https://ossiq.dev/reference/reports.html): Every column, marker and sub-row of `ossiq status`, `ossiq info` and the HTML report
@@ -81,13 +94,17 @@ Source: the Round 3 agent benchmark of 28 September 2026, with 60 sessions acros
 - [npm and pnpm projects](https://ossiq.dev/reference/npm-and-pnpm.html): How OSS IQ tells an npm project from a pnpm one, which files it reads, and what `upgrade` and `add` write and run
 - [Python API](https://ossiq.dev/reference/python-api.html): `scan()`, `ScanResult`, `ScanRecord`, `Settings` and the other types you can import
 - [Stability guarantees](https://ossiq.dev/reference/stability.html): What stays the same across releases: the export schema, the CLI interface and repeatable scans
-- [Tutorials](https://ossiq.dev/tutorials/): Step-by-step guides for common use cases
+- [Set up a GitHub Actions quality gate](https://ossiq.dev/tutorials/tutorial-github-actions.html): A complete workflow that fails a pull request on CVEs or outdated packages
 
 ## Markdown sources
 
 Each documentation page is also published as plain Markdown. Replace `<page>.html` with `_sources/<page>.md.txt`:
 
-- [Getting Started](https://ossiq.dev/_sources/getting-started.md.txt)
+- [Get started](https://ossiq.dev/_sources/getting-started.md.txt)
+- [Add a package](https://ossiq.dev/_sources/basics/add-a-package.md.txt)
+- [Upgrade your dependencies](https://ossiq.dev/_sources/basics/upgrade.md.txt)
+- [Set up your coding agent](https://ossiq.dev/_sources/basics/coding-agents.md.txt)
+- [Reports and CI](https://ossiq.dev/_sources/basics/reports-and-ci.md.txt)
 - [Reference](https://ossiq.dev/_sources/reference.md.txt)
 - [Commands](https://ossiq.dev/_sources/reference/commands.md.txt)
 - [Configuration](https://ossiq.dev/_sources/reference/configuration.md.txt)
@@ -98,26 +115,21 @@ Each documentation page is also published as plain Markdown. Replace `<page>.htm
 - [Python API](https://ossiq.dev/_sources/reference/python-api.md.txt)
 - [Stability guarantees](https://ossiq.dev/_sources/reference/stability.md.txt)
 - [Explanation](https://ossiq.dev/_sources/explanation/index.md.txt)
+- [Update tiers](https://ossiq.dev/_sources/recommendations/update-pyramid.md.txt)
+- [Target versions](https://ossiq.dev/_sources/recommendations/target-selection.md.txt)
+- [Held updates](https://ossiq.dev/_sources/explanation/held-updates.md.txt)
+- [Recommendations](https://ossiq.dev/_sources/recommendations/catalogue.md.txt)
+- [The upgrade cycle](https://ossiq.dev/_sources/recommendations/the-cycle.md.txt)
 - [Repository stability](https://ossiq.dev/_sources/explanation/repository-stability.md.txt)
-- [Constraint provenance](https://ossiq.dev/_sources/explanation/constraint-provenance.md.txt)
 - [Partial data](https://ossiq.dev/_sources/recommendations/partial-data.md.txt)
-- [The update pyramid](https://ossiq.dev/_sources/recommendations/update-pyramid.md.txt)
-- [How a recommendation is decided](https://ossiq.dev/_sources/recommendations.md.txt)
-- [Motives](https://ossiq.dev/_sources/recommendations/motives.md.txt)
-- [How OSS IQ picks a target version](https://ossiq.dev/_sources/recommendations/target-selection.md.txt)
-- [Cooldown](https://ossiq.dev/_sources/explanation/cooldown.md.txt)
-- [Engine constraints](https://ossiq.dev/_sources/recommendations/engine-constraints.md.txt)
-- [Every recommendation OSS IQ can make](https://ossiq.dev/_sources/recommendations/catalogue.md.txt)
-- [The cycle: status → upgrade plan → upgrade](https://ossiq.dev/_sources/recommendations/the-cycle.md.txt)
 - [Resolve a blocked update or a peer problem](https://ossiq.dev/_sources/how-to/resolve-blocked-updates.md.txt)
 - [Set a supply-chain policy](https://ossiq.dev/_sources/how-to/set-a-supply-chain-policy.md.txt)
 - [Work with a coding agent](https://ossiq.dev/_sources/how-to/work-with-a-coding-agent.md.txt)
-- [Verifying a release](https://ossiq.dev/_sources/how-to/verifying-a-release.md.txt)
+- [Verify a release](https://ossiq.dev/_sources/how-to/verifying-a-release.md.txt)
 - [Private registries](https://ossiq.dev/_sources/private-registries/index.md.txt)
 - [Scan a project that uses a private registry](https://ossiq.dev/_sources/private-registries/use-cases.md.txt)
 - [What OSS IQ doesn't support with private registries](https://ossiq.dev/_sources/private-registries/limits.md.txt)
-- [Tutorial: first analysis](https://ossiq.dev/_sources/tutorials/tutorial-first-analysis.md.txt)
-- [Tutorial: GitHub Actions](https://ossiq.dev/_sources/tutorials/tutorial-github-actions.md.txt)
+- [Set up a GitHub Actions quality gate](https://ossiq.dev/_sources/tutorials/tutorial-github-actions.md.txt)
 
 ## Research & Analysis
 

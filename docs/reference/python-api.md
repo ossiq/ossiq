@@ -68,8 +68,8 @@ Aggregated output of a single scan run. Returned by `scan()`.
 | `optional_packages` | `list[ScanRecord]` | Dev / optional dependencies |
 | `transitive_packages` | `list[ScanRecord]` | Indirect dependencies |
 | `manifest_lock_divergent` | `list[str]` | Package names where the manifest and lockfile disagree |
-| `upgrade_paths` | `list[UpgradePath]` | Cross-constraint widening opportunities (library projects only) |
-| `ignored_packages` | `list[IgnoredDependency]` | Packages excluded from the scan (git/URL-hosted, or via `--ignore`) |
+| `upgrade_paths` | `list[UpgradePath]` | Declared ranges that leave out the newest release (projects without a lockfile only) |
+| `ignored_packages` | `list[IgnoredDependency]` | Packages excluded from the scan: git or URL sources, `--ignore`, and entries that [no release can be matched to](npm-and-pnpm.md#a-project-without-a-lockfile) without a lockfile |
 | `peer_repairs` | `list[PeerRepair]` | Peers installed only out of their requirers' reach, and how `ossiq upgrade` puts them back (npm only; see [Unresolved peers](#unresolved-peers)) |
 | `project_epss` | `ProjectEpss \| None` | Project-level EPSS summary |
 | `project_stability` | `ProjectStability \| None` | Project-level maintenance summary |
@@ -79,6 +79,7 @@ Aggregated output of a single scan run. Returned by `scan()`.
 | `declares_esm` | `bool` | The project's manifest declares `"type": "module"` (npm only) |
 | `package_manager` | `PackageManagerCli \| None` | The CLI the project's package manager is driven through: `uv`, `pip`, `npm` or `pnpm` |
 | `package_manager_version` | `str \| None` | Detected version of `package_manager`, for display. `None` when probing is off, the runtime was stated, or the CLI is missing |
+| `holds` | `list[ConfigHold]` | The scanned packages that `upgrade.holds` in `.ossiq.yaml` keeps where they are, each with its `package` and `reason` |
 | `source_warnings` | `list[str]` | Non-fatal problems found while reading the project, such as a tree with more than one registry |
 
 ## `ScanRecord`
@@ -97,6 +98,7 @@ The analysis record for one package. Each entry in the three package lists of a 
 | `recommended_from_rung` | `RecommendationRung \| None` | Which version-ladder rung `recommended_version` came from: `SOLVER`/`IN_RANGE` sit inside `version_constraint`; `IN_MAJOR`/`LATEST` require widening it first. See [Version ladder](#version-ladder) |
 | `compatibility` | `CompatibilityFacts` | The version ladder and what is true of the picked version: `latest_in_range`, `latest_in_major`, `latest_compatible_major`, `latest_preserving_module_system`, `module_system`, `module_system_note`, `recommended_module_system`, `breaking_change`, `engine_requirement`, `engine_compatible` |
 | `strategy_selection` | `StrategySelection \| None` | The update-strategy selector's verdict. `None` for a transitive or ignored package |
+| `held_reason` | `str \| None` | Why `upgrade.holds` in `.ossiq.yaml` keeps the package where it is |
 | `rejected_candidates` | `list[RejectedCandidate]` | Releases that would have been recommended but were held back, at most one per ladder rung |
 | `time_lag_days` | `int \| None` | Days between the publish dates of the installed and the latest version |
 | `releases_lag` | `int \| None` | Releases published after `installed_version`, up to `latest_version` |
@@ -246,7 +248,7 @@ from ossiq.sources.project_sources import ProjectSources
 sources = ProjectSources(
     settings=settings,
     project_path="/path/to/project",
-    production=True,          # production deps only
+    production=True,  # production deps only
     ignore_packages=("pytest",),
 )
 with sources:

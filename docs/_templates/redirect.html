@@ -1,0 +1,15 @@
+{% set page, _, section = redirects[pagename].partition("#") %}
+{% set url = pathto(page) %}
+{% set target = url ~ ("#" ~ section if section else "") %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page moved - OSS IQ</title>
+<meta name="robots" content="noindex">
+{# Merged pages keep their old headings, so a link to one of them still lands on it. #}
+<script>if(location.hash)location.replace({{ url|tojson }}+location.hash)</script>
+<meta http-equiv="refresh" content="0; url={{ target }}">
+</head>
+<body><p>This page moved to <a href="{{ target }}">{{ target }}</a>.</p></body>
+</html>

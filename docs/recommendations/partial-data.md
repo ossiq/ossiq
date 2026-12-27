@@ -1,91 +1,107 @@
+---
+title: Partial data
+description: "What each external source feeds into a scan, what gets quieter when one fails, and where OSS IQ shows that a report is incomplete."
+---
+
 (partial-data)=
 # Partial data
 
 Part of [Explanation](../explanation/index.md).
 
-**A scan step reaching completion is not the same as it succeeding.** OSS IQ depends on
-external sources (the package registry, changelog IQ, OSV and EPSS), and any of them can be firewalled,
-rate-limited or down. A report built on missing data must never be indistinguishable from a clean one.
+**A scan step can finish without succeeding.** OSS IQ reads four external sources: the package
+registry, changelog IQ, OSV and EPSS. A firewall, a rate limit or an outage can cut off any of them.
+A report built on missing data must never look like a clean one.
 
 ## What is tracked
 
-Every fetch returns its outcome as a value alongside its data:
+Every fetch returns a status along with its data:
 
 | Status | Meaning |
 |---|---|
-| `ok` | the source delivered |
-| `partial` | some chunks failed; the rest of the data is real |
-| `unreachable` | nothing came back — connection, timeout or HTTP failure |
-| `rate_limited` | the source's quota was exhausted mid-scan |
+| `ok` | The source delivered |
+| `partial` | Some requests failed. The rest of the data is real |
+| `unreachable` | Nothing came back: a connection, timeout or HTTP failure |
+| `rate_limited` | The source's quota ran out mid-scan. Data that arrived before that is real |
 
 Five of the eight scan steps report one:
 
-| Step | Reports status? | Why |
+| Step | Reports a status | What it reads |
 |---|---|---|
-| `packages` (package registry) | ✅ | one request per package. A package the registry does not return is left out of the scan and listed under the ignored dependencies |
-| `repositories` (changelog IQ) | ✅ | bulk requests of up to 500 names, for the repository facts of every dependency |
-| `maintenance` (changelog IQ) | ✅ | one request per direct dependency. A package changelog IQ doesn't know, such as an internal one, is not a failure. Absent with `--cutoff-date` and `--no-stability` |
-| `vulnerabilities` (OSV) | ✅ | one batch |
-| `epss` (api.first.org) | ✅ | one batch |
-| `versions` | ❌ | reads the documents `packages` already fetched, so it has no outcome of its own |
-| `project`, `solver` | ❌ | no external data source; a status would be a category error |
+| `packages` (package registry) | Yes | One request per package. OSS IQ leaves out a package the registry does not return, and lists it under the ignored dependencies |
+| `repositories` (changelog IQ) | Yes | Repository facts for every dependency, in requests of up to 500 names |
+| `maintenance` (changelog IQ) | Yes | One request per direct dependency. A package changelog IQ doesn't know, such as an internal one, is not a failure |
+| `vulnerabilities` (OSV) | Yes | Known CVEs, in requests of up to 50 packages, then the details one advisory or package at a time |
+| `epss` (api.first.org) | Yes | Exploit scores, in requests of up to 100 CVEs |
+| `versions` | No | The documents `packages` already fetched, so it has no outcome of its own |
+| `project`, `solver` | No | No external source |
+
+With `--cutoff-date` or `--no-stability`, a scan asks for no maintenance verdicts. The `maintenance`
+step doesn't run, and the scan is not degraded. With `--cutoff-date`, `status` says so in one line.
 
 ```{note}
-Two different combination rules, on purpose. Merging the fetches that make up **one source** treats
-a mix of success and failure as `partial`: one failed request out of four does not mean the source
-was unreachable. Merging across **all sources** into the report-level verdict is a plain
-worst-of — one failed source taints the whole report.
+OSS IQ combines statuses in two ways, on purpose:
+
+- **Within one source**, a mix of success and failure is `partial`. One failed request out of four
+  does not mean the source was unreachable. The exception is `rate_limited`, which always wins,
+  because the quota applies to every later request too.
+- **Across all sources**, the report takes the worst status, so one failed source marks the whole
+  report. From worst to least, the order is `rate_limited`, `unreachable`, `partial`.
 ```
 
 ## What breaks when each source degrades
 
-This is the part that matters, because degradation does not produce errors. It produces *quieter*
-output:
+A degraded source does not produce errors. It produces *quieter* output:
 
 | Degraded | Direct effect | The recommendation you get |
 |---|---|---|
-| **OSV** (`vulnerabilities`) | no CVEs on any record | `--update-strategy security` would find no `exploitable_cve` motive anywhere and print *"No packages need updates under --update-strategy security — nothing to do."*, identical to a clean project — so it **refuses to answer instead**, unless `--allow-partial`. `Check for the Fix` never fires. Triage cannot reach `patch` or `evict`. |
-| **EPSS** | CVEs present, all unscored | The strategy treats unscored as exploitable and moves **more** packages than usual; triage sees no scores, finds no exploit signal, and falls back to `retain`/`refactor`. The two disagree — correctly. |
-| **changelog IQ** (`repositories`) | no repository facts for the affected packages: no source level, no archived flag, no last push, weaker deprecation evidence | No `end_of_life` motive unless a registry marker exists, so `--update-strategy deprecation` under-reports. A `policy.source.minimum` rule doesn't apply to them |
-| **changelog IQ** (`maintenance`) | no maintenance state or stability for the packages it could not answer for | Triage cannot reach `refactor` or `evict` for them |
-| **Registry** (`packages`) | each package the registry did not return is missing from every list: no record, no CVE check, no recommendation | The package stays at its installed version. It is named under *Ignored Dependencies* with its cause and in a warning, so it never reads as clean. `--update-strategy security` does not refuse over it. A registry that answers `401` to its first five requests, or to every package asked of it, stops the scan with "Registry Refused Access" and names the host. That includes a scoped registry beside a default one that served the rest. A `403` only leaves out the package it refuses |
-| **Registry**, installed version not listed | the package loads, but its installed release is absent from the registry's metadata | A warning says the release may be blocked or removed by your registry. The package keeps its CVEs and gets a recommendation as usual |
-
-A scan with `--cutoff-date` or `--no-stability` asks for no verdicts, so it is not degraded: the
-`maintenance` step doesn't run. With `--cutoff-date`, `status` also says so in one line.
+| **OSV** (`vulnerabilities`) | Missing CVEs, or none at all | Nothing moves for a CVE that OSS IQ never saw. `Check for the Fix` does not appear, and triage cannot reach `patch` or `evict`. The `security` and `deprecation` tiers [refuse to answer](../reference/update-rules.md#incomplete-security-data) unless you pass `--allow-partial` |
+| **EPSS** (`epss`) | CVEs without a score | The strategy treats an unscored CVE as exploitable and moves **more** packages than usual. Triage finds no exploit signal and falls back to `retain` or `refactor`. The two disagree on purpose. `security` and `deprecation` refuse here too |
+| **changelog IQ** (`repositories`) | No source level, archived flag, last push, description or topics for the affected packages | OSS IQ has less evidence that a package is deprecated, so `--update-strategy deprecation` can miss one. A `policy.source.minimum` rule does not apply to these packages |
+| **changelog IQ** (`maintenance`) | No maintenance state or stability for the affected packages | Triage cannot reach `refactor` or `evict` for them. The state does not count toward an `end_of_life` motive, so `--update-strategy deprecation` relies on deprecation markers alone |
+| **Registry** (`packages`) | No record, CVE check or recommendation for a package the registry did not return | The package stays at its installed version. OSS IQ names it under *Ignored Dependencies* with the cause, and in a warning. `security` does not refuse over it. If no package comes back, or a registry [refuses your login](../private-registries/how-it-works.md), the scan stops with an error |
+| **Registry**, installed version not listed | The package loads, but the registry's metadata lacks its installed release | A warning says the registry may have blocked or removed the release. The package keeps its CVEs and gets a recommendation as usual |
 
 ## Where degradation is visible
 
-| Surface | Shown as | Present? |
-|---|---|---|
-| Console stepper | per-step icon and suffix — `⚠ … (partial — some data missing)`, `✗ … (unreachable — no data)`, `✗ … (rate limited — no data)`. A degraded step never draws the green `✓`. `--silent` and `ossiq upgrade` draw one spinner line instead, and `--verbose` draws nothing | ✅ |
-| Console, after the scan | a stderr warning. One line by default: *"Some data sources did not fully respond, so results may be incomplete"*. With `--verbose`, a block that lists each degraded step **and what caused it** — `partial — 3 not found (renamed, deleted or private)` — plus any API quota a source reported. Emitted on every path — including `--verbose`, `--silent`, `ossiq upgrade` and a missing Rich, which skip the stepper but not the warning, and a scan that raises partway | ✅ |
-| `--format agent`, MCP | `data_completeness: {overall, sources[], api_budgets[]}` inside the payload; each degraded source carries `failures: [{reason, count}]` | ✅ |
-| `export` | `metadata.data_completeness`, including per-source `failures[]` and `api_budgets[]` | ✅ |
-| HTML report | an **Incomplete data** banner above the table, naming each degraded source and carrying `metadata.warnings` | ✅ |
-| Exit code | non-zero (MCP: a titled error) when `--update-strategy security`/`deprecation` ran without vulnerability data. Every other tier still exits 0 | ✅ opt out with `--allow-partial` |
+| Surface | What it shows |
+|---|---|
+| Console, during the scan | A degraded step ends in `⚠` or `✗`, never in `✓`. Some modes [draw less, or nothing](../reference/reports.md#progress-display) |
+| Console, after the scan | A [warning on stderr](../reference/reports.md#partial-data-warning): one line, or each step and its cause with `--verbose`. It prints with `--silent` too, and when a scan stops partway |
+| `--format agent`, MCP | `data_completeness` in the payload, with `overall`, `sources[]` and `api_budgets[]`. Each degraded source lists its `failures`. Nothing goes to stderr |
+| `export` | `metadata.data_completeness`, with the same fields. `api_budgets[]` needs `--full` |
+| HTML report | An **Incomplete data** banner, which names each degraded source and lists the scan's other warnings |
+| Exit code | Non-zero when `status`, `upgrade plan` or `export` refuses to answer (MCP: a titled error). Every other tier exits 0. `html` never refuses: it exits 0 at every tier and relies on its banner |
 
-A failure's `reason` is `not_found`, `rate_limited`, `unavailable`, `unauthorized`, `rejected`, `empty_response`, `aborted` or `unknown`. `unauthorized` is a `401`: the source doesn't accept the login. `rejected` is any other `4xx`, such as a `403` for a package you can't read. The JSON `export` reports a `401` as `rejected`, because that is the only `4xx` cause every released schema lists.
+Each entry in `failures` counts the requests or names that failed for one `reason`:
+
+| Reason | Meaning |
+|---|---|
+| `not_found` | The source has no such package or repository, or hides it from you |
+| `rate_limited` | The source's quota ran out |
+| `unavailable` | Timeouts, connection errors or server errors, even after retries |
+| `unauthorized` | A `401`: the source doesn't accept the login. `export` reports it as `rejected`, because the released schemas don't list `unauthorized` |
+| `rejected` | Any other `4xx`, such as a `403` for a package you can't read |
+| `empty_response` | The source answered with no usable data |
+| `aborted` | OSS IQ never sent the request, because the run was cut short |
+| `unknown` | The answer arrived, but OSS IQ could not read it |
 
 ```{note}
-Every surface now says so, but they do not say it equally well. Machine-readable output
-(`--format agent`, MCP, `export`) carries the degradation *inside* the document, where a consumer
-cannot process the result without also being handed the caveat. The console warning and the HTML
-banner sit beside the result and can be scrolled past. If you are automating on top of OSS IQ,
-read `data_completeness` rather than trusting that someone saw the banner.
+These surfaces do not say it equally well. The agent format, MCP and `export` carry the status
+*inside* the document, so a consumer gets the caveat with the result. The console warning and the
+HTML banner sit beside the result, where a reader can scroll past them. If you automate on top of
+OSS IQ, read `data_completeness` rather than trusting that someone saw the banner.
 ```
 
 ## The governing rule
 
 > **Unknown is not zero.**
 
-Both pipelines follow it, in opposite directions, and both are correct:
+Triage and the strategy both follow it, in opposite directions, and both are correct:
 
-- **Triage is conservative about accusing.** A package whose repository could not be measured is
-  never marked for refactoring. Unknown is not unstable.
+- **Triage is conservative about accusing.** It never marks a package for refactoring when OSS IQ
+  could not measure the repository. Unknown is not unstable.
 - **The strategy is conservative about writing.** A CVE with no EPSS score counts as exploitable.
-  Absent evidence must not silently read as absent risk when the output is a change to your
-  manifest.
+  Absent evidence must not read as absent risk when the output is a change to your manifest.
 
-The difference is the consequence of being wrong. Triage produces advice a human reads; the strategy
+The difference is the consequence of being wrong. Triage produces advice a human reads. The strategy
 produces a version a tool writes.

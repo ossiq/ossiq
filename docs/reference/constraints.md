@@ -1,6 +1,6 @@
 ---
 title: Constraints, overrides and aliases
-description: "The five constraint types OSS IQ reports, how it reads pip constraint files, uv constraint and override settings and npm and pnpm overrides, and how it tracks package aliases."
+description: "The five constraint types OSS IQ reports, how it reads a package declared in several places, pip ranges and constraint files, uv constraint and override settings and npm and pnpm overrides, and how it tracks package aliases."
 ---
 
 (constraint-provenance)=
@@ -11,15 +11,33 @@ entry: a pin, a constraints file or an override. Part of the [reference](../refe
 
 Most packages are installed the normal way: a manifest declares them, the resolver picks a
 version, and the lockfile records it. This page covers the other cases. For why they matter, see
-[Constraint provenance](../explanation/constraint-provenance.md).
+[Constraint provenance](../explanation/held-updates.md#constraint-provenance).
 
 | You have | Go to |
 |---|---|
 | A `constraint_type` value | [The five constraint types](#the-five-constraint-types) |
+| A package in more than one dependency section | [A package declared in several places](#declared-in-several-places) |
+| A range in `requirements.txt` | [pip: ranges without a lockfile](#pip-ranges) |
 | A `-c constraints.txt` line | [pip: `-c` constraint files](#pip-constraint-files) |
 | `constraint-dependencies` or `override-dependencies` | [uv: constraints and overrides](#uv-constraints-and-overrides) |
 | An `overrides` block in `package.json` or `pnpm-workspace.yaml` | [npm and pnpm: `overrides`](#npm-overrides) |
 | An `npm:<name>@<range>` specifier | [npm and pnpm: package aliases](#npm-package-aliases) |
+
+(declared-in-several-places)=
+## A package declared in several places
+
+**Every section counts: the declared range is what all of a package's declarations admit together.** This
+covers the dependency sections of `package.json`, and `dependencies`, extras and groups in `pyproject.toml`.
+
+| You declare | OSS IQ reads | What follows |
+|---|---|---|
+| `>=2` in `dependencies`, `==2.31.0` in a dev group | `==2.31.0` | The package is pinned. It moves only as [a pin does](commands.md#plan-and-apply) |
+| `^18.2.0` in `devDependencies`, `>=17` in `peerDependencies` | Both together | `standard` stays on 18 |
+| Two lines that markers or `conflicts` keep apart, one of which excludes the installed version | The one that admits it | The other line stays as you wrote it |
+
+When a step moves the package, OSS IQ rewrites each declaration by
+[its own row](../recommendations/the-cycle.md#how-a-step-is-written). An override stays as you wrote it.
+A project without a lockfile is read from one section for each package.
 
 ## The five constraint types
 
@@ -29,7 +47,7 @@ When several rules apply to one package, the highest wins: `OVERRIDE` > `ADDITIV
 | `ConstraintType` | Meaning | Set by | What it signals |
 |---|---|---|---|
 | `OVERRIDE` | A setting forces a version, whatever the dependency graph declares | npm and pnpm `overrides`; uv `override-dependencies` | Removing or changing the override is the only fix |
-| `ADDITIVE` | A separate file or setting narrows the allowed range without adding the package as a direct dependency | pip `-c constraints.txt`; uv `constraint-dependencies` | Whoever owns that file controls the update |
+| `ADDITIVE` | A separate setting narrows the allowed range without adding the package as a direct dependency | uv `constraint-dependencies` | Whoever owns that setting controls the update |
 | `PINNED` | Exactly one version is allowed: `==x.y.z` (PyPI) or a bare `x.y.z` (npm) | An exact pin in the manifest | Automatic updates are blocked |
 | `NARROWED` | A range with an upper bound: `>=x <y`, `~=x`, `==x.*` or a compound specifier | An upper bound in the manifest | The bound excludes newer versions |
 | `DECLARED` | A loose specifier: any version, caret (`^x`), tilde (`~x`) or lower bound only (`>=x`) | The default | No constraint beyond normal resolution |
@@ -45,10 +63,24 @@ The same values appear as `constraint_type` in the
 | `scope_path` | Ancestor chain a scoped npm or pnpm override applies under; `None` for a flat override |
 | `override_key`, `override_value` | The key and value of the npm or pnpm override rule that governs the package |
 
+(pip-ranges)=
+## pip: ranges without a lockfile
+
+pip writes no lockfile, so OSS IQ doesn't know which version a range in `requirements.txt` gave you. **It
+reads a range as the newest stable release that the range and your `-c` files admit.** So a package inside
+its range has nothing to upgrade.
+
+When a step has to widen a range, OSS IQ ends it at the version it installs, such as `toml>=0.9,<=0.10.2`. A
+fresh install then gets no newer release. [`upgrade.raise-caps-to`](configuration.md#project-policy-file)
+changes that.
+
+A range that a step doesn't widen stays as you wrote it. With `>=2.0`, a later `pip install` can pick a newer
+release than the one OSS IQ judged. Pin with `==` to fix the version.
+
 (pip-constraint-files)=
 ## pip: `-c` constraint files
 
-pip's [`-c` flag](https://pip.pypa.io/en/stable/reference/requirements-file-format/) in `requirements.txt` references a separate constraints file. Packages listed there are not installed as direct dependencies — they only narrow the version range for anything the resolver would pull in anyway.
+pip's [`-c` flag](https://pip.pypa.io/en/stable/reference/requirements-file-format/) in `requirements.txt` references a separate constraints file. Packages listed there are not installed as direct dependencies. They only narrow the versions pip can pick.
 
 ```text
 # requirements.txt
@@ -56,9 +88,9 @@ pip's [`-c` flag](https://pip.pypa.io/en/stable/reference/requirements-file-form
 requests==2.31.0
 ```
 
-When OSS IQ encounters a `-c` directive, it reads the referenced file and tags every package that appears in both the resolved dependencies and the constraints file with `ConstraintType.ADDITIVE`. The `source_file` field is set to the `requirements.txt` that introduced the `-c` directive. Nested `-c` includes are followed recursively; circular includes are detected and skipped.
-
-A package tagged `ADDITIVE` in pip classic means: something outside your direct dependency list is controlling its allowed version range. If a CVE hits that package, check whether the constraint file is the thing blocking the update.
+OSS IQ follows nested `-c` includes and skips circular ones. A constraint caps the range of a package and
+doesn't change its `constraint_type`, because the `requirements.txt` line is still yours to edit. OSS IQ
+recommends no release past the cap. If a CVE fix is past it, check the constraints file.
 
 (uv-constraints-and-overrides)=
 ## uv: `constraint-dependencies` and `override-dependencies`
@@ -130,7 +162,7 @@ An override you wrote, or edited since OSS IQ did, is never removed. On uv, OSS 
 
 ### Peers are held to what the package declares, overrides or not
 
-npm applies `overrides` to peer edges too. With `"typescript": "$typescript"`, npm installs the version your manifest names beside `@typescript-eslint/*` even when their peer range stops below it, and reports no `ERESOLVE`: the override silences npm's check, it does not make the pair compatible. OSS IQ reads the ranges packages *declare*, not the ones an override leaves them with, so it keeps refusing that release (see *Held by peer dependencies* in the [recommendation catalogue](../recommendations/catalogue.md#the-non-recommendations)). An override whose only job was to quiet that check can be removed.
+npm applies `overrides` to peer edges too. With `"typescript": "$typescript"`, npm installs the version your manifest names beside `@typescript-eslint/*` even when their peer range stops below it, and reports no `ERESOLVE`: the override silences npm's check, it does not make the pair compatible. OSS IQ reads the ranges packages *declare*, not the ones an override leaves them with, so it keeps refusing that release (see *Held by peer dependencies* in the [Recommendations](../recommendations/catalogue.md#the-non-recommendations)). An override whose only job was to quiet that check can be removed.
 
 ### Family moves are keyed to a range
 
@@ -173,6 +205,6 @@ The `status` table and the `upgrade plan` tables print the *Package* column as `
 
 `--override chalk-legacy==4.2.0` forces that one alias and leaves its siblings on their own recommendations. `--override chalk==4.2.0` names every occurrence at once, so on a project with several aliases of one package OSS IQ says which manifest keys it found and forces none of them — name the key to pick one. `--strategy-override` is canonical-only: `--strategy-override chalk=latest` retiers every occurrence, and an alias key is reported as not found rather than silently ignored.
 
-### `ossiq upgrade` cannot rewrite an alias's inner range
+### `ossiq upgrade` rewrites the range inside an alias
 
-The update solver still computes a recommendation for each alias, but `ossiq upgrade` cannot write it back to `package.json` for an `npm:pkg@range` specifier. It leaves the alias entry untouched. Use the recommendation as a manual target and edit the alias range yourself.
+The range inside an alias follows [the same rules](../recommendations/the-cycle.md#how-a-step-is-written) as any other range, and the `npm:<name>@` part stays. For example, `npm:is-number@^6.0.0` becomes `npm:is-number@^7.0.0`, and the new version is installed under the alias. `--pin-all` and `--override` write the exact version inside the alias too: `npm:chalk@4.2.0`. OSS IQ treats an alias with an exact version, such as `npm:chalk@4.1.2`, as it treats [any pinned version](commands.md#plan-and-apply).

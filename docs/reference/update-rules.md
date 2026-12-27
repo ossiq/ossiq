@@ -19,7 +19,7 @@ it, in this order: the update strategy tier, the version ladder, and the solver.
 | `--override pkg==version` | [Forced versions](#forced-versions) |
 
 For the reasoning behind these rules, see
-[How a recommendation is decided](../recommendations.md).
+[Update tiers](../recommendations/update-pyramid.md).
 
 (update-strategy)=
 ## Update strategy
@@ -38,7 +38,7 @@ everything the tiers before it do:
 `--strategy-override pkg=tier` runs one package at a different tier than the rest of the run
 (repeatable). `--override pkg==version` wins over both when given for the same package.
 
-[How OSS IQ picks a target version](../recommendations/target-selection.md) lists what each tier
+[Target versions](../recommendations/target-selection.md) lists what each tier
 does with a package: when it withholds it, bumps it in range, widens the range or crosses a
 major. The design and a worked example across all five tiers are in
 [`src/ossiq/strategy/README.md`](https://github.com/ossiq/ossiq/blob/main/src/ossiq/strategy/README.md).
@@ -57,12 +57,13 @@ When a tier withholds a package, `upgrade plan` and `status` name the lowest tie
 ### Incomplete security data
 
 `security` and `deprecation` move a package only for a qualifying CVE or end-of-life marker. If
-the vulnerability data did not arrive, a run at either tier would print "nothing to do", exactly
-as a clean project does.
+OSV or EPSS did not answer in full, a run at either tier could print "nothing to do", exactly as a
+clean project does.
 
 `status`, `upgrade plan` and `export` refuse that answer. They exit non-zero with a "Security Data
 Incomplete" error, and the MCP tools return the same error, unless you pass `--allow-partial`
-(MCP: `allow_partial`).
+(MCP: `allow_partial`). `html` does not refuse: it exits 0, and the report opens with an
+**Incomplete data** banner.
 
 Every other tier still exits 0, because drift alone justifies a move there: a degraded run gives
 a thinner answer, not an empty one. A degraded `repositories` step never causes a refusal; it
@@ -132,7 +133,7 @@ old (default 7). A settled `0.9.0` is preferred over a two-day-old `0.10.0`.
 | A transitive candidate is younger than the cooldown | The solver penalizes it heavily. If it is still the pick after solving, it is withheld the same way |
 | A version has no publish date in the registry | The cooldown never withholds it. A uv `exclude-newer` or pip `uploaded-prior-to` still does, because both refuse a file with no upload time |
 
-See [Cooldown](../explanation/cooldown.md) for why.
+See [Cooldown](../explanation/held-updates.md#cooldown) for why.
 
 ### CVE and end-of-life bypass
 
@@ -146,7 +147,7 @@ A candidate version that is itself affected by a CVE is never recommended.
 
 A package that enters the tree for the first time is resolved by the native package manager at
 apply time, outside the cooldown, except under pnpm, which holds it to the cooldown (see
-[Cooldown](../explanation/cooldown.md#pnpm-holds-new-dependencies-to-the-cooldown)). The plan
+[Cooldown](../explanation/held-updates.md#pnpm-holds-new-dependencies-to-the-cooldown)). The plan
 projects its version and age, and flags an entry younger than the cooldown with `⚠`. Under
 `--cutoff-date`, projections leave out versions published after the cutoff.
 
@@ -173,15 +174,6 @@ bump. The refusal is named, for example
 package under *Held by peer dependencies*.
 
 PyPI has no peer dependencies, so none of this applies there.
-
-## Supply-chain policy
-
-A [supply-chain policy](../how-to/set-a-supply-chain-policy.md) in the config file removes
-versions from consideration before any other rule runs. A version that breaks it is not a
-candidate at any tier, and a CVE or end-of-life motive doesn't lift that: a version that may have
-been published by someone else is not a fix. The refused version appears in `rejected_candidates`
-with the policy's reason, and `upgrade plan` lists the package under *Held by your supply-chain policy*.
-The version you have installed is never removed. It is flagged instead.
 
 ### Lockstep families (npm)
 
@@ -217,9 +209,18 @@ writes an exception for that release in `[tool.uv] exclude-newer-package` or
 once your `exclude-newer` covers the release, the next update removes the exception; the pin stays
 until you remove it. An npm that doesn't know `min-release-age-exclude` refuses the version until
 it is older than the cutoff, and so does pip, which has no exception to `uploaded-prior-to`. See
-[CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff).
+[CVE fixes past the release cutoff](../explanation/held-updates.md#cve-fixes-past-the-release-cutoff).
 
 Later scans report a forced transitive package with `ConstraintType.OVERRIDE`, so it stays visible
 while the override is there. On npm and pnpm, `ossiq upgrade`
 [removes the override once nothing needs it](constraints.md#oss-iq-removes-its-own-overrides-once-nothing-needs-them).
 On uv it stays until you remove it.
+
+## Supply-chain policy
+
+A [supply-chain policy](../how-to/set-a-supply-chain-policy.md) in the config file removes
+versions from consideration before any other rule runs. A version that breaks it is not a
+candidate at any tier, and a CVE or end-of-life motive doesn't lift that: a version that may have
+been published by someone else is not a fix. The refused version appears in `rejected_candidates`
+with the policy's reason, and `upgrade plan` lists the package under *Held by your supply-chain policy*.
+The version you have installed is never removed. It is flagged instead.

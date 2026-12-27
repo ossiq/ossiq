@@ -117,7 +117,7 @@ Both specifier classifiers (`classify_npm_specifier`, `classify_pypi_specifier` 
 | `DECLARED` | both | Loose/default constraint — any, `^x`, `~x`, `>=x` (lower-bound only), `*`, `latest`. |
 | `NARROWED` | both | Explicit bounded range — `>=x <y`, `~=x`, `==x.*`, compound `,`, any `<`/`<=`. |
 | `PINNED` | both | Exactly one version — `==x.y.z` (PyPI) or bare `x.y.z` (npm). |
-| `ADDITIVE` | PyPI | Narrows range without adding a direct dependency (`pip -c`, `uv constraint-dependencies`). |
+| `ADDITIVE` | PyPI | Narrows range without adding a direct dependency (`uv constraint-dependencies`). |
 | `OVERRIDE` | both | Completely replaces resolver output (`npm overrides`, `uv override-dependencies`). |
 
 Priority ordering for display: **OVERRIDE** > **ADDITIVE** > **PINNED** > **NARROWED** > **DECLARED**.

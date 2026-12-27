@@ -1,135 +1,202 @@
+---
+title: Recommendations
+description: "What each OSS IQ recommendation means and what it doesn't: the target version, next_action, the health verdict, the add decision, and the updates it holds back."
+---
+
 (recommendations)=
-# Every recommendation OSS IQ can make
+# Recommendations
 
 Part of [Explanation](../explanation/index.md).
 
-Five distinct kinds of output tell you to do something. They are computed by different modules
-against different evidence, and they are *not* rankings of each other.
+**Five kinds of output tell you to do something, and none of them ranks the others.** Each answers its
+own question from its own evidence, so read them together.
+
+## Reading any recommendation in five questions
+
+1. **Why did it move?** Read [`motives`](update-pyramid.md#motives) in the JSON export or the agent payload.
+2. **How far did it reach?** Read `recommended_from_rung` in the export. On `in_major` or `latest`, the
+   target is outside the declared range.
+3. **Will `ossiq upgrade` write it?** Run `ossiq upgrade plan`. It writes the numbered steps. It doesn't
+   write a release listed under *Requires constraint widening*, *Held for cooldown* or a *Held by* section.
+4. **Did every source answer?** Read `data_completeness`. An empty result can mean a clean project or a
+   source that didn't answer, and the labels look the same either way.
+5. **Can every package load its peers?** (npm and pnpm) Read `unresolved_peers` on the package. A package
+   can read `no action needed` and still be unable to load a peer. `peer_repairs` lists the fixes
+   `ossiq upgrade` can make.
 
 ## The target — `recommended_version` + `recommended_from_rung`
 
-The version to move to, and which rung of the [version ladder](../reference/update-rules.md#version-ladder) it
-came from.
+`recommended_version` is the version to move to. `recommended_from_rung` says which rung of the
+[version ladder](../reference/update-rules.md#version-ladder) it came from:
 
-| Rung | Meaning | Writable by `ossiq upgrade`? |
+| Rung | Where the target sits | Can `ossiq upgrade` write it? |
 |---|---|---|
-| `solver` | the SAT solver's own pick, inside the declared constraint | yes |
-| `in_range` | newest version satisfying the declared constraint | yes |
-| `in_major` | newest within the installed major line — **outside** the declared range | only if the tier authorizes widening |
-| `latest` | newest overall — **outside** the declared range | only if the tier authorizes widening |
+| `solver` | The solver's pick for a transitive package, inside every range that applies to it | Yes |
+| `in_range` | Inside the declared range | Yes |
+| `in_major` | Outside the declared range, on the installed major line | Only when the run may widen the range |
+| `latest` | Outside the declared range, on a newer major | Only when the run may widen the range |
+
+`latest` names how far the pick reached, not the newest release. A pick on that rung can stop short of
+a newer release that your project can't load.
 
 (the-writable-readable-split)=
-The rung, not the version, decides whether `ossiq upgrade` may write. `in_major` and `latest` require
-rewriting the manifest's declared range first, so `build_update_plan` withholds them into
-*Requires constraint widening* unless the run's tier reaches that far or a CVE or end-of-life motive carried the pick past it (`widening_authorized`). `status` and the agent
-payload still show them — with `requires_constraint_widening: true` — because knowing a newer
-version exists is useful even when taking it needs a human decision.
+The rung, not the version, decides whether `ossiq upgrade` may write the target. A pick on `in_major` or
+`latest` needs the declared range rewritten first. The plan lists it under *Requires constraint widening*
+unless one of these is true:
+
+- The run's tier reaches that rung, as `latest` and `cutting-edge` do.
+- A CVE or end-of-life motive carried the pick there, which sets `widening_authorized`.
+- The declared range is an exact pin, and you passed `--rewrite-versions`.
+
+`status` shows the target either way. The JSON export and the agent payload mark every pick outside the
+range with `requires_constraint_widening: true`, including the ones `ossiq upgrade` writes.
 
 ## `next_action` — the one-line headline
 
-One label per package, first match wins, most urgent first:
+Each package gets one label. The rules run in a fixed order and the first match wins.
+[What's Next labels](../reference/reports.md#whats-next-labels) lists the order and the exact rules. This
+table says how to read each label:
 
-| Label | Fires when | What it does **not** mean |
+| Label | It tells you | It doesn't tell you |
 |---|---|---|
-| `Check for the Fix` | a CVE with EPSS ≥ 0.10 | not "a fix exists" — only that exploitation is probable |
-| `Review provenance` | the installed version breaks your [supply-chain policy](../how-to/set-a-supply-chain-policy.md), or the policy ruled out every newer version | not "this version is malicious" — only that it has less build or source evidence than you required |
-| `Find alternative` | the registry retired the package, whatever the drift; or already at latest **and** upstream is not maintained | not a version problem: a newer release of a retired package fixes nothing |
-| `Consider alternative` | upstream is `winding_down` | not abandoned; not urgent |
-| `Check Release Notes` | major-version drift | not "this will break" |
-| `Update Immediately` | minor/patch drift with a target `ossiq upgrade` writes: inside the declared range, or past it when the tier reaches that far or a CVE or end-of-life motive carried the pick past it (`widening_authorized`) | not "inside the range": `requires_constraint_widening` can still be true, and the step marks the widening with `⚠` |
-| `Constrained. Check newer version` | minor/patch drift and the declared range admits nothing newer that `ossiq upgrade` will write | not "the package is broken" — the range is the thing to change |
-| `Withheld by strategy` | minor/patch drift, a bump is reachable, but the tier admitted no motive | **not** the constraint's fault — a higher `--update-strategy` moves it |
-| *(none)* | nothing is due | — |
+| `Check for the Fix` | Someone is likely to exploit a CVE here (EPSS of 0.10 or more), or your release cutoff refuses the fix | That a fix exists |
+| `Review provenance` | The installed version breaks your [supply-chain policy](../how-to/set-a-supply-chain-policy.md), or the policy left no newer version to recommend | That the version is malicious. It has less build or source evidence than you required |
+| `Find alternative` | The registry retired the package, or you have its latest version and nobody maintains it | That an update would help |
+| `Consider alternative` | Upstream is winding down | That it is abandoned, or that you must act now |
+| `Wait for cooldown` | Every newer version in reach is too new to take | That anything is wrong with the package |
+| `Check Release Notes` | The package is a major version behind | That the update will break your code, or that this run makes it |
+| `Update Immediately` | `ossiq upgrade` writes a minor or patch update | That the update stays inside the declared range. Look for `⚠` on the step |
+| `Constrained. Check newer version` | The package is a minor or patch version behind, and this run can't write a newer one | That the declared range is always the cause |
+| `Withheld by strategy` | A minor or patch update is available, and this run's tier has no reason to take it | That the range blocks it |
+| *(none)* | Nothing is due | |
 
-The two are decided in different places and must not be confused. `Constrained. Check newer
-version` is a fact about the manifest: the declared range admits nothing newer than what is
-installed, so widening it is the next step. `Withheld by strategy` is a fact about *this run*:
-`security` and `deprecation` move a package only on a qualifying motive, and without one the
-package is left alone however much newer the registry has gone. The `↳` sub-row under each names
-its own cause, and the withheld one names the lowest tier that would move it — so a second run at
-a higher tier is a confirmation, never a cross-check you are obliged to perform.
+`Constrained. Check newer version` and `Withheld by strategy` are easy to mix up:
 
-`Find alternative` also fires when the registry itself retires a package: npm deprecated its
-`latest` release, or PyPI marked the project `deprecated`, `archived` or `quarantined`
-([PEP 792](https://peps.python.org/pep-0792/)). Drift does not matter, because moving within a
-retired package fixes nothing, so only an exploitable CVE (`Check for the Fix`) ranks above it. A
-deprecated *release* of a live package, such as `uuid@3`, keeps the drift labels: updating is the
-fix.
+- **`Constrained` is about your project.** Usually the declared range admits nothing newer, so the next step is
+  to widen it. Another package can cause it too. If you declare `pydantic-core>=2.41`, it still reads
+  `Constrained`, because `pydantic` requires one exact version of it.
+- **`Withheld` is about this run.** `security` and `deprecation` move a package only for a CVE or an
+  end-of-life motive, however far behind it is.
+
+With `status --full`, the `↳` row under the package names the cause. For a withheld package it names the
+lowest tier that would move it, so you don't need a second run to find out.
+
+When the registry retires a package, `Find alternative` ignores drift: no newer release of it helps. npm retires one by deprecating its `latest` release. PyPI does it by marking the project
+`deprecated`, `archived` or `quarantined` ([PEP 792](https://peps.python.org/pep-0792/)). A deprecated
+*release* of a live package, such as `uuid@3`, keeps the drift labels, because an update fixes it.
+
+An agent can receive a [different label](../reference/export-and-agent-format.md#next_action) for the same package.
 
 ## `dependency_health` (triage) — the operational verdict
 
-From the EPSS × maintenance matrix (see [Repository stability](../explanation/repository-stability.md#the-triage-matrix)):
-`retain`, `patch`, `refactor`, `evict`. **Advisory only** — it appears on every surface but changes
-no recommendation and gates no build. The agent payload and MCP tools name it `dependency_health`,
-and the JSON export `dependency_health_action`. It answers "is this dependency healthy long-term?";
-`next_action` answers "what do I do now?".
+`dependency_health` answers "is this dependency healthy long-term?". `next_action` answers "what do I do
+now?". The verdict is `retain`, `patch`, `refactor` or `evict`, from the
+[triage matrix](../explanation/repository-stability.md#the-triage-matrix) of EPSS and maintenance state.
+**It is advice only**: it changes no recommendation and fails no build.
+
+`ossiq info` shows the verdict as *Triage*, and the HTML report shows a badge unless it is `retain`. The agent
+payload calls it `dependency_health`, and the JSON export `dependency_health_action`. The console `status`
+report doesn't show it.
 
 ## The add decision — `install` / `install with caution` / `do not install`
 
-Produced by `ossiq check`, `ossiq add` and the `ossiq_evaluate_dependency` MCP tool, for a package
-not yet in the tree. `check` and `add --format agent` print it as `allow`, `warn` or `block`. `do not install` on any critical warning; `--force` overrides it for `ossiq add`. A critical
-warning is one of:
+OSS IQ judges a package before you add it. Every command and tool uses the same rules, with different words:
 
-- `PACKAGE_DEPRECATED`: npm deprecated the package's `latest` release, or PyPI marked the project
-  `deprecated` or `archived`. The warning quotes the registry's note, which usually names the
-  replacement.
-- `PACKAGE_QUARANTINED`: PyPI flags the project as unsafe to use.
-- `VERSION_DEPRECATED`: the release you asked for with `--version` is deprecated, and the package
-  is otherwise live.
-- `SINGLE_VERSION`: only one version is published, a typosquatting signal.
-- `NOT_FOUND`: the registry has no package of that name.
-- `GATE_DENIED`: your `.ossiq.yaml` lists the name under `gate.deny`.
-- `MAINTENANCE_DEPRECATED`: changelog IQ judges the package's upstream project deprecated. It does not
-  apply when the registry has retired the package, which `PACKAGE_DEPRECATED` already covers.
+| Where | Verdicts |
+|---|---|
+| `ossiq check` and `ossiq add` with `--format agent`, and the `ossiq_check` MCP tool | `allow`, `warn`, `block` |
+| `ossiq info --format agent` and the `ossiq_evaluate_dependency` MCP tool | `install`, `install with caution`, `do not install` |
+| `ossiq check` and `ossiq add` in the terminal | No box; a *NOTICES* box, or a CVE under *Security Advisories*; a *WARNINGS* box |
 
-`install with caution` covers the other warnings (`SINGLE_MAINTAINER`, `COOLDOWN_PERIOD`,
-`MAINTENANCE_ABANDONED` and `MAINTENANCE_WINDING_DOWN`, which are probabilities and so only warn,
-`LOOKALIKE` for a name changelog IQ finds easily mistaken for a popular package (not checked for a private package),
-`PRIVATE_NOT_CHECKED` for a private package OSS IQ didn't check against OSV), a CVE
-on the latest version, and a recommended version older than the latest.
+One critical warning is enough for `do not install`. `ossiq add --force` installs the package anyway. These
+warnings are critical:
 
-A `gate` block in `.ossiq.yaml` can [move these rules](../how-to/set-a-supply-chain-policy.md#tune-the-install-gate) between warning and blocking.
+| Warning | Raised when |
+|---|---|
+| `MALWARE` | OSV lists the release as malicious |
+| `PACKAGE_QUARANTINED` | PyPI flags the project as unsafe to use |
+| `PACKAGE_DEPRECATED` | npm deprecated the package's `latest` release, or PyPI marked the project `deprecated` or `archived`. The warning quotes the registry's note, which can name a replacement |
+| `VERSION_DEPRECATED` | The release you asked for with `--version` is deprecated, and the package is otherwise live |
+| `MAINTENANCE_DEPRECATED` | changelog IQ judges the upstream project deprecated, and `PACKAGE_DEPRECATED` doesn't already say so |
+| `POLICY_VIOLATION` | The release breaks your [supply-chain policy](../how-to/set-a-supply-chain-policy.md) |
+| `GATE_DENIED` | Your `.ossiq.yaml` lists the name under `gate.deny` |
+| `NOT_FOUND` | The registry has no package of that name |
+| `SINGLE_VERSION` | The package has one published version, not counting pre-releases. That can signal typosquatting |
 
-When it picks a version, `ossiq add` drops the deprecated releases of a live package. When the
-registry has retired the whole package, no release is clean, so a forced add installs the usual
-pick.
+`install with caution` covers the rest:
+
+| Warning | Raised when |
+|---|---|
+| `MAINTENANCE_ABANDONED`, `MAINTENANCE_WINDING_DOWN` | changelog IQ judges the upstream project abandoned or winding down. A quiet but stable library can read as abandoned, so these only warn |
+| `SINGLE_MAINTAINER` | One person maintains the package |
+| `COOLDOWN_PERIOD` | The latest release is younger than the cooldown |
+| `LOOKALIKE` | changelog IQ finds the name close to a popular package. It isn't asked about a private package |
+| `PRIVATE_NOT_CHECKED` | The package is private, so OSS IQ didn't ask OSV about it |
+| `ADVISORIES_NOT_CHECKED` | OSV didn't answer in full |
+| *(no warning id)* | A CVE affects the version OSS IQ judged, or the recommended version is not the latest |
+
+A `gate` block in `.ossiq.yaml` can [change which signals block](../how-to/set-a-supply-chain-policy.md#tune-the-install-gate).
+
+When `ossiq add` picks a version, it skips the deprecated releases of a live package. If the registry retired
+the whole package, a forced add installs the version OSS IQ would otherwise pick.
 
 ## The non-recommendations
 
-These carry as much decision-making weight as the targets, and are easier to skim past:
+OSS IQ also says what it did not recommend, and why. These outputs matter as much as the targets and are
+easier to miss.
 
-| Output | Means | Where |
-|---|---|---|
-| `withheld_reason` | no motive admitted at this tier; names the lowest tier that would move it | `upgrade plan` footer, the `status --full` `↳` row under `Withheld by strategy`, agent `strategy_withheld_reason`, export `strategy` |
-| *Held for cooldown* | target is younger than `--cooldown-period` (default 7 days). CVE-carrying packages are exempt | `upgrade plan` section |
-| *Requires constraint widening* | target sits outside the declared range and neither the tier nor an escalating motive authorizes rewriting it | `upgrade plan` section, export `requires_constraint_widening` |
-| `rejected_candidates` | a newer release was found and held back — by a transitive conflict, a peer dependency range, a known module-system break, or an engine mismatch — one per rung, with the reason. On npm a transitive conflict means an `overrides` rule: a dependent whose range cannot share the installed copy simply gets its own | `status --full` `↳` rows, export, agent `reasons` |
-| *Held by overrides you wrote* | an `overrides` rule of yours kept a release or a transitive update out of the plan. OSS IQ never rewrites a rule it did not write | `upgrade plan` section |
-| *Held by your supply-chain policy* | a newer release exists, but the rules in your project's `.ossiq.yaml` rule it out. The reason names the rule. Only you can relax a policy | `upgrade plan` section, `status` `↳ policy:` row, export `policy_violations` |
-| *Held by peer dependencies* | a newer release exists, but an installed package's `peerDependencies` range rules it out (`typescript` 7.0.2, held by `@typescript-eslint/*` peer-requiring `<6.1.0`), or the release's own peers cannot be met. One line per package: the newest refused release, the first requirer and how many more. Held to the *declared* range even where an `overrides` entry would let npm install past it | `upgrade plan` section, `status --full` `↳` rows, `info` |
-| *Repairs unresolved peers* | a peer is installed only where its requirer cannot load it, and `ossiq upgrade` fixes that in a step of its own: it adds the peer to the manifest at the range shown and moves the stale copies of its family with it. See [Reference → Unresolved peers](../reference/reports.md#unresolved-peers) | `upgrade plan` section, an `upgrade` step, export and agent `peer_repairs` |
-| `unresolved_peers` | the peers a package declares that nothing within its reach satisfies | `status` (every mode), `info`, export, agent |
-| `constraint_conflict` | no version satisfies all constraints (`[NO RESOLUTION]`) | `status`, `info` |
-| `escalation` | reach was pushed past the tier's base, or every reachable version still carries a CVE | export `strategy`, agent |
-| `widening_authorized` | a CVE or end-of-life motive carried the pick past the tier's base reach, so `upgrade plan` lists it as an update, and `ossiq upgrade` writes it as a `⚠` move instead of holding it | export `strategy`, agent |
-| *New transitive dependency* `⚠` | a package entering the tree for the first time, younger than the cooldown. Resolved by the native package manager, so the cooldown hold cannot apply to it | `upgrade plan` section |
+### What the plan holds back
 
-A blank *Recommended* cell with no accompanying `↳` row means OSS IQ found nothing newer. A blank
-cell **with** a `↳` row means it found something and refused it, and the row says why. The
-commonest case: a CommonJS project already at the top of its CommonJS line, whose only newer
-releases are ESM-only (`↳ 6.0.0 rejected: ESM-only from 6.0.0`). See
+Each reason has its own section in `ossiq upgrade plan`:
+
+| Section | Why the release is held |
+|---|---|
+| *Held for cooldown* | It is younger than `--cooldown-period`, 7 days by default. A CVE or end-of-life motive, or a policy exception, [lifts the wait](../explanation/held-updates.md#a-cve-or-end-of-life-outranks-the-wait) |
+| *Held by* a package manager setting, such as uv's `exclude-newer` | Your package manager refuses releases past its cutoff, [even a CVE fix](../explanation/held-updates.md#cve-fixes-past-the-release-cutoff) |
+| *Requires constraint widening* | It is outside the declared range, and [nothing lets this run rewrite the range](#the-writable-readable-split) |
+| *Held by overrides you wrote* | An `overrides` rule of yours forces another version (npm and pnpm). OSS IQ never rewrites a rule it didn't write |
+| *Held by peer dependencies* | An installed package's `peerDependencies` range rules it out (npm and pnpm). [An `overrides` entry doesn't change that](../reference/constraints.md#peers-are-held-to-what-the-package-declares-overrides-or-not) |
+| *Held by your supply-chain policy* | A rule in your `.ossiq.yaml` rules it out. Only you can relax the policy |
+| *Held by .ossiq.yaml* | You [held the package](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs) under `upgrade.holds` |
+| *Still open after this plan* | The plan leaves this CVE in place. The line says whether a fix exists |
+
+A tier that withholds packages gets a last line: `N more updates available under --update-strategy X`. The
+reason for each package is `withheld_reason` in the export's `strategy` object and
+`strategy_withheld_reason` in the agent payload.
+
+`rejected_candidates` records the newest refused release on each rung, with the reason. `status --full` prints
+it as a `↳ … rejected` row, `info` prints it under *Policy Compliance*, and the agent payload adds it to
+`reasons`. [Target versions](target-selection.md) lists the checks that refuse a release.
+
+A blank *Recommended* cell means OSS IQ has no target, not that the package is current. The default `status`
+report prints only the label, so run `status --full` to see the reason. For example, a CommonJS project on the
+last CommonJS release of `chalk` gets `↳ 6.0.1 rejected: ESM-only from 6.0.0`. See
 [The module-system line](update-pyramid.md#the-module-system-line).
+
+### What is wrong in the tree you have
+
+| Output | What it means | Where |
+|---|---|---|
+| `[NO RESOLUTION]` | No version satisfies every constraint on the package | `status`, with a `↳ no version satisfies` row in every mode. `info` says `NO VALID VERSION` |
+| `unresolved_peers` | The package declares a peer that it can't load (npm and pnpm) | `status` in every mode, `info`, export, agent |
+| `peer_repairs` | `ossiq upgrade` can fix an unresolved peer by [adding it to the manifest](../reference/reports.md#unresolved-peers) | A step in `upgrade plan` that reads `<peer> add → <range>`, export, agent |
+| `policy_violations` | The version you have installed breaks your supply-chain policy | `↳ policy:` row in `status` in every mode, export, agent |
+
+### What to check in a pick
+
+| Output | What it means | Where |
+|---|---|---|
+| `escalation` | The pick went past the tier's usual reach, or every version in reach still has a CVE | Export `strategy` |
+| `widening_authorized` | A CVE or end-of-life motive carried the pick past the tier's usual reach, so `ossiq upgrade` writes it as a `⚠` step | Export `strategy`, agent |
+| *New transitive dependencies*, with `⚠` | An update adds a package that is younger than the cooldown. Your package manager picks its version, so OSS IQ can't hold it back. [pnpm does](../explanation/held-updates.md#pnpm-holds-new-dependencies-to-the-cooldown) | `upgrade plan`, `status` |
 
 ## What the recommendation catalogue risks
 
-- **Mistaking advice for a gate.** `dependency_health_action` and `next_action` change no exit code. `ossiq
-  status` exits 0 on a project full of `evict` verdicts. Any CI gate is yours to write, over the
-  JSON export. The single exception is not a gate but a refusal: a `security`/`deprecation` run
-  whose vulnerability data never arrived exits non-zero rather than report an empty result it
-  cannot back up — see [Partial data](partial-data.md).
-- **Reading one surface only.** The target lives in *Recommended*; the reason it is what it is lives
-  in the `↳` rows (`--full`), in `info`'s *Policy Compliance* block, or in the agent payload's
-  `reasons` array. The default console view is deliberately narrow.
-- **Assuming the headline covers the package.** `next_action` is one label chosen by priority. A
-  package can be simultaneously CVE-affected, deprecated and three majors behind, and print only
-  `Check for the Fix`.
+- **Mistaking advice for a gate.** `next_action` and the triage verdict change no exit code. `ossiq status`
+  exits 0 on a project full of `evict` verdicts. To fail a build, [check the JSON export](../basics/reports-and-ci.md#fail-a-build-on-known-cves).
+  A `security` or `deprecation` run does exit non-zero when OSV or EPSS didn't answer in full, because its
+  empty result would look clean. `ossiq html` doesn't. See [Partial data](partial-data.md).
+- **Reading one surface only.** The default `status` report shows the target but not the reason for it. The
+  reason is in `status --full`, in `info` under *Policy Compliance*, and in the agent payload's `reasons`.
+- **Assuming the label covers the package.** `next_action` is one label, chosen by priority. A package can have
+  a CVE, be deprecated and be three majors behind, and print only `Check for the Fix`.

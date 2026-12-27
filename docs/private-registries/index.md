@@ -19,6 +19,17 @@ Three rules hold for every package manager:
 
 Coding agents get the same behavior: `ossiq mcp` and the agent skill read the same config.
 
+```{toctree}
+:hidden:
+:maxdepth: 1
+
+Common setups <use-cases>
+npm-registries
+python-indexes
+Limits <limits>
+How it works <how-it-works>
+```
+
 ## Supported at a glance
 
 | | npm and pnpm | uv | pip (`requirements.txt`, `pyproject.toml`, `pylock.toml`) |
@@ -49,21 +60,10 @@ These limits matter most. [What OSS IQ doesn't support](limits.md) lists every o
 
 ## Pages in this section
 
-| Page | Read it when |
+| You want | Page |
 |---|---|
-| [Scan a project that uses a private registry](use-cases.md) | You want a working scan for your setup, on your machine or in CI |
-| [npm and pnpm registries](npm-registries.md) | You need the exact rules for `.npmrc`, scopes, logins and refusals |
-| [Python indexes](python-indexes.md) | You need the exact rules for uv and pip indexes, logins and release data |
-| [What OSS IQ doesn't support](limits.md) | You want to know what OSS IQ won't follow, before you rely on it |
-| [How OSS IQ treats a private registry](how-it-works.md) | You want to know why there is no fallback, and how a name becomes private |
-
-```{toctree}
-:hidden:
-:maxdepth: 1
-
-use-cases
-npm-registries
-python-indexes
-limits
-how-it-works
-```
+| A working scan for your setup, on your machine or in CI | [Scan a project that uses a private registry](use-cases.md) |
+| The exact rules for `.npmrc`, scopes, logins and refusals | [npm and pnpm registries](npm-registries.md) |
+| The exact rules for uv and pip indexes, logins and release data | [Python indexes](python-indexes.md) |
+| To know what OSS IQ won't follow, before you rely on it | [What OSS IQ doesn't support](limits.md) |
+| To know why there is no fallback, and how a name becomes private | [How OSS IQ treats a private registry](how-it-works.md) |

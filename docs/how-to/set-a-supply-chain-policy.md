@@ -212,4 +212,4 @@ decides installs only. It doesn't change what `upgrade plan` and the `upgrade` s
 
 - [Configuration](../reference/configuration.md#project-policy-file) lists every key in `.ossiq.yaml` and how the cooldown ranks against flags and environment variables.
 - [Status report](../reference/reports.md#dependency-table) describes the *Build* and *Source* columns.
-- [Verifying a release](verifying-a-release.md) checks a specific artifact's signed provenance yourself.
+- [Verify a release](verifying-a-release.md) shows how to check a specific artifact's signed provenance yourself.

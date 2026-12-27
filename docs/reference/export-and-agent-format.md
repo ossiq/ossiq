@@ -42,7 +42,7 @@ say what each one means. A field marked *(`--full`)* appears in the full profile
 
 | Version | Adds |
 |---|---|
-| `1.8` | `cutoff_held_fix` on package entries. A package that carries it reads `Check for the Fix`. `is_private` on package entries |
+| `1.8` | `cutoff_held_fix` on package entries. A package that carries it reads `Check for the Fix`. `is_private` on package entries. `held` on package entries, and the `next_action` label `Held` |
 | `1.7` | `package_manager` and `package_manager_version` in `runtime_context`; `npm_cli_version` stays, deprecated, and still reports npm only. `policy_violations` on package entries (also `build_provenance` and `source_level` in the full export), and the `next_action` label `Review provenance` |
 | `1.6` | `registry_status`, `deprecation_message`, `constraint_ossiq_authored` and `unresolved_peers` on package entries; `strategy.widening_authorized`; `peer_repairs` at the root |
 | `1.5` | The baseline. Schemas: [standard](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.5_standard.json), [full](../../src/ossiq/ui/renderers/export/schemas/export_schema_v1.5.json) |
@@ -61,7 +61,7 @@ versions, see [Stability guarantees](stability.md#export-schema-stability).
 | `production_packages` | Array of `PackageMetrics` |
 | `development_packages` | Array of `PackageMetrics` |
 | `transitive_packages` | Array of `TransitivePackageMetrics`, one for each package and installed version. The standard profile keeps only the entries that need attention |
-| `ignored_packages` | Declared dependencies the scan left out, each with `name`, `spec` and `reason`: a git or URL source, `--ignore`, or a package the registry did not return |
+| `ignored_packages` | Declared dependencies the scan left out, each with `name`, `spec` and `reason`: a git or URL source, `--ignore`, a package the registry did not return, or, without a lockfile, an entry [no release can be matched to](npm-and-pnpm.md#a-project-without-a-lockfile) |
 | `upgrade_paths` | Constraint-widening opportunities for a project without a lockfile |
 | `manifest_lock_divergent` | Names of packages whose manifest entry and lockfile entry disagree. Regenerate the lockfile before you act on their recommendation |
 | `peer_repairs` | Peers installed out of reach, and how `ossiq upgrade` puts them back (npm and pnpm). See [Peer fields](#peer-fields) |
@@ -96,7 +96,8 @@ Every entry in `production_packages` and `development_packages` is a `PackageMet
 | `recommended_from_rung` | [Version ladder](#version-ladder) rung the recommendation came from: `solver`, `in_range`, `in_major` or `latest` |
 | `requires_constraint_widening` | `true` when the rung is `in_major` or `latest`, so the target lies outside the declared range. `ossiq upgrade` writes it only when the tier is `latest` or `cutting-edge`, or `strategy.widening_authorized` is `true` |
 | `next_action` | The label the *What's Next* column and the HTML report show. `null` when nothing is due. See [What's Next labels](reports.md#whats-next-labels) |
-| `cutoff_held_fix` | The lowest release that clears the package's CVEs, when the release cutoff is all that refuses it: `version`, `published_at`, `refused_by` (`uv exclude-newer`, `pnpm minimumReleaseAge`, `npm min-release-age` or `npm before`), `cutoff`, `exception_setting` (where the exception goes), `fixes` (one CVE ID per advisory) and `command` (the `ossiq upgrade start` line that exempts only that release, with the project path and any tier other than `standard`). `null` otherwise. See [CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff). Schema `1.8` |
+| `held` | The reason `upgrade.holds` in `.ossiq.yaml` gives for keeping the package where it is, or `null`. A held package that is behind reads `Held`, and the standard export keeps a held transitive |
+| `cutoff_held_fix` | The lowest release that clears the package's CVEs, when the release cutoff is all that refuses it: `version`, `published_at`, `refused_by` (`uv exclude-newer`, `pnpm minimumReleaseAge`, `npm min-release-age` or `npm before`), `cutoff`, `exception_setting` (where the exception goes), `fixes` (one CVE ID per advisory) and `command` (the `ossiq upgrade start` line that exempts only that release, with the project path and any tier other than `standard`). `null` otherwise. See [CVE fixes past the release cutoff](../explanation/held-updates.md#cve-fixes-past-the-release-cutoff). Schema `1.8` |
 | `strategy` | The [update strategy](#update-strategy) verdict: `motives`, `withheld_reason`, `requires_widening`, `escalation`, `widening_authorized`. `null` when the selector did not run for the package |
 | `latest_in_range` | Newest version the declared range admits. Equal to `installed_version` when the range admits nothing newer |
 | `latest_in_major` | Newest version on the installed major line, under the same rule |
@@ -276,12 +277,16 @@ The `updates` list has one entry for each direct dependency.
 | `cves` | The package's CVEs, each with its `epss` when scored |
 | `unresolved_peers` | npm and pnpm only. Peers the package cannot load, whatever its `next_action`. Each has `package`, `spec`, `optional` and `installed_elsewhere` |
 | `policy_violations` | Why the installed version breaks the [supply-chain policy](../how-to/set-a-supply-chain-policy.md), one reason per rule. Present only when it breaks one, whatever its `next_action` |
+| `held` | The reason [`upgrade.holds`](configuration.md#project-policy-file) in `.ossiq.yaml` gives for keeping the package where it is. `to` and `cves` still describe the update, but no upgrade makes it until the entry is deleted. `next_action` reads `Held`, unless a CVE, policy or deprecation label wins. Present only on a held package |
 
 The decision also carries `update_strategy`, and on npm and pnpm `peer_repairs` when a copy that
 satisfies the range is installed out of reach. Each repair has the `package` and
 `suggested_constraint` that `ossiq upgrade` adds to the manifest, `is_dev_dependency`, the `requirers`,
 and the `family_moves`. `unresolved_peers` and `peer_repairs` are omitted when empty. Run
 `ossiq upgrade plan` to review a repair and `ossiq upgrade all` to make it.
+
+`holds` lists every held package the scan found, direct or transitive, as `package` and `reason`. It is
+omitted when nothing is held.
 
 `held_cve_fixes` lists the CVE fixes the release cutoff refuses, for direct and transitive packages,
 and is omitted when there are none. Each fix has `package`, `installed`, `fix`, `fixes`,

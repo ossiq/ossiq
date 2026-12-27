@@ -1,9 +1,9 @@
 ---
-title: Version Lag and CVE Quality Gate with GitHub Actions
-description: Learn how to set up a GitHub Actions quality gate that scans dependencies with OSS IQ and blocks pull requests introducing critical vulnerabilities or excessive version lag. This tutorial shows how to enforce dependency and supply-chain standards using deterministic analysis—without relying on noisy, alert-driven security tools.
+title: Set up a GitHub Actions quality gate
+description: "Build a GitHub Actions workflow that scans every pull request with OSS IQ and fails it on known CVEs or dependencies that are too far behind."
 ---
 
-# Version Lag and CVE Quality Gate with GitHub Actions
+# Set up a GitHub Actions quality gate
 
 In this tutorial, you will create a GitHub Actions workflow that automatically scans your project's dependencies with OSS IQ and blocks pull requests that introduce security vulnerabilities or severely outdated packages. By the end, you'll have a working quality gate that protects your main branch from risky dependency changes.
 
@@ -26,14 +26,9 @@ A CI workflow that:
 
 ## Step 1: Prepare Your Repository
 
-First, let's ensure your repository has the files OSS IQ needs to analyze.
-
-OSS IQ auto-detects dependency files. Make sure your repository contains one of these:
-
-| Ecosystem  | Required Files                                     |
-|------------|----------------------------------------------------|
-| JavaScript | `package.json` and `package-lock.json`             |
-| Python     | `pyproject.toml` and `uv.lock` (or `requirements.txt`) |
+Use a repository with a project that OSS IQ can [scan](../getting-started.md#scan-your-project), and
+commit its lockfile. For a two-line gate, see
+[Reports and CI](../basics/reports-and-ci.md#fail-a-build-on-known-cves).
 
 If you're starting fresh or want to follow along exactly, create a simple `package.json`:
 
@@ -84,7 +79,9 @@ jobs:
 
       - name: Run OSS IQ scan
         run: |
+          # The security tier stops with an error when vulnerability data doesn't arrive
           ossiq export \
+            --update-strategy security \
             --output=ossiq-report.json \
             .
 
@@ -99,13 +96,16 @@ jobs:
           echo "Checking OSS IQ results..."
 
           # Extract metrics from JSON report
-          TOTAL_CVES=$(jq '.summary.total_cves' ossiq-report.json)
+          # .summary.total_cves counts direct dependencies only, so count every package here
+          ALL='[.production_packages[], .development_packages[], .transitive_packages[]]'
+          TOTAL_CVES=$(jq "$ALL | map(.cve // [] | length) | add // 0" ossiq-report.json)
+          PACKAGES_WITH_CVES=$(jq "$ALL | map(select(.cve // [] | length > 0)) | length" ossiq-report.json)
           PACKAGES_OUTDATED=$(jq '.summary.packages_outdated' ossiq-report.json)
           TOTAL_PACKAGES=$(jq '.summary.total_packages' ossiq-report.json)
 
           echo "📊 Scan Summary:"
-          echo "   Total packages: $TOTAL_PACKAGES"
-          echo "   Packages with CVEs: $TOTAL_CVES"
+          echo "   Direct dependencies: $TOTAL_PACKAGES"
+          echo "   Packages with CVEs: $PACKAGES_WITH_CVES"
           echo "   Outdated packages: $PACKAGES_OUTDATED"
 
           # Fail if any CVEs are found
@@ -114,7 +114,7 @@ jobs:
             echo "❌ FAILED: Found $TOTAL_CVES CVE(s) in dependencies"
             echo ""
             echo "Packages with vulnerabilities:"
-            jq -r '(.production_packages + .development_packages) | .[] | select(.cve | length > 0) | "  - \(.package_name)@\(.installed_version): \(.cve | length) CVE(s)"' ossiq-report.json
+            jq -r "$ALL | .[] | select(.cve // [] | length > 0) | \"  - \(.package_name)@\(.installed_version): \(.cve | length) CVE(s)\"" ossiq-report.json
             exit 1
           fi
 
@@ -143,7 +143,7 @@ This workflow:
    [changelog IQ](https://changelogiq.dev/), none of which asks for a login
 4. **Exports a JSON report** containing all dependency metrics
 5. **Uploads the report** as a build artifact for later review
-6. **Checks for CVEs** and fails the build if any are found
+6. **Checks for CVEs** in direct and transitive dependencies, and fails the build if any are found
 7. **Blocks severely outdated packages** that are more than a year old
 
 ---
@@ -210,21 +210,21 @@ The workflow will now fail with output similar to:
 
 ```
 📊 Scan Summary:
-   Total packages: 2
+   Direct dependencies: 2
    Packages with CVEs: 1
-   Outdated packages: 1
+   Outdated packages: 2
 
-❌ FAILED: Found 3 CVE(s) in dependencies
+❌ FAILED: Found 9 CVE(s) in dependencies
 
 Packages with vulnerabilities:
-  - lodash@4.17.4: 3 CVE(s)
+  - lodash@4.17.4: 9 CVE(s)
 ```
 
 The pull request will be blocked from merging until the vulnerability is resolved.
 
 ### Testing Outdated Packages
 
-Now, let's revert the vulnerable `lodash` and instead add a very old, but not insecure, package like `moment@2.0.0` (released over a decade ago).
+Revert the vulnerable `lodash`, and add an old release without known CVEs, such as `chalk@2.4.2`:
 
 ```json
 {
@@ -233,7 +233,7 @@ Now, let's revert the vulnerable `lodash` and instead add a very old, but not in
   "dependencies": {
     "lodash": "^4.17.21",
     "express": "^4.18.2",
-    "moment": "2.0.0"
+    "chalk": "2.4.2"
   }
 }
 ```
@@ -242,35 +242,21 @@ Commit this change and push it. The workflow will fail again, but this time with
 
 ```
 📊 Scan Summary:
-   Total packages: 3
+   Direct dependencies: 3
    Packages with CVEs: 0
-   Outdated packages: 1
+   Outdated packages: 2
 
 ❌ FAILED: Found 1 package(s) more than 365 days behind latest
 
 Severely outdated packages:
-  - moment: 3500+ days behind
+  - chalk: 2821 days behind
 ```
 
 ---
 
-## What You've Learned
-
-Congratulations! You've successfully created a dependency quality gate that:
-
-<span class="material-symbols-outlined marker-check">check</span> Automatically scans dependencies on every pull request
-
-<span class="material-symbols-outlined marker-check">check</span> Exports structured metrics in JSON format
-
-<span class="material-symbols-outlined marker-check">check</span> Blocks PRs that introduce security vulnerabilities
-
-<span class="material-symbols-outlined marker-check">check</span> Blocks PRs with severely outdated packages
-
-<span class="material-symbols-outlined marker-check">check</span> Provides clear feedback about what needs to be fixed
-
 ## Next Steps
 
-Now that you have a basic quality gate working, you might want to:
+With the gate working, you can:
 
 - **Adjust thresholds**: Modify `MAX_LAG_DAYS` or add checks for `releases_lag` to match your team's standards
 - **Add notifications**: Send Slack or email alerts when scans fail

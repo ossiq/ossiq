@@ -6,9 +6,10 @@ title: OSS IQ
 :hidden:
 :maxdepth: 2
 
-getting-started
-how-to/index
-explanation/index
-reference
-tutorials/index
+Get started <getting-started>
+basics/add-a-package
+Upgrade <basics/upgrade>
+Coding agents <basics/coding-agents>
+Reports and CI <basics/reports-and-ci>
+more-details
 ```

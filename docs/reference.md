@@ -1,23 +1,26 @@
 ---
 title: Reference
-description: "Look up a command, a setting, a report column, an export field or an update rule. Nine pages and a private registries section, grouped by what you have in front of you."
+description: "Look up a command, a setting, a report column, an export field or an update rule. Nine pages, and a table of common lookups."
 ---
 
 # Reference
 
-Look up one fact here: a flag, a column, a field or a rule. Pick the page by what you have in
-front of you.
+Look up one fact here: a flag, a column, a field or a rule. For tasks, see the
+[how-to guides](how-to/index.md). For the reasoning behind a recommendation, see
+[Explanation](explanation/index.md). For registry rules, logins and limits, see
+[Private registries](private-registries/index.md).
 
-For tasks, see the [how-to guides](how-to/index.md). For the reasoning behind a recommendation,
-see [Explanation](explanation/index.md).
-
-## What you type
-
-| Page | Look here for |
+| Look up | Page |
 |---|---|
-| [Commands](reference/commands.md) | Every command, with its arguments, options and exit codes |
-| [Configuration](reference/configuration.md) | Global flags, `OSSIQ_*` environment variables, the config file, and the hosts a scan calls |
-| [Private registries](private-registries/index.md) | How a scan follows Artifactory, Nexus, GitHub Packages, GitLab or another mirror: npm, pnpm, uv and pip rules, logins and limits |
+| A command, with its arguments, options and exit codes | [Commands](reference/commands.md) |
+| A global flag, an `OSSIQ_*` environment variable, the config file, or the hosts a scan calls | [Configuration](reference/configuration.md) |
+| A column, a marker or a `↳` row of `ossiq status`, `ossiq info` or the HTML report, or a scan's progress and warnings | [Console and HTML reports](reference/reports.md) |
+| A field of the `ossiq export` file or the `--format agent` decision, or an MCP tool | [JSON export and agent format](reference/export-and-agent-format.md) |
+| An update strategy tier, the version ladder, or a cooldown, CVE, peer or override rule | [Update rules](reference/update-rules.md) |
+| One of the five constraint types, a pip or uv constraint setting, npm and pnpm `overrides`, or a package alias | [Constraints, overrides and aliases](reference/constraints.md) |
+| How OSS IQ tells npm from pnpm, the files it reads, and what `upgrade` and `add` write and run | [npm and pnpm projects](reference/npm-and-pnpm.md) |
+| `scan()`, `ScanResult`, `ScanRecord`, `Settings` or another type you can import | [Python API](reference/python-api.md) |
+| What stays the same across releases: the export schema, the CLI interface and repeatable scans | [Stability guarantees](reference/stability.md) |
 
 ```{toctree}
 :hidden:
@@ -25,52 +28,11 @@ see [Explanation](explanation/index.md).
 
 reference/commands
 reference/configuration
-private-registries/index
-```
-
-## What you get back
-
-| Page | Look here for |
-|---|---|
-| [Console and HTML reports](reference/reports.md) | Every column, marker and `↳` row of `ossiq status`, `ossiq info` and the HTML report, and the progress and warnings a scan prints |
-| [JSON export and agent format](reference/export-and-agent-format.md) | Every field of the `ossiq export` file, the `--format agent` decision, and the MCP tools |
-
-```{toctree}
-:hidden:
-:maxdepth: 1
-
 reference/reports
 reference/export-and-agent-format
-```
-
-## What decided it
-
-| Page | Look here for |
-|---|---|
-| [Update rules](reference/update-rules.md) | The five update strategy tiers, the version ladder, and the solver's cooldown, CVE, peer and override rules |
-| [Constraints, overrides and aliases](reference/constraints.md) | The five constraint types, pip and uv constraint settings, npm and pnpm `overrides` and package aliases |
-| [npm and pnpm projects](reference/npm-and-pnpm.md) | How OSS IQ tells npm from pnpm, the files and registry it reads, and what `upgrade` and `add` write and run |
-
-```{toctree}
-:hidden:
-:maxdepth: 1
-
 reference/update-rules
 reference/constraints
 reference/npm-and-pnpm
-```
-
-## What you can build on
-
-| Page | Look here for |
-|---|---|
-| [Python API](reference/python-api.md) | `scan()`, `ScanResult`, `ScanRecord`, `Settings` and the other types you can import |
-| [Stability guarantees](reference/stability.md) | What stays the same across releases: the export schema, the CLI interface and repeatable scans |
-
-```{toctree}
-:hidden:
-:maxdepth: 1
-
 reference/python-api
 reference/stability
 ```
@@ -82,7 +44,7 @@ reference/stability
 | An option such as `--update-strategy` or `--pin-all` | [Commands](reference/commands.md) |
 | An exit status, such as 75 | [Exit codes](reference/commands.md#exit-codes) |
 | A label under *What's Next* | [What's Next labels](reference/reports.md#whats-next-labels) |
-| `[NO RESOLUTION]`, `↳ ⚠` or another row under a package | [Sub-rows](reference/reports.md#sub-rows) |
+| `[NO RESOLUTION]`, `↳ … rejected` or another row under a package | [Sub-rows](reference/reports.md#sub-rows) |
 | `--silent`, `--show-progress`, or a step list that is missing | [Progress display](reference/reports.md#progress-display) |
 | A warning that says *Run again with --verbose* | [Partial-data warning](reference/reports.md#partial-data-warning) |
 | `✗ violation` or a `missing peer` row | [Peer Constraint Status](reference/reports.md#peer-constraint-status) |

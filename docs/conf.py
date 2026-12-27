@@ -20,8 +20,20 @@ templates_path = ["_templates"]
 html_static_path = ["_static"]
 html_extra_path = ["_static/llms.txt", "_static/robots.txt", "_static/images/favicon/favicon.ico"]
 
+# Removed page -> the page, and optionally the section, that holds its content now.
+REDIRECTS = {
+    "tutorials/tutorial-first-analysis": "getting-started",
+    "tutorials/index": "how-to/index",
+    "recommendations": "recommendations/update-pyramid#three-questions-answered-in-order",
+    "recommendations/motives": "recommendations/update-pyramid#motives",
+    "recommendations/engine-constraints": "explanation/held-updates#engine-constraints",
+    "explanation/cooldown": "explanation/held-updates#cooldown",
+    "explanation/constraint-provenance": "explanation/held-updates#constraint-provenance",
+}
+
 # Custom landing page replaces index.html
 html_additional_pages = {
+    **dict.fromkeys(REDIRECTS, "redirect.html"),
     "index": "landing.html",
     "journal/index": "journal/index.html",
     "journal/the-hidden-cost-of-ai-generated-code": "journal/the-hidden-cost-of-ai-generated-code.html",
@@ -30,6 +42,7 @@ html_additional_pages = {
 # landing.html loads its script by hand, so it misses the ?v= checksum Sphinx gives html_js_files;
 # without one a browser can pair fresh HTML with a cached old landing.js.
 html_context = {
+    "redirects": REDIRECTS,
     "landing_js_version": hashlib.sha256(
         (Path(__file__).parent / "_static/landing/landing.js").read_bytes()
     ).hexdigest()[:8],
@@ -72,8 +85,8 @@ html_theme_options = {
     "repo_url": "https://github.com/ossiq/ossiq",
     "repo_name": "ossiq/ossiq",
     "edit_uri": "blob/main/docs/",
-    # Keeps every sidebar group expanded, so the Explanation sidebar mirrors the tables on its
-    # index page from any page, not only from the page inside the open group.
+    # Keeps the pages of closed sidebar groups in the HTML, so a reader under "More details" can open
+    # any group in place instead of loading its index page first.
     "globaltoc_collapse": False,
     "palette": [
         {
@@ -97,7 +110,6 @@ html_theme_options = {
     "features": [
         "navigation.tabs",
         "navigation.sections",
-        "toc.integrate",
         "navigation.top",
         "search.suggest",
         "search.highlight",

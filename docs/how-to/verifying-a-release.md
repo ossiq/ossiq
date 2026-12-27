@@ -1,4 +1,9 @@
-# Verifying a release
+---
+title: Verify a release
+description: "Check with gh attestation verify that the OSS IQ wheel, binary, npm package or SBOM you installed was built by its GitHub Actions workflows."
+---
+
+# Verify a release
 
 Every OSS IQ artifact is built by a reusable GitHub Actions workflow that signs
 [SLSA](https://slsa.dev/spec/v1.2/build-track-basics) build provenance over the bytes it

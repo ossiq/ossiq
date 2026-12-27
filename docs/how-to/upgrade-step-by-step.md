@@ -8,6 +8,7 @@ description: Step through your updates with ossiq upgrade. Preview each one, ins
 Run `ossiq upgrade start`, and OSS IQ queues the updates `ossiq upgrade plan` lists as steps. Each step shows what
 changes, installs it and runs your tests. You then keep it, roll it back or skip it before the next
 step begins. A failing step stops one package, not the whole batch.
+To have OSS IQ decide every step for you, see [Upgrade your dependencies](../basics/upgrade.md).
 
 `ossiq upgrade` works with npm, pnpm, uv and pip projects that have a `requirements.txt`. It does not
 commit anything, so commit between steps if you want a commit per package.
@@ -39,6 +40,16 @@ Every command reads the session from there, so you can close the terminal and co
           6  chalk 4.0.0 → 6.0.1  PENDING
           7  get-intrinsic 1.3.0 → 1.3.1  PENDING
    ```
+
+   When a step carries a `⚠`, the queue ends with the declared ranges those steps rewrite, old and new:
+
+   ```text
+     ⚠ widens a declared range or carries a known break
+       appdirs  >=1.4,<=1.4.3 → >=1.4,<=1.4.4
+       toml     >=0.9,<0.10   → >=0.9,<0.11
+   ```
+
+   [How a step is written](../recommendations/the-cycle.md#how-a-step-is-written) explains the new range.
 
 A step is one direct dependency plus the packages that must move with it. Those are the transitive
 copies it pulls in and the peers that only work together, such as `react` and `react-dom`.
@@ -251,16 +262,11 @@ the session.
 
 ## Run every step without stopping
 
-When your tests are good enough to judge each step, run `ossiq upgrade all` and let OSS IQ do the
-stepping. It queues the same steps as `start`, asks you once, and then decides each step itself:
+`ossiq upgrade all` queues the same steps as `start` and decides each one itself. For the command, see
+[Upgrade your dependencies](../basics/upgrade.md). For its questions, exit statuses and use in CI, see
+[Reference → `upgrade all`](../reference/commands.md#upgrade-all).
 
-```bash
-ossiq upgrade all --test-command "npm test"
-```
-
-OSS IQ lists the steps, names every move marked `⚠`, and asks "Install N steps, each tested and put
-back if it fails?" Answer `n`, and nothing changes. Answer `y`, and for each step it installs
-the step and runs your test command:
+Each step ends with a status, and a skipped step has a note that says why:
 
 | What happens | The step ends |
 |---|---|
@@ -270,26 +276,8 @@ the step and runs your test command:
 | Planning again adds a move you did not agree to | `SKIPPED` with a note, and nothing is installed |
 | An earlier step already moved the package | `SKIPPED` with the note "no longer recommended". Installing `vue` often moves the packages under it |
 
-Each step is printed on stderr as it starts and as it ends. The run ends with the steps and their
-notes, and asks "Keep what was installed?" Answer `y` to end the session and keep the result. Answer
-`n`, and OSS IQ puts the manifest and lockfile back as they were at the start, as `abort` does.
-
-The exit status is 0 when every step was kept, and 3 when a step was skipped because its tests failed,
-its install was refused, or planning again added a move to review. A step that an earlier step already
-made unnecessary is no failure: it counts as "no longer needed" and leaves the exit status at 0. Read
-the notes of the skipped steps, then step through them with `ossiq upgrade start --package NAME`, or
-leave them out.
-
-Without a terminal, nobody can answer, so `upgrade all` stops before it scans and asks for `--yes`.
-That includes `--format agent`. With `--yes`, it asks nothing and ends the session when the run is
-over:
-
-```bash
-ossiq upgrade all --yes --test-command "npm test"
-```
-
-Without a test command, every step that installs is kept, and the summary says "No test command was
-set, so nothing was checked." Set `upgrade.test-command` in `.ossiq.yaml` to avoid typing it.
+After a run, read the notes of the skipped steps. Then step through them with
+`ossiq upgrade start --package NAME`, or leave them out.
 
 ### When planning again changes a step
 
@@ -341,7 +329,8 @@ upgrade:
 ```
 
 Every `upgrade plan`, `upgrade start` and `upgrade all` then lists it under *Held by .ossiq.yaml* and leaves it where it is.
-Delete the entry to release it. `--hold` needs `--reason`. Commit the file so your team gets the hold.
+`status` and `info` still show the newer version, with `↳ held in .ossiq.yaml: <reason>`. *What's Next* reads
+`Held`, unless a CVE, policy or deprecation label wins. Delete the entry to release it. `--hold` needs `--reason`. Commit the file so your team gets the hold.
 
 ## Work from a menu
 
@@ -373,7 +362,10 @@ The loop for an agent:
 
 1. `ossiq upgrade start --format agent --test-command "npm test"`, then read `step.packages`. Each
    package has `from`, `to`, `cves` and the flags `is_security`, `needs_ack`, `crosses_major` and
-   `requires_constraint_widening`. A direct package also has `breaking_change`, `engine_compatible`
+   `requires_constraint_widening`. `range_changes` lists each declared range the step rewrites, as `from`
+   and `to`. It is empty when the manifest stays as it is. `pinned_tags` in the output of
+   `upgrade plan` lists the tags, such as `latest`, that the first step replaces with the installed version on
+   [pnpm projects](../reference/npm-and-pnpm.md#what-upgrade-and-add-write-and-run). A direct package also has `breaking_change`, `engine_compatible`
    and a `changelog` summary: `risk_level`, `breaking_change` and `migration_guides`.
 2. `ossiq upgrade apply --format agent`.
 3. On exit status 3, read `step.last_test.output_tail`, fix the code, and run

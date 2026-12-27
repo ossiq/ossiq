@@ -37,6 +37,16 @@ manager OSS IQ detected, as `npm` or `pnpm` in `runtime_context.package_manager`
 Overrides and package aliases follow the same rules under both managers. See
 [Constraints, overrides and aliases](constraints.md).
 
+### A project without a lockfile
+
+OSS IQ asks the registry which version each entry in `package.json` stands for:
+
+| You declared | OSS IQ reads it as |
+|---|---|
+| A range, also one inside an alias such as `npm:uuid@^7.0.0` | The newest release the range admits |
+| A tag such as `next` | The release the tag points to |
+| `workspace:`, `catalog:`, a tag the registry doesn't have, or a range no release meets | Nothing. The package is listed under *Ignored Dependencies*, and the scan goes on |
+
 ## Which registry OSS IQ asks
 
 OSS IQ reads package metadata from the registry npm or pnpm installs from, with the login your
@@ -47,19 +57,24 @@ OSS IQ reads package metadata from the registry npm or pnpm installs from, with 
 
 | | npm | pnpm |
 |---|---|---|
-| Direct dependency | Range rewritten in `package.json` | Range rewritten in `package.json`, or in the catalog in `pnpm-workspace.yaml` for a `catalog:` dependency |
+| Direct dependency | Range in `package.json`, [rewritten when it needs to be](../recommendations/the-cycle.md#how-a-step-is-written) | The same, or the range in the `pnpm-workspace.yaml` catalog for a `catalog:` dependency |
+| A tag such as `latest` on a package the step doesn't move | Stays as a tag. npm keeps the locked version | Becomes the locked version, in `package.json` or the catalog, because pnpm can move a tag during another package's install. `upgrade plan` lists these tags. `add` does the same first. An `npm:<name>@latest` alias stays |
 | Transitive pick | `overrides` entry in `package.json` | `overrides` entry in `pnpm-workspace.yaml` |
 | Record of what OSS IQ wrote | `ossiq:metadata` in `package.json` | `ossiq:metadata` in `package.json` |
-| `upgrade` runs, once per step | `npm install --ignore-scripts` | `pnpm install --ignore-scripts --no-frozen-lockfile` |
+| `upgrade` runs, for each step | `npm install --ignore-scripts` | `pnpm install --ignore-scripts --no-frozen-lockfile` |
+| Then, when a range goes back into the manifest | The same command with `--package-lock-only` | The same command with `--lockfile-only` |
 | `upgrade --to` first tries each step with | `npm install --ignore-scripts --package-lock-only` | `pnpm install --ignore-scripts --no-frozen-lockfile --lockfile-only` |
 | `add` runs | `npm install --ignore-scripts <package>@<version>` | `pnpm add --ignore-scripts <package>@<version>` |
 | Restored when an install fails | `package.json`, `package-lock.json` | `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` |
-| New dependencies held to the cooldown | No. The plan flags young ones with `⚠` | Yes, through `minimumReleaseAge`. See [Cooldown](../explanation/cooldown.md#pnpm-holds-new-dependencies-to-the-cooldown) |
-| A forced version past the release cutoff | Installed when your npm knows `min-release-age-exclude`. `upgrade` adds `--min-release-age-exclude=<name>` to that `npm install` and writes nothing. Otherwise npm refuses it until it is older than the cutoff | Installed. `upgrade` adds `name@version` to `minimumReleaseAgeExclude`. See [CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff) |
+| New dependencies held to the cooldown | No. The plan flags young ones with `⚠` | Yes, through `minimumReleaseAge`. See [Cooldown](../explanation/held-updates.md#pnpm-holds-new-dependencies-to-the-cooldown) |
+| A forced version past the release cutoff | Installed when your npm knows `min-release-age-exclude`. `upgrade` adds `--min-release-age-exclude=<name>` to that `npm install` and writes nothing. Otherwise npm refuses it until it is older than the cutoff | Installed. `upgrade` adds `name@version` to `minimumReleaseAgeExclude`. See [CVE fixes past the release cutoff](../explanation/held-updates.md#cve-fixes-past-the-release-cutoff) |
 
 Both managers run without install scripts. A package that needs a postinstall step (a native build
 or a downloaded binary, as with esbuild, sharp or prisma) needs `npm rebuild <name>` or
 `pnpm rebuild <name>` afterwards.
+
+The first command installs each updated direct dependency at its exact version, because both managers
+would otherwise take the newest release its range admits. The second one records the range in the lockfile.
 
 Steps go in [install pass](commands.md#install-passes) order, so a package whose peer range would
 block another update installs in an earlier step. `upgrade --to` puts the files back after its

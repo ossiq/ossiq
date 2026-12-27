@@ -42,7 +42,7 @@ The report has up to six parts, printed in this order. Parts with nothing to sho
 3. **Transitive Recommendations**: transitive packages the solver recommends updating.
 4. **New transitive dependencies**: packages that would enter the tree if the recommended updates were applied.
 5. **Peer Constraint Status**: peer dependency requirements and whether the installed versions satisfy them (npm and pnpm projects only; violations only unless `--full`). Peers that are installed but out of reach are not here: they appear as [unresolved-peer rows](#unresolved-peers) under the package that declares them.
-6. **Constraint Widening Opportunities**: for library projects, dependency ranges that could safely be widened.
+6. **Constraint Widening Opportunities**: for a project without a lockfile, declared ranges that leave out the newest release.
 
 ### Dependency table
 
@@ -59,7 +59,7 @@ Next**. `--full` adds the columns marked *(`--full`)* in the table, in the [full
 | Latest | Newest version the registry publishes, ignoring your declared range. This is what **Update Mode** and **Lag** are measured against. `—` when it could not be determined. |
 | Recommended | Solver-recommended update target — clamped into your declared range, so it is often *not* the Latest version. Yellow when the recommendation is older than the latest version — usually held back by the [cooldown](#update-solver) or by a constraint. `[NO RESOLUTION]` when no published version satisfies all constraints. Blank when no acceptable target was found at all — including when every newer version is still inside the [cooldown](#update-solver), in which case *What's Next* reads **Wait for cooldown**. |
 | Lag | *(`--full`)* Time between the installed and the latest version. Red when it exceeds `--lag-threshold-delta` (default `1y`). |
-| State | *(`--full`)* Maintenance-state verdict for the upstream repository: `maintained`, `winding_down`, `abandoned`, or `deprecated`. `—` when the package could not be assessed. See [Repository Stability](../explanation/repository-stability.md). |
+| State | *(`--full`)* Maintenance-state verdict for the upstream repository: `maintained`, `winding_down`, `abandoned`, or `deprecated`. `—` when the package could not be assessed. See [Repository stability](../explanation/repository-stability.md). |
 | Build | *(`--full`)* How the installed version was published, from the registry's own record: `L2` (a signed build attestation, published through trusted publishing), `L1` (a signed attestation, published with a token) or `L0` (none). `—` when the registry could not be read. Red with `✗` when it breaks a build rule of your [supply-chain policy](../how-to/set-a-supply-chain-policy.md). |
 | Source | *(`--full`)* How the package's source repository protects its default branch, as [changelog IQ](configuration.md#data-sources) last read it: `L3` (reviewed), `L2` (protected) or `L1` (vcs). `—` for a transitive dependency, or when it could not be read. Red with `✗` when it breaks the source rule of your supply-chain policy. |
 | What's Next | The single next action for this package. See [What's Next labels](#whats-next-labels). Blank when nothing is due. |
@@ -101,11 +101,11 @@ A `✗` before a level (`✗L0`) means it breaks a rule of your [supply-chain po
 
 ### What's Next labels
 
-Each package gets at most one label. The rules run in this order, and the first match wins:
+Each package gets at most one label. The rules run in this order, and the first match wins. A version that OSV lists as malicious skips them: it reads **Update Immediately** when `ossiq upgrade` can write a newer version, and **Find alternative** when it can't.
 
 | Label | Code | Shown when |
 |---|---|---|
-| **Check for the Fix** | `Check fix` | The package has a CVE with an EPSS of 10% or more, or, on uv, pnpm and npm, a CVE whose only fixes the release cutoff refuses. See [CVE fixes past the release cutoff](../recommendations/target-selection.md#cve-fixes-past-the-release-cutoff). |
+| **Check for the Fix** | `Check fix` | The package has a CVE with an EPSS of 10% or more, or, on uv, pnpm and npm, a CVE whose only fixes the release cutoff refuses. See [CVE fixes past the release cutoff](../explanation/held-updates.md#cve-fixes-past-the-release-cutoff). |
 | **Review provenance** | `Provenance` | The installed version breaks the [supply-chain policy](../how-to/set-a-supply-chain-policy.md) in your config file, or the policy ruled out every newer version so none can be recommended. |
 | **Find alternative** | `Refactor out` | The registry deprecated, archived or quarantined the package, or the package is at its latest version and upstream is abandoned or deprecated. |
 | **Consider alternative** | `Alternative` | Upstream is winding down. |
@@ -113,7 +113,8 @@ Each package gets at most one label. The rules run in this order, and the first 
 | **Check Release Notes** | `Check RN` | The package is a major version behind. |
 | **Update Immediately** | `Update` | The package is a minor or patch behind, and `ossiq upgrade` will write a newer version. That version is inside the declared range, or past it when the run's tier reaches that far or a CVE or end-of-life motive carried the pick past it. |
 | **Withheld by strategy** | `Withheld` | A bump is available and the range admits it, but the run's `--update-strategy` tier admitted no motive to take it. The sub-row names the lowest tier that would. |
-| **Constrained. Check newer version** | `Constrained` | The package is a minor or patch behind, but the declared range admits no bump `ossiq upgrade` will write. Widening the range is the next step. |
+| **Constrained. Check newer version** | `Constrained` | The package is a minor or patch behind, but `ossiq upgrade` can't write a newer version. Usually the declared range admits none, and widening it is the next step. Another package's requirement can also be the cause. |
+| **Held** | `Held` | A newer version exists, and [`upgrade.holds`](configuration.md#project-policy-file) in `.ossiq.yaml` keeps the package where it is. A CVE, policy or deprecation label wins over it |
 
 On a terminal narrower than 110 columns, the dependency table and *Transitive Recommendations*
 print each label's code instead. The full listing always prints the code. Where a label has detail
@@ -143,13 +144,13 @@ of the dependency tree, or what holds the package back:
 |---|---|
 | `↳ <package> <current> → <projected>` | Updating the parent also moves this transitive package. When more than three packages would move, a count is shown instead of the list. |
 | `+ <package> <version> (new dep)` | Updating the parent introduces this package into the tree. Listed with full detail in **New transitive dependencies**. |
-| `↳ ⚠ <package>: <detail>` | The update collides with a constraint on this transitive package. See [When an update is blocked](#update-blocked). |
-| `✗ no actionable update found` | Every candidate update collides with a transitive constraint; the solver has no version to recommend. See [When an update is blocked](#update-blocked). |
+| `↳ <version> rejected: <reason>` | *(`--full`)* A newer release that OSS IQ refused, and why. When another package is the reason, the next line lists the ranges that collide. See [When an update is blocked](#update-blocked). |
 | `↳ no version satisfies: <specifiers>` | The constraints on this package contradict each other — no published version satisfies all of them at once. Shown together with `[NO RESOLUTION]`. |
 | `↳ <specifier> caps this below <latest>[; <version> is the newest in the current major line]` | *(`--full`)* The declared range is what holds the package behind the registry's latest. Drawn only when the range genuinely admits nothing newer than what is installed — when it does admit a bump, the blocker is something else and draws its own row. The trailing clause appears only when the newest version within the installed major line differs from the latest overall. Shown with **Constrained. Check newer version**. |
 | `↳ <version> is <n> days old; nothing older to move to before the <n>-day cooldown` | *(`--full`)* Every release newer than the installed one is younger than `--cooldown-period`, so no version was recommended. Names the release being waited on. Not drawn when a CVE or end-of-life motive is in play — those escalate past the cooldown rather than waiting it out. Shown with **Wait for cooldown**. |
 | `↳ latest <version>` | *(`--full`)* The registry's latest is not the installed version or the recommended version the row shows. |
 | `↳ installed <version> (+<other copies>)` | *(`--full`)* The installed version carries more than its number: other copies installed beside it, an `⚑ override`, or a [lifecycle marker](#lifecycle-markers). The row shows the bare version. |
+| `↳ held in .ossiq.yaml: <reason>` | [`upgrade.holds`](configuration.md#project-policy-file) keeps the package where it is. Shown in every mode, whatever **What's Next** says. `ossiq info` and the HTML report show the same reason |
 | `↳ policy: <reason>` | The installed version breaks a rule of your [supply-chain policy](../how-to/set-a-supply-chain-policy.md). Shown in every mode, with **Review provenance**. |
 | `↳ no motive admitted at <tier>; available under --update-strategy <tier>` | *(`--full`)* The run's update strategy, not the declared range, is what left this package without a target. Shown with **Withheld by strategy**. |
 
@@ -161,7 +162,7 @@ Columns: **Package**, **CVEs**, **Installed**, **Recommended**, **What's Next**.
 
 ### New transitive dependencies
 
-Packages that are not in the tree today, and that the recommended updates pull in. The native package manager resolves their versions at apply time, outside the solver's cooldown, so OSS IQ flags a fresh entry and does not withhold it. Under pnpm, the plan adds that pnpm holds them to the cooldown. A `⚠` before the package name means the projected version is younger than the cooldown period: look at it before you apply. [Cooldown](../explanation/cooldown.md#new-transitive-dependencies-sit-outside-the-cooldown) explains why.
+Packages that are not in the tree today, and that the recommended updates pull in. The native package manager resolves their versions at apply time, outside the solver's cooldown, so OSS IQ flags a fresh entry and does not withhold it. Under pnpm, the plan adds that pnpm holds them to the cooldown. A `⚠` before the package name means the projected version is younger than the cooldown period: look at it before you apply. [Cooldown](../explanation/held-updates.md#new-transitive-dependencies-sit-outside-the-cooldown) explains why.
 
 | Column | Meaning |
 |---|---|
@@ -211,8 +212,8 @@ The same entries are listed under **Unresolved Peers** in [`ossiq info`](#info-p
 
 An *optional* peer that is installed nowhere is normal and is **not** reported. It is reported only when a copy exists out of reach, because that is the layout in which a package that imports it unguarded breaks.
 
-When an out-of-reach copy satisfies the range the package declares, `upgrade plan` proposes a repair
-under *Repairs unresolved peers*, and `ossiq upgrade` writes it as a step of its own:
+When an out-of-reach copy satisfies the range the package declares, `upgrade plan` lists a repair as a
+step of its own, which reads `<peer> add → <range>`. That step makes these changes:
 
 - The peer is added to `devDependencies`, or to `dependencies` when a production package needs
   it. Its range follows the style of the family it belongs to, tilde by default, so that npm
@@ -229,7 +230,7 @@ to handle that last case, see
 
 ### Constraint Widening Opportunities
 
-Shown for library projects only: dependency ranges in your manifest whose upper bound excludes versions that already exist and resolve cleanly.
+Shown only for a project without a lockfile: declared ranges that leave out the newest release. A range that already admits it is not listed, and neither is a tag such as `latest`.
 
 | Column | Meaning |
 |---|---|
@@ -237,7 +238,7 @@ Shown for library projects only: dependency ranges in your manifest whose upper 
 | Current Range | The range declared in the manifest today. |
 | Latest In-Range | Newest version the current range allows. |
 | Latest Available | Newest version published on the registry. |
-| Suggested Range | Widened range that admits the latest available version. |
+| Suggested Range | Widened range that admits the latest available version, in [the form an upgrade writes](../recommendations/the-cycle.md#how-a-step-is-written). A `^` or `~` starts at the new release line, such as `^5.0.0` for 5.3.1. |
 
 (info-package-report)=
 ## `info` report
@@ -258,7 +259,7 @@ A panel of package health findings: `✗` marks critical findings (these block `
 
 ### Health Metrics
 
-Registry-level signals: downloads over the last month, number of published versions, maintainer count, age of the latest version, age of the recommended version (when it differs from the latest), and cooldown remaining — days until the latest release is old enough to clear the [cooldown period](../explanation/cooldown.md).
+Registry-level signals: downloads over the last month, number of published versions, maintainer count, age of the latest version, age of the recommended version (when it differs from the latest), and cooldown remaining — days until the latest release is old enough to clear the [cooldown period](../explanation/held-updates.md#cooldown).
 
 For an installed package, this block also shows the two risk pipelines:
 
@@ -267,8 +268,10 @@ For an installed package, this block also shows the two risk pipelines:
 | EPSS | Probability that the package's worst known CVE sees exploitation in the next 30 days. |
 | Gap CV | Coefficient of variation of inter-commit gaps from the [repository's last 100 commits](../explanation/repository-stability.md), and how many commits it spans. `too few gaps` below 20 sampled gaps. |
 | ↳ silence | Days since the most recent sampled commit, and the empirical probability (`p`) of a silence this long, from the repository's own history. |
+| ↳ engagement | Direction of the issue and pull request flow: `improving`, `stable` or `declining`. Shown only when measured. |
 | Last pushed | Time since the last push to the upstream repository. |
-| Repository archived | Shown only when the upstream repository is archived. |
+| Deprecation | The [deprecation signals](../explanation/repository-stability.md#deprecation-evidence) found, such as `archived`, and the replacement they name. Shown only when there are any. |
+| Maintenance | The most probable maintenance state, the risk that the package is not maintained, and the observations behind both. Shown only when the package has a verdict. |
 | Triage | The recommended action and why. |
 | Fix available | How long a fix for a known CVE has been published without being applied. |
 | Runs code at install | Whether installing the package executes code, and what indicated it. |

@@ -104,7 +104,7 @@ another release has none. When OSV does not answer, the verdict is at least `war
 
 A critical warning gives `block`, and `check` exits with status 3. Any other warning, a CVE on the
 release or a recommendation older than the latest release gives `warn`. The
-[catalogue](../recommendations/catalogue.md#the-add-decision--install--install-with-caution--do-not-install)
+[Recommendations](../recommendations/catalogue.md#the-add-decision--install--install-with-caution--do-not-install)
 lists which warnings are critical. A name the registry does not have is a `block` with status
 `not_found`. A registry that does not answer, or a range no release satisfies, is an error with
 a hint (exit 1), never a verdict.
@@ -181,20 +181,26 @@ command after each, and rolls back a step that fails. Use `ossiq upgrade all --y
 | `--override PKG==VERSION` | Force an exact version, bypassing the solver and the cooldown (repeatable). See [Forced versions](update-rules.md#forced-versions) |
 | `--pin-all` | Write an exact `==version` for every updated direct dependency |
 | `--rewrite-versions` | Include dependencies already pinned with `==x.y.z`, and rewrite their pin |
+| `--raise-caps-to version\|line\|major` | Set [where a widened range ends](../recommendations/the-cycle.md#how-a-step-is-written) for this run. Beats `upgrade.raise-caps-to` in `.ossiq.yaml`. It changes nothing where OSS IQ writes an exact version, as with `--pin-all` and `--to` |
 | `--allow-partial` | Accept a result built on incomplete data. See [Incomplete security data](update-rules.md#incomplete-security-data) |
 | `--yes`, `-y` | `apply` and `upgrade all` only. Do not ask before starting, and end the session when the run is over |
 
 Every command here exits with status 2 when `--override` names a package that is not in the project.
 
-An exact pin (`==x.y.z`) is frozen by default, so an update never moves an intentional pin.
+By default, OSS IQ skips a package with an exact pin (`==x.y.z`) in
+[any section](constraints.md#a-package-declared-in-several-places). Below the `latest` tier, only a CVE or end-of-life motive
+moves it, as a `⚠` move. `latest` and `cutting-edge` move it for any newer version.
 `--pin-all` and `--rewrite-versions` change how each kind of specifier is written:
 
-| Flags | `>=x` (declared) | `~=x` (narrowed) | `==x` (pinned) |
+| Flags | `>=x` or `>=x,<y` that admits the new version | `~=x` | `==x` |
 |---|---|---|---|
 | *(none)* | lockfile-only update | rewrite to `~=new` | skipped |
 | `--pin-all` | rewrite to `==new` | rewrite to `==new` | skipped |
 | `--rewrite-versions` | lockfile-only update | rewrite to `~=new` | rewrite to `==new` |
 | `--pin-all --rewrite-versions` | rewrite to `==new` | rewrite to `==new` | rewrite to `==new` |
+
+npm and pnpm follow the same rules with `^` and `~` in place of `~=`, and a bare version in place of `==`. For
+ranges that have to widen, see [How a step is written](../recommendations/the-cycle.md#how-a-step-is-written).
 
 To keep every direct dependency pinned, pin once, then upgrade and re-pin in one pass:
 
