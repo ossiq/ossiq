@@ -9,7 +9,7 @@ from typing import Any, cast
 
 from ossiq.domain.common import ConstraintType
 from ossiq.domain.exceptions import PackageManagerExecutionError
-from ossiq.domain.update_plan import PeerRepair, UpdateEntry, UpdatePlan
+from ossiq.domain.update_plan import PeerRepair, RangeChange, UpdateEntry, UpdatePlan
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import describe, engine, opening
 from ossiq.service.upgrade.env import UpgradeEnv
@@ -95,6 +95,7 @@ class Project:
                 constraint_type=ConstraintType.DECLARED,
                 widens_constraint=name in self.widening,
                 carries_known_break=name in self.breaking,
+                range_changes=(RangeChange("<2", "<3"),) if name in self.widening else (),
             )
             for name, version in sorted(self.installed().items())
             if name in self.targets and version != self.targets[name]

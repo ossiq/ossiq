@@ -5,7 +5,9 @@ import json
 
 import pytest
 
+from ossiq.domain.common import CapReach
 from ossiq.domain.exceptions import UpgradeSessionError
+from ossiq.domain.update_plan import RangeChange
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade import store
 from ossiq.service.upgrade.models import (
@@ -39,6 +41,7 @@ def session(*statuses: StepStatus) -> UpgradeSession:
             update_strategy=UpdateStrategy.LATEST,
             strategy_overrides=(("zod", UpdateStrategy.SECURITY),),
             overrides=(("left-pad", "1.3.0"),),
+            raise_caps_to=CapReach.MAJOR,
         ),
         test_command="npm test",
         snapshot_files=("package.json", "package-lock.json"),
@@ -82,9 +85,23 @@ def test_a_session_file_written_before_the_step_flags_still_loads_with_both_off(
     data = json.loads(session_to_json(original))
     for step in data["steps"]:
         for package in step["packages"]:
-            del package["crosses_major"], package["widens_constraint"]
+            del package["crosses_major"], package["widens_constraint"], package["range_changes"]
 
     assert session_from_json(json.dumps(data)) == original
+
+
+def test_a_session_file_written_before_raise_caps_to_loads_without_it() -> None:
+    data = json.loads(session_to_json(session(StepStatus.PENDING)))
+    del data["options"]["raise_caps_to"]
+
+    assert session_from_json(json.dumps(data)).options.raise_caps_to is None
+
+
+def test_the_ranges_a_step_rewrites_survive_a_round_trip() -> None:
+    changed = dataclasses.replace(package(), range_changes=(RangeChange("^1.0.0", "^2.0.0"),))
+    original = dataclasses.replace(session(StepStatus.PENDING), steps=(UpgradeStep(1, StepStatus.PENDING, (changed,)),))
+
+    assert session_from_json(session_to_json(original)) == original
 
 
 def test_the_current_step_is_the_first_one_not_finished() -> None:

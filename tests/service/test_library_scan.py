@@ -10,12 +10,15 @@ Covers:
 import dataclasses
 from unittest.mock import MagicMock
 
+import pytest
 import requests
 
 from ossiq.adapters.api_npm import PackageRegistryApiNpm
-from ossiq.domain.common import ConstraintType
+from ossiq.adapters.api_pypi import PackageRegistryApiPypi
+from ossiq.adapters.package_managers.npm.manifest import make_manifest_dependency
+from ossiq.domain.common import CapReach, ConstraintType
 from ossiq.domain.diagnostics import SourceFetch
-from ossiq.domain.packages_manager import NPM
+from ossiq.domain.packages_manager import NPM, PIP_CLASSIC
 from ossiq.domain.project import ConstraintSource, Dependency, Project
 from ossiq.domain.version import PackageVersion
 from ossiq.service.library_scan import (
@@ -67,9 +70,13 @@ def make_project(deps: dict[str, Dependency], has_lockfile: bool = False) -> Pro
     )
 
 
-def make_registry(versions_by_name: dict[str, list[PackageVersion]]) -> MagicMock:
+def make_registry(
+    versions_by_name: dict[str, list[PackageVersion]], tags: dict[str, dict[str, str]] | None = None
+) -> MagicMock:
     registry = MagicMock()
-    registry.packages_info_batch.return_value = SourceFetch({name: MagicMock() for name in versions_by_name})
+    registry.packages_info_batch.return_value = SourceFetch(
+        {name: MagicMock(dist_tags=(tags or {}).get(name, {})) for name in versions_by_name}
+    )
     registry.package_versions.side_effect = lambda name: versions_by_name.get(name, [])
     return registry
 
@@ -123,10 +130,21 @@ class TestLatestVersionForConstraint:
         versions = ["4.18.0", "4.21.2"]
         assert latest_version_for_constraint(versions, "4.18.2") == "4.18.2"
 
-    def test_complex_range_falls_back_to_normalize(self):
-        versions = ["4.18.0", "4.21.2"]
-        result = latest_version_for_constraint(versions, ">=4.0.0 <5.0.0")
-        assert result == "4.0.0"
+    @pytest.mark.parametrize(
+        "constraint, expected",
+        [
+            (">=4.0.0 <5.0.0", "4.21.2"),
+            ("4.x", "4.21.2"),  # read as a version, "4.x" stopped the whole scan
+            ("4", "4.21.2"),
+            ("4.0.0 - 4.18", "4.18.0"),
+            ("^0.2.1 || ^4.0.0", "4.21.2"),
+            ("^0.2.1", "0.2.5"),  # below 1.0.0 a caret holds the minor
+            ("next", "next"),
+        ],
+    )
+    def test_every_npm_range_is_read_as_npm_reads_it(self, constraint, expected):
+        versions = ["0.2.1", "0.2.5", "0.3.2", "4.18.0", "4.21.2", "5.0.0", "5.1.0-beta.1"]
+        assert latest_version_for_constraint(versions, constraint) == expected
 
     def test_empty_versions_list_falls_back(self):
         result = latest_version_for_constraint([], "^4.18.0")
@@ -270,6 +288,50 @@ class TestResolveLibraryConstraints:
 
         assert project.dependency_tree.dependencies["unknown"].version_installed == "1.0.0"
 
+    @staticmethod
+    def resolve(spec: str, *, name: str = "uuid", canonical_name: str = "uuid") -> tuple[Dependency, MagicMock]:
+        """Resolve one dependency of a package that has 7.0.0, 7.0.3, 8.1.0 and a prerelease on `next`."""
+        releases = [make_package_version(v) for v in ("7.0.0", "7.0.3", "8.1.0")]
+        registry = make_registry(
+            {"uuid": [*releases, make_package_version("9.0.0-rc.1", is_prerelease=True)]},
+            tags={"uuid": {"latest": "8.1.0", "legacy": "7.0.3", "next": "9.0.0-rc.1"}},
+        )
+        dep = dataclasses.replace(make_manifest_dependency(name, spec, []), canonical_name=canonical_name)
+        resolve_library_constraints(make_project({name: dep}, has_lockfile=False), registry)
+        return dep, registry
+
+    @pytest.mark.parametrize(
+        "spec, expected",
+        [
+            ("next", "9.0.0-rc.1"),
+            ("legacy", "7.0.3"),
+            ("latest", "8.1.0"),
+            ("", "8.1.0"),
+            ("npm:uuid@^7.0.0", "7.0.3"),
+            ("npm:uuid@legacy", "7.0.3"),
+            ("npm:uuid", "8.1.0"),
+            ("v7.0.0", "7.0.0"),
+            ("7.0.9", "7.0.9"),  # an exact version the registry no longer lists may still be the one installed
+        ],
+    )
+    def test_a_tag_and_an_alias_are_read_from_the_registry(self, spec, expected):
+        dep, registry = self.resolve(spec, name="uuid-old")
+
+        assert (dep.version_installed, dep.is_unresolved) == (expected, False)
+        registry.packages_info_batch.assert_called_once_with(["uuid"])
+
+    @pytest.mark.parametrize("spec", [">=9", ">=9.0.0", "no-such-tag", "npm:uuid@^12.0.0"])
+    def test_what_no_release_answers_is_marked_unresolved(self, spec):
+        assert self.resolve(spec)[0].is_unresolved
+
+    @pytest.mark.parametrize("spec", ["workspace:*", "workspace:^1.0.0", "catalog:", "link:../sibling"])
+    def test_a_specifier_only_a_lockfile_answers_is_not_asked_of_the_registry(self, spec):
+        """A workspace package may be private, and its name must not reach a public registry."""
+        dep, registry = self.resolve(spec)
+
+        assert dep.is_unresolved
+        registry.packages_info_batch.assert_not_called()
+
     def test_optional_dependencies_also_enriched(self):
         """Optional (dev/peer) deps are enriched the same as production deps."""
         jest = make_dep("jest", ">=29.0.0", "29.0.0")
@@ -301,7 +363,9 @@ class TestResolveLibraryConstraints:
         project = make_project({"express": express, "lodash": lodash}, has_lockfile=False)
 
         registry = MagicMock()
-        registry.packages_info_batch.return_value = SourceFetch({"express": MagicMock(), "lodash": MagicMock()})
+        registry.packages_info_batch.return_value = SourceFetch(
+            {"express": MagicMock(dist_tags={}), "lodash": MagicMock(dist_tags={})}
+        )
 
         def versions_side_effect(name):
             if name == "express":
@@ -333,7 +397,7 @@ def make_upgrade_registry(packages: dict[str, str | None]) -> MagicMock:
     registry.packages_info_batch.return_value = SourceFetch(
         {name: make_pkg_mock(ver) for name, ver in packages.items()}
     )
-    registry.rewrite_specifier.side_effect = lambda spec, ver, **kw: PackageRegistryApiNpm.rewrite_specifier(spec, ver)
+    registry.rewrite_specifier.side_effect = PackageRegistryApiNpm.rewrite_specifier
     return registry
 
 
@@ -352,7 +416,6 @@ class TestComputeUpgradePaths:
 
     def test_all_deps_within_range_returns_empty(self):
         """When latest available is the same major as the constraint, no paths emitted."""
-        # ^4.18.0 with latest 4.21.2 — rewrite_specifier returns "^4.18.0" (unchanged)
         express = make_dep("express", "^4.18.0", "4.21.2")
         project = make_project({"express": express}, has_lockfile=False)
         registry = make_upgrade_registry({"express": "4.21.2"})
@@ -375,7 +438,86 @@ class TestComputeUpgradePaths:
         assert path.current_constraint == "^4.18.0"
         assert path.latest_in_range == "4.21.2"
         assert path.latest_available == "5.3.1"
-        assert path.suggested_constraint == "^5.0.0"
+        assert path.suggested_constraint == "^5.3.1"
+
+    @pytest.mark.parametrize("constraint", [">=4.18.0 <6", ">=4.18.0", "4.x || 5.x", "*", "latest", "next-5"])
+    def test_a_range_that_already_admits_the_latest_needs_no_widening(self, constraint):
+        """Suggesting an exact version here would narrow the range, not widen it."""
+        project = make_project({"express": make_dep("express", constraint, "4.21.2")}, has_lockfile=False)
+
+        assert compute_upgrade_paths(project, make_upgrade_registry({"express": "5.3.1"})) == []
+
+    @pytest.mark.parametrize("constraint", [">=0.17", ">=0.17,<1", "!=0.18.0", "~=0.17"])
+    def test_a_pypi_range_that_already_admits_the_latest_needs_no_widening(self, constraint):
+        project = make_project({"s3transfer": make_dep("s3transfer", constraint, "0.17.0")}, has_lockfile=False)
+        project.package_manager_type = PIP_CLASSIC
+        registry = make_upgrade_registry({"s3transfer": "0.19.5"})
+        registry.rewrite_specifier.side_effect = PackageRegistryApiPypi.rewrite_specifier
+
+        assert compute_upgrade_paths(project, registry) == []
+
+    @pytest.mark.parametrize(
+        "constraint, categories, expected",
+        [
+            (">=4.18.0 <5", [], ">=4.18.0 <6"),
+            ("^0.17.0", [], "^5.3.1"),
+            ("^4.18.0", ["peer"], "^4.18.0 || ^5.3.1"),
+            ("^4.18.0", ["development", "peer"], "^5.3.1"),
+        ],
+    )
+    def test_the_suggested_range_keeps_the_style_it_was_written_in(self, constraint, categories, expected):
+        express = dataclasses.replace(make_dep("express", constraint, "4.21.2"), categories=categories)
+        project = make_project({"express": express}, has_lockfile=False)
+
+        [path] = compute_upgrade_paths(project, make_upgrade_registry({"express": "5.3.1"}))
+
+        assert path.suggested_constraint == expected
+
+    def test_a_zero_major_caret_that_leaves_out_the_latest_is_listed(self):
+        project = make_project({"array-unique": make_dep("array-unique", "^0.2.1", "0.2.1")}, has_lockfile=False)
+
+        [path] = compute_upgrade_paths(project, make_upgrade_registry({"array-unique": "0.3.2"}))
+
+        assert path.suggested_constraint == "^0.3.2"
+
+    @pytest.mark.parametrize(
+        "spec, categories, expected",
+        [
+            ("npm:uuid@^7.0.0", [], "npm:uuid@^8.0.0"),
+            ("npm:uuid@7.x", [], "npm:uuid@8.x"),
+            ("npm:uuid@^7.0.0", ["peer"], "npm:uuid@^7.0.0 || ^8.0.0"),
+        ],
+    )
+    def test_an_alias_is_looked_up_by_its_registry_name_and_keeps_its_prefix(self, spec, categories, expected):
+        """A bare version would install whatever package is published under the alias."""
+        alias = dataclasses.replace(make_dep("uuid-v7", spec, "7.0.0"), canonical_name="uuid", categories=categories)
+        project = make_project({"uuid-v7": alias}, has_lockfile=False)
+
+        [path] = compute_upgrade_paths(project, make_upgrade_registry({"uuid": "8.0.0", "uuid-v7": "9.9.9"}))
+
+        assert (path.package_name, path.suggested_constraint) == ("uuid", expected)
+
+    def test_the_suggested_cap_rises_as_far_as_the_project_says(self):
+        project = make_project({"express": make_dep("express", ">=4.18.0 <5", "4.21.2")}, has_lockfile=False)
+
+        [path] = compute_upgrade_paths(project, make_upgrade_registry({"express": "5.3.1"}), CapReach.VERSION)
+
+        assert path.suggested_constraint == ">=4.18.0 <=5.3.1"
+
+    def test_what_no_release_answers_gets_no_suggestion(self):
+        dep = dataclasses.replace(make_dep("isarray", ">=9", "9"), is_unresolved=True)
+
+        assert compute_upgrade_paths(make_project({"isarray": dep}), make_upgrade_registry({"isarray": "2.0.5"})) == []
+
+    def test_a_pypi_suggestion_is_widened_too(self):
+        project = make_project({"toml": make_dep("toml", ">=0.9,<0.10", "0.9.6")}, has_lockfile=False)
+        project.package_manager_type = PIP_CLASSIC
+        registry = make_upgrade_registry({"toml": "0.10.2"})
+        registry.rewrite_specifier.side_effect = PackageRegistryApiPypi.rewrite_specifier
+
+        [path] = compute_upgrade_paths(project, registry)
+
+        assert path.suggested_constraint == ">=0.9,<0.11"
 
     def test_tilde_minor_widening_opportunity_returned(self):
         """Tilde constraint with a newer minor emits an UpgradePath with updated tilde."""
@@ -391,7 +533,7 @@ class TestComputeUpgradePaths:
         assert path.current_constraint == "~4.17.0"
         assert path.latest_in_range == "4.17.21"
         assert path.latest_available == "4.18.5"
-        assert path.suggested_constraint == "~4.18.0"
+        assert path.suggested_constraint == "~4.18.5"
 
     def test_dep_without_version_defined_skipped(self):
         """Deps with no declared constraint are excluded from results."""
@@ -479,6 +621,6 @@ class TestComputeUpgradePaths:
                 current_constraint="^17.0.0",
                 latest_in_range="17.0.2",
                 latest_available="18.3.1",
-                suggested_constraint="^18.0.0",
+                suggested_constraint="^18.3.1",
             )
         ]

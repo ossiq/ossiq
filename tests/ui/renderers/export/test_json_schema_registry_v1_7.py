@@ -4,7 +4,7 @@ import pytest
 
 from ossiq.domain.common import ExportJsonSchemaVersion, ExportProfile
 from ossiq.domain.packages_manager import PackageManagerCli
-from ossiq.service.project.next_action import NEXT_ACTION_PRIORITY
+from ossiq.service.project.next_action import HELD, NEXT_ACTION_PRIORITY
 from ossiq.ui.renderers.export.json_schema_registry import json_schema_registry
 from tests.ui.renderers.export.test_json_schema_registry_base import SchemaRegistryBaseTest
 from tests.ui.renderers.export.test_json_schema_registry_v1_6 import IDENTITY_KEYS, walk
@@ -118,7 +118,8 @@ class TestV17IsAdditiveOverV16:
         assert added == {"package_manager", "package_manager_version"}
 
 
-LABELS = [*NEXT_ACTION_PRIORITY, None]
+# 1.7 is released: exports declaring it never emit `Held`.
+LABELS = [*(label for label in NEXT_ACTION_PRIORITY if label != HELD), None]
 
 
 @pytest.mark.parametrize("profile", [ExportProfile.FULL, ExportProfile.STANDARD], ids=["full", "standard"])

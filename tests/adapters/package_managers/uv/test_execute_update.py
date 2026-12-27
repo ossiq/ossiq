@@ -77,7 +77,10 @@ class TestResolveDirectSpecifier:
             ("~=8.0.0", ConstraintType.NARROWED, False, False, "~=9.0.4"),
             ("~=8.0", ConstraintType.NARROWED, False, False, "~=9.0"),
             ("==8.0.0", ConstraintType.PINNED, False, False, "==9.0.4"),
-            (">=8.0,<9.0", ConstraintType.NARROWED, False, False, "==9.0.4"),
+            (">=8.0,<9.0", ConstraintType.NARROWED, False, False, ">=8.0,<10.0"),
+            (">=8.0,<10", ConstraintType.NARROWED, False, False, ">=8.0,<10"),
+            (">=8.0,<10", ConstraintType.NARROWED, True, False, "==9.0.4"),
+            (">=8.0,<10", ConstraintType.NARROWED, False, True, "==9.0.4"),
             (None, ConstraintType.DECLARED, False, False, None),
             (">=8.0.0", ConstraintType.DECLARED, False, True, "==9.0.4"),
         ],
@@ -87,7 +90,10 @@ class TestResolveDirectSpecifier:
             "narrowed_tilde_rewritten",
             "narrowed_tilde_two_part",
             "pinned_eq_rewritten",
-            "narrowed_compound_falls_back_to_pin",
+            "narrowed_compound_that_excludes_the_version_is_widened",
+            "narrowed_compound_that_admits_the_version_is_unchanged",
+            "pin_all_pins_a_compound_that_admits_the_version",
+            "forced_pins_a_compound_that_admits_the_version",
             "none_version_defined_declared_stays_none",
             "forced_returns_exact_version_regardless_of_mode",
         ],
@@ -127,11 +133,13 @@ class TestExecuteUpdateDirectRewrite:
         return pyproject_path
 
     @staticmethod
-    def _run_execute_update(tmp_path, settings, package_name, version_defined, recommended_version):
+    def _run_execute_update(
+        tmp_path, settings, package_name, version_defined, recommended_version, current_version="x"
+    ):
         pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
         entry = UpdateEntry(
             package_name=package_name,
-            current_version="x",
+            current_version=current_version,
             recommended_version=recommended_version,
             is_direct=True,
             reason=None,
@@ -255,6 +263,18 @@ class TestExecuteUpdateDirectRewrite:
         assert data["project"]["dependencies"] == ["pydantic==1.10.26"]
         assert data["project"]["optional-dependencies"]["extra"] == ["pydantic==1.10.26"]
 
+    def test_a_fork_that_excludes_the_installed_version_keeps_its_line(self, tmp_path, settings):
+        pyproject_path = self._write_project(
+            tmp_path,
+            "dependencies = [\"idna<2 ; python_version < '3'\", \"idna~=3.4 ; python_version >= '3'\"]\n",
+        )
+        self._run_execute_update(tmp_path, settings, "idna", "~=3.4", "3.7", current_version="3.4")
+
+        assert tomllib.loads(pyproject_path.read_text())["project"]["dependencies"] == [
+            "idna<2 ; python_version < '3'",
+            "idna~=3.7 ; python_version >= '3'",
+        ]
+
     def test_package_declared_in_a_dependency_group_is_updated_there_too(self, tmp_path, settings):
         """uv resolves the default groups with the project: a group line left behind conflicts in uv lock."""
         pyproject_path = self._write_project(
@@ -266,7 +286,62 @@ class TestExecuteUpdateDirectRewrite:
 
         data = tomllib.loads(pyproject_path.read_text())
         assert data["project"]["dependencies"] == ["ty==1.1.0"]
-        assert data["dependency-groups"] == {"dev": ["ty==1.1.0", {"include-group": "lint"}], "lint": ["ruff~=0.17.4"]}
+        assert data["dependency-groups"] == {"dev": ["ty~=1.1.0", {"include-group": "lint"}], "lint": ["ruff~=0.17.4"]}
+
+    def update_requests(self, tmp_path, settings, dependencies_toml: str) -> tuple[dict, list[list[str]]]:
+        """Move requests, declared `>=2.31.0,<3`, to 2.34.2; return the pyproject.toml left behind and uv's argvs."""
+        pyproject_path = self._write_project(tmp_path, dependencies_toml)
+        entry = make_update_entry("requests", "2.31.0", "2.34.2", ">=2.31.0,<3", ConstraintType.NARROWED)
+        plan = make_update_plan(direct=[entry], project_path=str(tmp_path))
+        with patch("subprocess.run", return_value=MagicMock(returncode=0)) as uv:
+            PackageManagerPythonUv(project_path=str(tmp_path), settings=settings).execute_update(plan)
+        return tomllib.loads(pyproject_path.read_text()), [call.args[0] for call in uv.call_args_list]
+
+    def test_a_range_that_admits_the_version_stays_and_the_lock_takes_the_pick(self, tmp_path, settings):
+        """An exact pin here would freeze the package out of every later in-range update."""
+        data, argvs = self.update_requests(tmp_path, settings, 'dependencies = ["requests[socks]>=2.31.0,<3"]\n')
+
+        assert data["project"]["dependencies"] == ["requests[socks]>=2.31.0,<3"]
+        assert ["uv", "lock", "--upgrade-package", "requests==2.34.2"] in argvs
+
+    def test_a_range_that_excludes_the_version_is_widened_where_it_has_to_be(self, tmp_path, settings):
+        """Lower bound first, extras and marker kept, and a section that admits the version left alone."""
+        data, argvs = self.update_requests(
+            tmp_path,
+            settings,
+            "dependencies = [\"requests[socks]>=2.31,<2.32 ; python_version >= '3.8'\"]\n"
+            '[dependency-groups]\ndev = ["requests>=2.0"]\n',
+        )
+
+        assert data["project"]["dependencies"] == ["requests[socks]>=2.31,<2.35 ; python_version >= '3.8'"]
+        assert data["dependency-groups"] == {"dev": ["requests>=2.0"]}
+        assert ["uv", "lock", "--upgrade-package", "requests==2.34.2"] in argvs
+
+    @pytest.mark.parametrize(
+        "written",
+        [
+            "'requests>=2.31,<2.32'",
+            "'requests>=2.31,<2.32 ; python_version >= \"3.8\"'",
+            '"requests>=2.31,<2.32 ; python_version >= \\"3.8\\""',
+        ],
+        ids=["literal", "literal-with-marker", "escaped-quotes"],
+    )
+    def test_a_requirement_is_rewritten_however_toml_quotes_it(self, tmp_path, settings, written):
+        self.update_requests(tmp_path, settings, f"dependencies = [{written}]\n")
+
+        assert written.replace("<2.32", "<2.35") in (tmp_path / "pyproject.toml").read_text()
+
+    def test_a_pin_in_another_section_moves_while_the_range_stays(self, tmp_path, settings):
+        """A move past the pin (--override, latest) rewrites that line alone: uv locks the sections together."""
+        data, _ = self.update_requests(
+            tmp_path,
+            settings,
+            'dependencies = ["requests>=2.31.0,<3"]\n'
+            '[dependency-groups]\ndev = ["requests==2.31.0"]\ndocs = ["requests>=2.0"]\n',
+        )
+
+        assert data["project"]["dependencies"] == ["requests>=2.31.0,<3"]
+        assert data["dependency-groups"] == {"dev": ["requests==2.34.2"], "docs": ["requests>=2.0"]}
 
     def test_extras_and_marker_survive_the_rewrite(self, tmp_path, settings):
         pyproject_path = self._write_project(

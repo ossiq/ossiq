@@ -9,12 +9,15 @@ Pipeline under test:
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 
 from ossiq.domain.common import CveDatabase, ProjectPackagesRegistry
 from ossiq.domain.cve import CVE, AffectedRange, Severity
 from ossiq.solver.problem import CandidateVersion
 from ossiq.solver.version_matchers import (
+    combine_declared_ranges,
     constraints_admit_prerelease,
     cve_affects_version,
     engine_mismatch_reason,
@@ -482,3 +485,46 @@ def test_constraints_admit_prerelease_as_npm_does(version: str, constraints: lis
 
 def test_constraints_admit_no_pypi_prerelease() -> None:
     assert constraints_admit_prerelease("2.0.0rc2", [">=2.0.0rc2"], ProjectPackagesRegistry.PYPI) is False
+
+
+NPM = ProjectPackagesRegistry.NPM
+PYPI = ProjectPackagesRegistry.PYPI
+
+
+@pytest.mark.parametrize(
+    "ranges, installed, registry, expected",
+    [
+        ([">=2.31.0", "==2.31.0"], "2.31.0", PYPI, "==2.31.0"),
+        (["==2.31.0", ">=2.0"], "2.31.0", PYPI, "==2.31.0"),
+        ([">=2.0", "<3"], "2.31.0", PYPI, ">=2.0,<3"),
+        (["<2", ">=2"], "2.31.0", PYPI, ">=2"),  # a fork's range for another version
+        (["<2", ">=2"], "1.0", PYPI, "<2"),
+        (["^18.2.0", ">=17"], "18.2.0", NPM, "^18.2.0 >=17"),
+        ([">=17", "18.2.0"], "18.2.0", NPM, "18.2.0"),
+        (["latest", ">=17"], "18.2.0", NPM, ">=17"),
+        (["latest", "next"], "18.2.0", NPM, "next"),
+        (["*", "^18.0.0"], "18.2.0", NPM, "^18.0.0"),
+        (["17.0.0 - 18", "^18.0.0 || ^19.0.0"], "18.2.0", NPM, ">=17.0.0 <=18 ^18.0.0 || >=17.0.0 <=18 ^19.0.0"),
+        ([None, ""], "1.0.0", NPM, None),
+        (["^1", "^1"], "1.0.0", NPM, "^1"),
+    ],
+)
+def test_combine_declared_ranges(ranges, installed, registry, expected) -> None:
+    assert combine_declared_ranges(ranges, installed, registry) == expected
+
+
+NPM_SPECS = ["^1.2.0", "~1.4", ">=1", "<2", "1.x || 3.x", "1.0.0 - 2", ">= 1.3.0 <3", "*"]
+PYPI_SPECS = [">=1.2", "<2", "~=1.4", "==1.*", "!=1.5.0", ">=1,<3"]
+
+
+@pytest.mark.parametrize("registry, specs", [(NPM, NPM_SPECS), (PYPI, PYPI_SPECS)])
+def test_combined_ranges_admit_what_every_binding_range_admits(registry, specs) -> None:
+    """The property that makes the combination safe to show, write around and solve against."""
+    versions = [f"{major}.{minor}.{patch}" for major in range(4) for minor in range(7) for patch in (0, 1)]
+    installed = "1.4.0"
+    for pair in itertools.permutations(specs, 2):
+        combined = combine_declared_ranges(pair, installed, registry)
+        binding = [spec for spec in pair if version_satisfies_constraint(installed, spec, registry)] or list(pair)
+        for version in versions:
+            expected = all(version_satisfies_constraint(version, spec, registry) for spec in binding)
+            assert version_satisfies_constraint(version, combined, registry) == expected, (pair, combined, version)

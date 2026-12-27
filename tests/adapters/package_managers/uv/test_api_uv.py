@@ -208,8 +208,8 @@ class TestProjectInfo:
         assert project.optional_dependencies["pytest"].version_constraint_declared == ">=7.4.0"
         assert project.optional_dependencies["black"].version_constraint_declared == ">=23.0.0"
 
-    def test_dependency_groups_are_optional_and_production_wins_a_shared_name(self, temp_project_dir, settings):
-        """Group deps sit beside extras with their requires-dev range; a name also in [project] keeps that range."""
+    def test_dependency_groups_are_optional_and_a_shared_name_is_held_to_every_range(self, temp_project_dir, settings):
+        """Group deps sit beside extras with their requires-dev range; a name also in [project] is held to both."""
         (Path(temp_project_dir) / "pyproject.toml").write_text(
             '[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["ty~=0.0.115"]\n\n'
             '[dependency-groups]\ndev = ["ty~=0.0.100", "pytest~=9.2.0", {include-group = "lint"}]\n'
@@ -262,7 +262,7 @@ source = { registry = "https://pypi.org/simple" }
 
         assert project.optional_dependencies["pytest"].version_constraint_declared == "~=9.2.0"
         assert project.optional_dependencies["ruff"].categories == ["dev", "lint"]
-        assert project.dependencies["ty"].version_constraint_declared == "~=0.0.115"
+        assert project.dependencies["ty"].version_constraint_declared == "~=0.0.100,~=0.0.115"
         assert project.manifest_lock_divergent == []
 
     def test_project_info_with_dual_category_deps(self, uv_project_with_dual_category_deps, settings):

@@ -3,11 +3,12 @@
 import pytest
 
 from ossiq.domain.common import ExportJsonSchemaVersion, ExportProfile
+from ossiq.service.project.next_action import NEXT_ACTION_PRIORITY
 from ossiq.ui.renderers.export.json_schema_registry import json_schema_registry
 from ossiq.ui.renderers.export.models.fields import CutoffHeldFixExport
 from tests.ui.renderers.export.test_json_schema_registry_base import SchemaRegistryBaseTest
 from tests.ui.renderers.export.test_json_schema_registry_v1_6 import IDENTITY_KEYS, walk
-from tests.ui.renderers.export.test_json_schema_registry_v1_7 import LABELS, TOP_LEVEL
+from tests.ui.renderers.export.test_json_schema_registry_v1_7 import TOP_LEVEL
 
 VERSIONS = [
     ExportJsonSchemaVersion.V1_5,
@@ -105,10 +106,13 @@ class TestV18IsAdditiveOverV17:
         assert set(new["$defs"]) - set(old["$defs"]) == {"CutoffHeldFixExport"}
 
     @pytest.mark.parametrize("definition", ["PackageMetrics", "TransitivePackageMetrics"])
-    def test_the_only_new_package_properties_are_the_held_fix_and_privacy(self, pair, definition):
+    def test_the_only_new_package_properties_are_the_holds_and_privacy(self, pair, definition):
         old, new = pair
         added = set(new["$defs"][definition]["properties"]) - set(old["$defs"][definition]["properties"])
-        assert added == {"cutoff_held_fix", "is_private"}
+        assert added == {"cutoff_held_fix", "held", "is_private"}
+
+
+LABELS = [*NEXT_ACTION_PRIORITY, None]
 
 
 @pytest.mark.parametrize("profile", [ExportProfile.FULL, ExportProfile.STANDARD], ids=["full", "standard"])

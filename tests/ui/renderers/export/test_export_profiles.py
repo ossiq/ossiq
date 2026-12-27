@@ -112,6 +112,7 @@ class TestExportProfiles:
             "installed_version",
             # A fix the cutoff refuses is the one thing the user can act on for a stuck CVE.
             "cutoff_held_fix",
+            "held",
             # For a private package no CVEs means "not checked", which an agent has to be able to tell.
             "is_private",
             "latest_version",

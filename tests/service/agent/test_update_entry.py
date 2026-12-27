@@ -5,6 +5,7 @@ from ossiq.domain.holds import RejectedCandidate
 from ossiq.domain.provenance import ProvenanceFacts, TrustTier
 from ossiq.domain.runtime import EngineContext, EngineContextSource, ModuleSystem
 from ossiq.domain.strategy import RecommendationRung
+from ossiq.domain.update_plan import ConfigHold
 from ossiq.domain.version import (
     VERSION_DIFF_MAJOR,
     VERSION_DIFF_MINOR,
@@ -359,6 +360,33 @@ def test_a_package_held_back_by_policy_is_not_reported_as_needing_no_action():
 
     assert entry["next_action"] != "no action needed"
     assert "1.1.0 rejected: no provenance, below the required provenance" in entry["reasons"]
+
+
+def test_a_package_held_in_the_config_says_so_and_keeps_its_cves():
+    """Without `held`, an agent reads `to` as a move to make, against what the team committed."""
+    record = make_record("Typing.Extensions", latest="2.0.0", cves=[make_cve()], recommended="2.0.0")
+    other = make_record("other", latest="2.0.0", recommended="2.0.0")
+    record.held_reason = "breaks our mypy plugin"
+    holds = [ConfigHold("typing-extensions", "breaks our mypy plugin"), ConfigHold("only-transitive", "not yet")]
+
+    decision = build_update_decide(make_scan([record, other], holds=holds))
+
+    held, free = decision["updates"]
+    assert held["held"] == "breaks our mypy plugin"
+    assert held["to"] == "2.0.0"
+    assert [cve["id"] for cve in held["cves"]] == ["CVE-2023-0001"]
+    assert "held" not in free
+    assert decision["holds"] == [
+        {"package": "typing-extensions", "reason": "breaks our mypy plugin"},
+        {"package": "only-transitive", "reason": "not yet"},
+    ]
+
+
+def test_a_project_that_holds_nothing_has_no_hold_keys():
+    decision = build_update_decide(make_scan([make_record()]))
+
+    assert "holds" not in decision
+    assert "held" not in decision["updates"][0]
 
 
 def test_an_entry_without_a_violation_has_no_policy_key():

@@ -23,7 +23,7 @@ from ossiq.adapters.api_npm import (
     npm_trust_tier,
 )
 from ossiq.clients.batch import BatchClient
-from ossiq.domain.common import ProjectPackagesRegistry, RegistryCredential, RegistryStatus
+from ossiq.domain.common import CapReach, ProjectPackagesRegistry, RegistryCredential, RegistryStatus
 from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason
 from ossiq.domain.exceptions import UnableLoadPackage
 from ossiq.domain.provenance import TrustTier
@@ -1105,20 +1105,45 @@ class TestRewriteSpecifier:
     @pytest.mark.parametrize(
         "specifier, new_version, expected",
         [
-            ("^4.17.0", "4.18.2", "^4.17.0"),  # same-major caret: unchanged (range satisfied)
-            ("^4.17.0", "5.0.1", "^5.0.0"),  # new-major caret: bump to ^M.0.0
-            ("^0.17.0", "0.18.2", "^0.17.0"),  # zero-major same: unchanged
-            ("~4.17.0", "4.17.5", "~4.17.0"),  # tilde: same minor — unchanged (caller bumps lower bound)
-            ("~4.17.0", "4.18.2", "~4.18.0"),  # tilde: track new minor
-            ("~4.17.0", "5.0.1", "~5.0.0"),  # tilde: new major
+            ("^4.17.0", "4.18.2", "^4.18.2"),  # caret and tilde: the operator on the new version
+            ("^4.17.0", "5.0.1", "^5.0.1"),
+            ("^0.17.0", "0.17.5", "^0.17.5"),
+            ("^0.17.0", "0.18.2", "^0.18.2"),
+            ("^0.0.3", "0.0.5", "^0.0.5"),
+            ("~4.17.0", "4.17.5", "~4.17.5"),
+            ("~4.17.0", "4.18.2", "~4.18.2"),
+            ("~4.17.0", "5.0.1", "~5.0.1"),
             ("4.17.0", "4.18.2", "4.18.2"),  # bare exact: new version
             (None, "4.18.2", "4.18.2"),  # None: exact fallback
-            (">=4.0.0 <5.0.0", "5.0.1", "5.0.1"),  # complex range: exact fallback
+            (">=4.0.0 <5.0.0", "4.18.2", ">=4.0.0 <5.0.0"),  # any other range that admits the version: unchanged
+            ("4.x", "4.18.2", "4.x"),
+            ("*", "4.18.2", "*"),
+            ("^3.0.0 || ^4.0.0", "4.18.2", "^3.0.0 || ^4.0.0"),
+            (">=4.0.0 <5.0.0", "5.0.1", ">=4.0.0 <6.0.0"),  # one that excludes it: widened
+            ("4.x", "5.0.1", "5.x"),
+            ("^3.0.0 || ^4.0.0", "5.0.1", "^3.0.0 || ^4.0.0 || ^5.0.1"),
+            ("npm:uuid@^7.0.0", "8.0.0", "npm:uuid@^8.0.0"),  # alias: the range inside it, by the same rules
+            ("npm:@scope/uuid@>=7.0.0 <8", "8.0.0", "npm:@scope/uuid@>=7.0.0 <9"),
+            ("npm:uuid@^7.0.0", "7.1.0", "npm:uuid@^7.1.0"),
+            ("npm:uuid", "8.0.0", "npm:uuid"),  # any version
+            ("latest", "4.18.2", "4.18.2"),  # dist-tag: not a range, exact fallback
             ("file:../local", "4.18.2", "4.18.2"),  # file ref: exact fallback
         ],
     )
     def test_rewrite(self, specifier, new_version, expected):
         assert PackageRegistryApiNpm.rewrite_specifier(specifier, new_version) == expected
+
+    @pytest.mark.parametrize(
+        "specifier, new_version, expected",
+        [
+            ("^4.17.0", "5.0.1", "^5.0.1 <=5.0.1"),
+            ("~4.17.0", "4.18.2", "~4.18.2 <=4.18.2"),
+            ("~4.17.0", "4.17.5", "~4.17.5"),
+            ("npm:uuid@4.x", "5.0.1", "npm:uuid@5.x <=5.0.1"),
+        ],
+    )
+    def test_a_range_that_has_to_widen_can_end_at_the_version(self, specifier, new_version, expected):
+        assert PackageRegistryApiNpm.rewrite_specifier(specifier, new_version, reach=CapReach.VERSION) == expected
 
 
 class TestExtractRepoUrl:

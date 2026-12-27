@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
@@ -298,16 +299,14 @@ class TestHeldForWideningUnderRewriteVersions:
         # Still flagged as widening so `upgrade all` keeps asking about it.
         assert plan.direct_entries[0].widens_constraint is True
 
-    def test_npm_alias_pin_stays_held_with_the_flag(self):
-        # The inner constraint of `npm:pkg@x.y.z` can't be rewritten, so the flag can't
-        # authorize it - mirrors clamp_recommendations' own alias carve-out.
+    def test_npm_alias_pin_is_written_with_the_flag(self):
         record = make_pinned_record("chalk", "4.1.2", "5.6.2")
         record.version_constraint = "npm:chalk@4.1.2"
         record.version_constraint_declared = "npm:chalk@4.1.2"
         record.recommended_from_rung = RecommendationRung.LATEST
         plan = build_update_plan(make_scan_result(production=[record]), "npm", rewrite_versions=True)
-        assert not plan.direct_entries
-        assert [e.package_name for e in plan.held_for_widening] == ["chalk"]
+        assert [e.package_name for e in plan.direct_entries] == ["chalk"]
+        assert not plan.held_for_widening
 
     def test_unpinned_out_of_range_entry_stays_held_with_the_flag(self):
         # The flag drops `==` pins only; a declared range is still the user's to widen.
@@ -451,15 +450,6 @@ class TestCutoffHeldFixesInThePlan:
 
 
 class TestConfigHolds:
-    def test_only_the_held_packages_the_scan_reached_are_listed(self):
-        result = make_scan_result(production=[make_record("requests", "2.28.0")])
-        holds = (ConfigHold("requests", "too new"), ConfigHold("absent", "gone"))
-
-        plan = build_update_plan(result, "uv", holds=holds)
-
-        assert plan.held_by_config == [ConfigHold("requests", "too new")]
-        assert plan.has_holds
-
     def test_a_held_package_is_planned_as_ignored_and_beats_a_stored_override(self, tmp_path, monkeypatch):
         (tmp_path / ".ossiq.yaml").write_text(
             "version: 1\nupgrade:\n  holds:\n    - package: requests\n      reason: x\n", encoding="utf-8"
@@ -469,6 +459,8 @@ class TestConfigHolds:
         sources.release_cutoff = None
         sources.settings.cooldown_period = 0
         sources.policy = Policy()
+        sources.holds = (ConfigHold("requests", "x"),)
+        scanned = make_scan_result(production=[make_record("requests", "2.28.0")])
 
         def fake_build(*args, **kwargs):
             seen["ignore"] = kwargs["ignore_packages"]
@@ -478,7 +470,7 @@ class TestConfigHolds:
         monkeypatch.setattr(
             plan_service,
             "scan",
-            lambda sources, progress=None: make_scan_result(production=[make_record("requests", "2.28.0")]),
+            lambda sources, progress=None: dataclasses.replace(scanned, holds=[ConfigHold("requests", "x")]),
         )
         monkeypatch.setattr(plan_service, "check_security_data_complete", lambda *a, **k: None)
         options = PlanOptions(project_path=str(tmp_path), ignore_packages=("a",), overrides=(("requests", "3.0.0"),))
@@ -487,3 +479,4 @@ class TestConfigHolds:
 
         assert seen["ignore"] == ("a", "requests")
         assert plan.direct_entries == [] and plan.held_by_config == [ConfigHold("requests", "x")]
+        assert plan.has_holds

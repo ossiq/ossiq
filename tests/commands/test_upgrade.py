@@ -547,6 +547,7 @@ class TestUpgradeAll:
 
         assert result.exit_code == 0
         assert "going on agrees to them" in result.stderr and "vite 1.0.0 → 2.0.0" in result.stderr
+        assert "vite  <2 → <3" in result.stderr
         assert "nothing will be tested" in result.stderr
         assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
         assert not store.exists(project.root)

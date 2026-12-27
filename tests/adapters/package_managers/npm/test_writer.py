@@ -14,8 +14,10 @@ from ossiq.adapters.package_managers.api_npm import PackageManagerJsNpm
 from ossiq.adapters.package_managers.npm.writer import (
     add_peer_repairs,
     apply_direct_specs,
+    relax_spec,
     write_transitive_overrides,
 )
+from ossiq.domain.common import CapReach
 from ossiq.domain.update_plan import PeerRepair
 from ossiq.tree.walker import DependencyWalker
 from tests.adapters.package_managers.npm.helpers import make_npm_update_entry, make_npm_update_plan
@@ -113,14 +115,28 @@ class TestApplyDirectSpecsWithAliases:
     `uuid-*` could pick up the wrong entry's version.
     """
 
-    def test_aliased_dep_is_matched_and_left_untouched(self):
-        pkg = {"dependencies": {"uuid-v7": "npm:uuid@^7.0.0"}}
-        entry = make_npm_update_entry("uuid", "7.0.3", "7.1.0", dependency_name="uuid-v7")
+    @pytest.mark.parametrize(
+        "spec, how, expected",
+        [
+            ("npm:uuid@^7.0.0", {}, "npm:uuid@^8.1.0"),
+            ("npm:@scope/uuid@>=7.0.0 <8", {}, "npm:@scope/uuid@>=7.0.0 <9"),
+            ("npm:uuid@7.0.3", {}, "npm:uuid@8.1.0"),
+            ("npm:uuid@latest", {}, "npm:uuid@8.1.0"),
+            ("npm:uuid", {}, "npm:uuid"),  # any version: nothing to rewrite
+            ("npm:uuid@^7.0.0", {"pin_all": True}, "npm:uuid@8.1.0"),
+            ("npm:uuid@^7.0.0", {"is_forced": True}, "npm:uuid@8.1.0"),
+            ("npm:uuid", {"is_forced": True}, "npm:uuid@8.1.0"),
+        ],
+    )
+    def test_the_range_inside_an_alias_is_rewritten_and_the_alias_kept(self, spec, how, expected):
+        """A bare version would install whatever package is published under the alias."""
+        pkg = {"dependencies": {"uuid-v7": spec}}
+        forced = how.get("is_forced", False)
+        entry = make_npm_update_entry("uuid", "7.0.3", "8.1.0", dependency_name="uuid-v7", is_forced=forced)
 
-        apply_direct_specs(pkg, make_npm_update_plan(direct=[entry]))
+        apply_direct_specs(pkg, make_npm_update_plan(direct=[entry], pin_all=how.get("pin_all", False)))
 
-        # relax_spec deliberately returns npm: specs unchanged — but it is now reached at all.
-        assert pkg["dependencies"]["uuid-v7"] == "npm:uuid@^7.0.0"
+        assert pkg["dependencies"]["uuid-v7"] == expected
 
     def test_plain_dep_alongside_an_alias_gets_its_own_entry(self):
         pkg = {"dependencies": {"uuid": "^7.0.0", "uuid-v11": "npm:uuid@>11.0.0"}}
@@ -143,6 +159,72 @@ class TestApplyDirectSpecsWithAliases:
         apply_direct_specs(pkg, make_npm_update_plan(direct=[entry]))
 
         assert pkg["dependencies"]["lodash"] == "^4.18.1"
+
+
+class TestRelaxSpec:
+    """What package.json says once a direct dependency has moved to the version a plan picked."""
+
+    @pytest.mark.parametrize(
+        "spec", [">=7.5.0 <8", "7.x", "7", "*", "", ">7.4.0", ">=7.0.0", "7.0.0 - 7.9.0", "^6.0.0 || ^7.0.0"]
+    )
+    def test_a_range_that_admits_the_pick_stays_as_written(self, spec):
+        """An exact version here would freeze the package out of every later in-range update."""
+        assert relax_spec(spec, "7.6.0", pin_all=False) == spec
+
+    @pytest.mark.parametrize("spec, expected", [("^7.5.0", "^7.6.0"), ("~7.5.0", "~7.6.0"), ("^6.0.0", "^7.6.0")])
+    def test_a_caret_or_tilde_keeps_its_operator_and_moves_its_floor(self, spec, expected):
+        assert relax_spec(spec, "7.6.0", pin_all=False) == expected
+
+    @pytest.mark.parametrize(
+        "spec, expected",
+        [(">=6.0.0 <7", ">=6.0.0 <8"), ("6.x", "7.x"), ("^5.0.0 || ^6.0.0", "^5.0.0 || ^6.0.0 || ^7.6.0")],
+    )
+    def test_a_range_that_excludes_the_pick_is_widened(self, spec, expected):
+        assert relax_spec(spec, "7.6.0", pin_all=False) == expected
+
+    @pytest.mark.parametrize(
+        "spec, expected",
+        [
+            ("^6.0.0", "^6.0.0 || ^7.6.0"),
+            ("~6.1.0", "~6.1.0 || ~7.6.0"),
+            ("6.x", "6.x || 7.x"),
+            (">=6.0.0 <7", ">=6.0.0 <8"),
+            ("^7.0.0", "^7.0.0"),  # raising the floor would drop users too
+            ("7.5.0", "7.6.0"),
+        ],
+    )
+    def test_a_peer_range_only_gains_versions(self, spec, expected):
+        assert relax_spec(spec, "7.6.0", pin_all=False, is_peer=True) == expected
+
+    @pytest.mark.parametrize(
+        "spec, expected",
+        [
+            ("^6.0.0", "^7.6.0 <=7.6.0"),
+            ("6.x", "7.x <=7.6.0"),
+            ("^7.5.0", "^7.6.0"),  # admits the pick already, so nothing widens
+        ],
+    )
+    def test_a_widened_range_can_end_at_the_pick(self, spec, expected):
+        assert relax_spec(spec, "7.6.0", pin_all=False, reach=CapReach.VERSION) == expected
+
+    def test_only_the_peer_section_is_written_as_one(self):
+        pkg = {"devDependencies": {"react": "^17.0.0"}, "peerDependencies": {"react": "^17.0.0"}}
+
+        apply_direct_specs(pkg, make_npm_update_plan(direct=[make_npm_update_entry("react", "17.0.2", "18.2.0")]))
+
+        assert pkg == {
+            "devDependencies": {"react": "^18.2.0"},
+            "peerDependencies": {"react": "^17.0.0 || ^18.2.0"},
+        }
+
+    @pytest.mark.parametrize("spec", ["7.5.0", "latest", "next"])
+    def test_a_pin_and_a_tag_become_exact(self, spec):
+        """pnpm resolves a tag afresh when it relocks, so leaving `latest` would land past the pick."""
+        assert relax_spec(spec, "7.6.0", pin_all=False) == "7.6.0"
+
+    @pytest.mark.parametrize("spec", [">=7.5.0 <8", "7.x", "^7.5.0"])
+    def test_pin_all_pins_every_range(self, spec):
+        assert relax_spec(spec, "7.6.0", pin_all=True) == "7.6.0"
 
 
 class TestApplyDirectSpecsWithCatalogs:

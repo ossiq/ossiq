@@ -13,12 +13,13 @@ from ossiq.domain.changelog import ChangelogItem, ChangelogStatus, MigrationGuid
 from ossiq.domain.common import Command, ConstraintType, UserInterfaceType
 from ossiq.domain.holds import CutoffHeldFix
 from ossiq.domain.strategy import UpdateStrategy
-from ossiq.domain.update_plan import ConfigHold, UpdateEntry, UpdatePlan
+from ossiq.domain.update_plan import ConfigHold, RangeChange, UpdateEntry, UpdatePlan
 from ossiq.service.update.models import PlanOptions
 from ossiq.service.upgrade.models import CommandRun, StepPackage, StepStatus, UpgradeSession, UpgradeStep
 from ossiq.service.upgrade.view import Outcome, PackagePreview, StepPreview, UpgradeView
 from ossiq.settings import Settings
 from ossiq.ui.registry import get_renderer
+from ossiq.ui.renderers.upgrade.agent import move_payload
 from ossiq.ui.renderers.upgrade.console import ConsoleUpgradeRenderer, without_front_matter
 
 CHANGELOG = RangeChangelog(
@@ -138,6 +139,7 @@ def test_agent_output_has_the_same_top_level_keys_in_every_state(capsys) -> None
             "commands",
             "held_cve_fixes",
             "holds",
+            "pinned_tags",
             "open_cves",
         )
     }
@@ -355,6 +357,37 @@ def test_console_marks_cve_fixes_acknowledgements_and_added_peers(capsys) -> Non
     assert "uuid 1.0.0 → 2.0.0 ⚠" in out
     assert "peer add → ~1.2.0" in out
     assert out.count("widens a declared range or carries a known break") == 1
+
+
+def widening(name: str, *changes: tuple[str, str], needs_ack: bool = True) -> StepPackage:
+    ranges = tuple(RangeChange(declared, written) for declared, written in changes)
+    return dataclasses.replace(package(name), needs_ack=needs_ack, range_changes=ranges)
+
+
+def test_console_lists_the_ranges_marked_moves_rewrite_in_columns(capsys) -> None:
+    steps = (
+        UpgradeStep(1, StepStatus.PENDING, (widening("appdirs", (">=1.4,<=1.4.3", ">=1.4,<=1.4.4")),)),
+        UpgradeStep(2, StepStatus.PENDING, (widening("toml", (">=0.9,<0.10", ">=0.9,<0.11"), ("", "==0.10.2")),)),
+        UpgradeStep(3, StepStatus.PENDING, (widening("zod", ("^1.0.0", "^1.1.0"), needs_ack=False),)),
+        UpgradeStep(4, StepStatus.COMPLETED, (widening("done", ("^1.0.0", "^2.0.0")),)),
+    )
+
+    get_renderer(Command.UPGRADE, UserInterfaceType.CONSOLE, Settings()).render(data=planned_view(*steps))
+
+    out = capsys.readouterr().out
+    assert out[out.index("  ⚠ widens") :].splitlines()[1:4] == [
+        "    appdirs  >=1.4,<=1.4.3 → >=1.4,<=1.4.4",
+        "    toml     >=0.9,<0.10   → >=0.9,<0.11",
+        "    toml     any version   → ==0.10.2",
+    ]
+    assert "^1.1.0" not in out and "^2.0.0" not in out
+
+
+def test_the_agent_payload_carries_the_ranges_of_every_move() -> None:
+    changed = move_payload(widening("zod", ("^1.0.0", "^1.1.0"), needs_ack=False))
+
+    assert changed["range_changes"] == [{"from": "^1.0.0", "to": "^1.1.0"}]
+    assert move_payload(package("vite"))["range_changes"] == []
 
 
 def test_console_leaves_the_legend_out_when_no_step_needs_acknowledging(capsys) -> None:

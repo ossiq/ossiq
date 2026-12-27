@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 import ossiq.settings
 from ossiq.cli import app
 from ossiq.commands.shared import plan_options
+from ossiq.domain.common import CapReach
 from ossiq.strategy.pyramid import UpdateStrategy
 
 runner = CliRunner()
@@ -60,6 +61,7 @@ NO_FLAGS: dict[str, Any] = dict(
     rewrite_versions=False,
     override=None,
     allow_partial=False,
+    raise_caps_to=None,
 )
 
 
@@ -69,11 +71,29 @@ def build_options(project_path: str = ".", **changes: Any):
 
 
 def test_plan_options_builds_the_options_every_planning_command_takes():
-    options = build_options("/work/app", production=True, update_strategy="security", override=["Left-Pad==1.3.0"])
+    options = build_options(
+        "/work/app",
+        production=True,
+        update_strategy="security",
+        override=["Left-Pad==1.3.0"],
+        raise_caps_to=CapReach.MAJOR,
+    )
 
     assert options.project_path == "/work/app" and options.production
     assert options.update_strategy is UpdateStrategy.SECURITY
     assert options.overrides == (("left-pad", "1.3.0"),)
+    assert options.raise_caps_to is CapReach.MAJOR
+
+
+@pytest.mark.parametrize(
+    "command", [["upgrade", "plan"], ["upgrade", "start"], ["upgrade", "all"], ["plan"], ["apply"]]
+)
+def test_every_planning_command_takes_raise_caps_to_and_refuses_an_unknown_value(command):
+    result = runner.invoke(app, [*command, "--raise-caps-to", "minor", "."])
+
+    assert result.exit_code == 2
+    # Not "No such option": the value is what is wrong.
+    assert "'minor'" in result.stderr
 
 
 @pytest.mark.parametrize(

@@ -28,7 +28,7 @@ from ossiq.adapters.api_pypi import (
 )
 from ossiq.adapters.package_managers.api_pypi import pypi_credentials
 from ossiq.clients.client_pypi import WHEEL_TAIL_BYTES, SimpleIndex
-from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, PypiIndex, RegistryStatus
+from ossiq.domain.common import CapReach, ConstraintType, ProjectPackagesRegistry, PypiIndex, RegistryStatus
 from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason
 from ossiq.domain.exceptions import RegistryAuthError, UnableLoadPackage
 from ossiq.domain.provenance import TrustTier
@@ -1503,17 +1503,33 @@ class TestRewriteSpecifier:
         result = PackageRegistryApiPypi.rewrite_specifier("~=8.0.0.0", "9.0.4", ConstraintType.NARROWED)
         assert result == "~=9.0.4.0"
 
-    def test_narrowed_compound_falls_back_to_pin(self):
-        result = PackageRegistryApiPypi.rewrite_specifier(">=8.0,<9.0", "9.0.4", ConstraintType.NARROWED)
-        assert result == "==9.0.4"
+    @pytest.mark.parametrize(
+        "specifier, expected",
+        [
+            (">=8.0,<9.0", ">=8.0,<10.0"),
+            ("==8.*", "==9.*"),
+            ("~=8.0.0,!=8.0.3", "~=9.0.4,!=8.0.3"),  # not read as one long ~=, which lost the exclusion
+        ],
+    )
+    def test_narrowed_range_that_excludes_the_version_is_widened(self, specifier, expected):
+        assert PackageRegistryApiPypi.rewrite_specifier(specifier, "9.0.4", ConstraintType.NARROWED) == expected
 
-    def test_narrowed_wildcard_falls_back_to_pin(self):
-        result = PackageRegistryApiPypi.rewrite_specifier("==8.*", "9.0.4", ConstraintType.NARROWED)
-        assert result == "==9.0.4"
+    @pytest.mark.parametrize("specifier, expected", [("~=8.0.0", "~=9.0.4,<=9.0.4"), ("<=8.5", "<=9.0.4")])
+    def test_a_range_never_names_a_local_version(self, specifier, expected):
+        """PEP 440 allows `+cu118` in `==` only, so pip and uv refuse a range that ends in it."""
+        rewritten = PackageRegistryApiPypi.rewrite_specifier(
+            specifier, "9.0.4+cu118", ConstraintType.NARROWED, reach=CapReach.VERSION
+        )
+        assert rewritten == expected
 
-    def test_narrowed_exclusion_falls_back_to_pin(self):
-        result = PackageRegistryApiPypi.rewrite_specifier("!=8.0.0", "9.0.4", ConstraintType.NARROWED)
-        assert result == "==9.0.4"
+    @pytest.mark.parametrize("specifier, version", [("!=9.0.4", "9.0.4"), (">=8.0,<9.0", "9.1rc1"), (None, "9.0.4")])
+    def test_narrowed_range_that_cannot_be_widened_falls_back_to_pin(self, specifier, version):
+        assert PackageRegistryApiPypi.rewrite_specifier(specifier, version, ConstraintType.NARROWED) == f"=={version}"
+
+    @pytest.mark.parametrize("specifier", [">=8.0,<10", "==9.*", "!=8.0.0", "<10", " >=8.0, <10 "])
+    def test_narrowed_range_that_admits_the_version_is_unchanged(self, specifier):
+        """An exact pin here would freeze the package out of every later in-range update."""
+        assert PackageRegistryApiPypi.rewrite_specifier(specifier, "9.0.4", ConstraintType.NARROWED) == specifier
 
     def test_additive_is_unchanged(self):
         result = PackageRegistryApiPypi.rewrite_specifier(">=8.0.0", "9.0.4", ConstraintType.ADDITIVE)

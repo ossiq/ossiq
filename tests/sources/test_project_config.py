@@ -5,6 +5,7 @@ from typing import Any, cast
 
 import pytest
 
+from ossiq.domain.common import CapReach
 from ossiq.domain.exceptions import InvalidPolicyFile
 from ossiq.domain.gate import GateConfig
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
@@ -217,6 +218,13 @@ class TestLoadUpgradeConfig:
 
         assert (config.limit, config.test_command) == (3, "npm test")
 
+    @pytest.mark.parametrize("value, expected", [("version", "version"), ("line", "line"), ("major", "major")])
+    def test_reads_how_far_caps_rise(self, tmp_path, value: str, expected: str) -> None:
+        (tmp_path / ".git").mkdir()
+        write(tmp_path, f"version: 1\nupgrade:\n  raise-caps-to: {value}\n")
+
+        assert load_upgrade_config(tmp_path).raise_caps_to is CapReach(expected)
+
     def test_no_file_or_no_block_means_no_defaults(self, tmp_path) -> None:
         (tmp_path / ".git").mkdir()
         assert load_upgrade_config(tmp_path) == UpgradeConfig()
@@ -231,6 +239,7 @@ class TestLoadUpgradeConfig:
             "upgrade:\n  limit: many\n",
             'upgrade:\n  test-command: ""\n',
             "upgrade:\n  retries: 2\n",
+            "upgrade:\n  raise-caps-to: minor\n",
         ],
     )
     def test_a_block_that_breaks_the_schema_is_refused(self, tmp_path, block: str) -> None:

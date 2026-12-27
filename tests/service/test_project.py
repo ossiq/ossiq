@@ -26,6 +26,7 @@ from ossiq.messages import (
     IGNORE_REASON_IGNORE_FLAG,
     IGNORE_REASON_NON_REGISTRY,
     IGNORE_REASON_REGISTRY,
+    IGNORE_REASON_UNRESOLVED,
 )
 from ossiq.risk.maintenance import DeprecationSignal
 from ossiq.service.project.models import DependencyDescriptor, ScanRecord
@@ -968,6 +969,21 @@ class TestDirectPackagesAreListedOnce:
         descriptors = build_scan_descriptors(pypi_project(root), self.sources())
 
         assert [(d.canonical_name, d.is_optional) for d in descriptors.opt_deps] == [("pylint", True)]
+
+    def test_a_dependency_no_release_answers_is_listed_as_ignored_and_not_scanned(self):
+        sibling = dataclasses.replace(pypi_node("sibling"), version_defined="workspace:*", is_unresolved=True)
+        helper = dataclasses.replace(pypi_node("helper"), version_defined=">=9", is_unresolved=True)
+        root = pypi_node(
+            "app", dependencies={"six": pypi_node("six"), "sibling": sibling}, optional_dependencies={"helper": helper}
+        )
+
+        descriptors = build_scan_descriptors(pypi_project(root), self.sources())
+
+        assert [d.canonical_name for d in descriptors.all_deps] == ["six"]
+        assert [(i.name, i.spec, i.reason) for i in descriptors.ignored_packages] == [
+            ("sibling", "workspace:*", IGNORE_REASON_UNRESOLVED),
+            ("helper", ">=9", IGNORE_REASON_UNRESOLVED),
+        ]
 
 
 class TestInstalledCopies:

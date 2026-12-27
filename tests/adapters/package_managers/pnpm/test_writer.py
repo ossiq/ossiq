@@ -10,7 +10,7 @@ import pytest
 from ossiq.adapters.package_managers.pnpm.writer import (
     append_entry,
     dump_workspace,
-    edit_exclusions,
+    edit_for_add,
     edit_workspace,
     load_workspace,
     sync_mapping,
@@ -132,6 +132,33 @@ class TestWriteCatalogSpecs:
     )
     def test_the_range_is_relaxed_in_the_catalog_that_holds_it(self, workspace_text, spec):
         assert self.bump(workspace_text, spec) == workspace_text.replace("^18.2.0", "^18.4.0")
+
+    @pytest.mark.parametrize(
+        "spec, expected",
+        [("'>=18.2.0 <18.4.0'", "'>=18.2.0 <18.5.0'"), ("^16.0.0 || ^17.0.0", "^16.0.0 || ^17.0.0 || ^18.4.0")],
+    )
+    def test_a_catalog_range_that_excludes_the_pick_is_widened(self, spec, expected):
+        assert self.bump(f"catalog:\n  react: {spec}\n", "catalog:") == f"catalog:\n  react: {expected}\n"
+
+    @pytest.mark.parametrize("sections", [("peerDependencies",), ("devDependencies", "peerDependencies")])
+    def test_a_catalog_entry_a_peer_range_uses_only_gains_versions(self, sections):
+        entry = make_npm_update_entry("react", "17.0.2", "18.4.0", version_defined="^17.0.0")
+        workspace = load_workspace("catalog:\n  react: ^17.0.0\n")
+        pkg = {section: {"react": "catalog:"} for section in sections}
+
+        write_catalog_specs(pkg, workspace, make_npm_update_plan(direct=[entry]))
+
+        assert dump_workspace(workspace) == "catalog:\n  react: ^17.0.0 || ^18.4.0\n"
+
+    @pytest.mark.parametrize("spec", ['">=18.2.0 <19"', "18.x", "^17.0.0 || ^18.0.0"])
+    def test_a_catalog_range_that_admits_the_pick_stays_as_written(self, spec):
+        text = f"catalog:\n  react: {spec}\n"
+        assert self.bump(text, "catalog:") == text
+
+    @pytest.mark.parametrize("forced, expected", [(False, "^18.4.0"), (True, "18.4.0")])
+    def test_an_alias_in_a_catalog_keeps_its_name(self, forced, expected):
+        text = "catalog:\n  react: npm:preact@^17.0.0\n"
+        assert self.bump(text, "catalog:", forced=forced) == f"catalog:\n  react: npm:preact@{expected}\n"
 
     def test_a_forced_entry_is_pinned_exact(self):
         assert self.bump("catalog:\n  react: ^18.2.0\n", "catalog:", forced=True) == "catalog:\n  react: 18.4.0\n"
@@ -288,13 +315,38 @@ class TestWriteReleaseAgeExclusions:
 
 class TestEditExclusions:
     def test_a_project_without_a_workspace_file_gets_a_new_one(self):
-        assert edit_exclusions(None, ["a@1.0.0"]) == "minimumReleaseAgeExclude:\n  - a@1.0.0\n"
+        assert edit_for_add(None, {}, ["a@1.0.0"], {}) == "minimumReleaseAgeExclude:\n  - a@1.0.0\n"
 
     def test_entries_that_are_already_covered_yield_no_text(self):
-        assert edit_exclusions("minimumReleaseAgeExclude:\n  - a@1.0.0\n", ["a@1.0.0"]) is None
-        assert edit_exclusions(None, []) is None
+        assert edit_for_add("minimumReleaseAgeExclude:\n  - a@1.0.0\n", {}, ["a@1.0.0"], {}) is None
+        assert edit_for_add(None, {}, [], {}) is None
 
     def test_edit_workspace_writes_them_beside_a_plans_changes(self):
         edited = edit_workspace(None, {"name": "app"}, ms_plan(), ["a@1.0.0"])
 
         assert edited == "overrides:\n  ms@2.1.2: 2.1.3\nminimumReleaseAgeExclude:\n  - a@1.0.0\n"
+
+
+class TestDistTags:
+    """pnpm resolves a tag afresh on every relock, so a tag left in place moves a package no step names."""
+
+    def test_a_tag_becomes_the_installed_version_and_ranges_stay(self):
+        pkg = {"dependencies": {"ms": "latest", "debug": "^4.3.0", "local": "file:../x", "gh": "owner/repo"}}
+
+        edit_for_add(None, pkg, [], {"ms": "2.1.0", "debug": "4.3.0", "local": "1.0.0", "gh": "1.0.0"})
+
+        assert pkg["dependencies"] == {"ms": "2.1.0", "debug": "^4.3.0", "local": "file:../x", "gh": "owner/repo"}
+
+    def test_a_tag_in_a_catalog_is_pinned_there(self):
+        pkg = {"devDependencies": {"ms": "catalog:"}}
+
+        text = edit_for_add("catalog:\n  ms: latest\n", pkg, [], {"ms": "2.1.0"})
+
+        assert text == "catalog:\n  ms: 2.1.0\n"
+        assert pkg["devDependencies"] == {"ms": "catalog:"}
+
+    def test_a_package_not_locked_keeps_its_tag(self):
+        pkg = {"dependencies": {"ms": "next"}}
+
+        assert edit_for_add(None, pkg, [], {}) is None
+        assert pkg["dependencies"] == {"ms": "next"}

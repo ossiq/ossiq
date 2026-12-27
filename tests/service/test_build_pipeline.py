@@ -502,13 +502,13 @@ class TestClampRecommendations:
 
         assert record.recommended_version == "5.3.0"
 
-    def test_rewrite_pinned_still_clamps_alias_pin(self):
+    def test_rewrite_pinned_moves_an_alias_pin_too(self):
         registry = make_npm_registry({"chalk": [make_dated_pv("4.1.2"), make_dated_pv("5.3.0")]})
         record = make_clamp_record("chalk", "4.1.2", "npm:chalk@4.1.2", "5.3.0", constraint_type=ConstraintType.PINNED)
 
         self.clamp([record], registry, rewrite_pinned=True)
 
-        assert record.recommended_version == "4.1.2"
+        assert record.recommended_version == "5.3.0"
 
     def test_no_version_in_range_drops_recommendation(self):
         registry = make_npm_registry({"chalk": [make_dated_pv("4.1.2"), make_dated_pv("5.3.0")]})

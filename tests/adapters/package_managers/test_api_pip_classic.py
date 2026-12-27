@@ -9,6 +9,7 @@ Tests focus on:
 4. Error handling
 """
 
+import dataclasses
 import os
 import subprocess
 import tempfile
@@ -559,6 +560,37 @@ class TestExecuteUpdate:
             'idna==3.7  # dns\nurllib3[socks]==1.26.20 ; python_version >= "3.8"\nrequests>=2.0\n-c caps.txt\n'
         )
         assert constraints == "idna==3.7\nurllib3==1.26.20\nrequests==2.32.0\n"
+
+    def test_a_bounded_range_stays_as_written_or_is_widened(self, tmp_path, settings):
+        (tmp_path / "requirements.txt").write_text("requests>=2.0,<3\nidna>=3.0,<3.5\n")
+        entries = [
+            pip_entry("requests", ">=2.0,<3", "2.32.0", ConstraintType.NARROWED),
+            pip_entry("idna", ">=3.0,<3.5", "3.7", ConstraintType.NARROWED),
+        ]
+
+        with patch("shutil.which", return_value="/venv/bin/pip"), patch("subprocess.run"):
+            PackageManagerPythonPipClassic(str(tmp_path), settings).execute_update(pip_plan(tmp_path, entries))
+
+        assert (tmp_path / "requirements.txt").read_text() == "requests>=2.0,<3\nidna>=3.0,<3.8\n"
+
+    def test_a_widened_range_ends_at_the_pick_by_default(self, tmp_path, settings):
+        """pip has no lockfile: a range past the pick would let a fresh install take a release nobody judged."""
+        (tmp_path / "requirements.txt").write_text("requests>=2.0,<3\nidna>=3.0,<3.5\nsix~=1.15.0\n")
+        entries = [
+            pip_entry("requests", ">=2.0,<3", "2.32.0", ConstraintType.NARROWED),
+            pip_entry("idna", ">=3.0,<3.5", "3.7", ConstraintType.NARROWED),
+            pip_entry("six", "~=1.15.0", "1.16.0", ConstraintType.NARROWED),
+        ]
+        reach = PackageManagerPythonPipClassic.default_cap_reach
+
+        with patch("shutil.which", return_value="/venv/bin/pip"), patch("subprocess.run"):
+            PackageManagerPythonPipClassic(str(tmp_path), settings).execute_update(
+                dataclasses.replace(pip_plan(tmp_path, entries), cap_reach=reach)
+            )
+
+        assert (
+            tmp_path / "requirements.txt"
+        ).read_text() == "requests>=2.0,<3\nidna>=3.0,<=3.7\nsix~=1.16.0,<=1.16.0\n"
 
     def test_pin_all_pins_a_range(self, tmp_path, settings):
         requirements, _ = self.run(tmp_path, settings, pin_all=True)

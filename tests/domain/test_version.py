@@ -251,6 +251,18 @@ class TestClassifyNpmSpecifier:
     def test_latest_is_declared(self):
         assert classify_npm_specifier("latest") == ConstraintType.DECLARED
 
+    @pytest.mark.parametrize(
+        "spec, expected",
+        [
+            ("npm:uuid@^7.0.0", ConstraintType.DECLARED),
+            ("npm:@scope/uuid", ConstraintType.DECLARED),
+            ("npm:uuid@7.0.0", ConstraintType.PINNED),
+            ("npm:uuid@>=7.0.0 <8", ConstraintType.NARROWED),
+        ],
+    )
+    def test_an_alias_is_what_the_range_inside_it_is(self, spec, expected):
+        assert classify_npm_specifier(spec) == expected
+
     def test_caret_is_declared(self):
         assert classify_npm_specifier("^4.18.0") == ConstraintType.DECLARED
         assert classify_npm_specifier("^0.1.2") == ConstraintType.DECLARED

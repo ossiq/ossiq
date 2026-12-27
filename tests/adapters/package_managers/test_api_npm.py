@@ -485,6 +485,24 @@ class TestExecuteUpdate:
         assert seen == [("--ignore-scripts", "4.19.0"), ("--package-lock-only", "^4.19.0")]
         assert read_package_json(temp_project_dir)["dependencies"]["express"] == "^4.19.0"
 
+    def test_a_range_that_admits_the_pick_is_put_back_as_written(self, npm, temp_project_dir):
+        write_package_json(
+            temp_project_dir, {"name": "app", "version": "1.0.0", "dependencies": {"express": ">=4.18.0 <5"}}
+        )
+        plan = make_npm_update_plan(
+            direct=[make_npm_update_entry("express", "4.18.0", "4.19.0", version_defined=">=4.18.0 <5")],
+            project_path=temp_project_dir,
+        )
+        seen = []
+
+        def record_manifest(command, **_):
+            seen.append((command[-1], read_package_json(temp_project_dir)["dependencies"]["express"]))
+
+        with patch("ossiq.adapters.package_managers.api_npm.subprocess.run", side_effect=record_manifest):
+            npm.execute_update(plan)
+
+        assert seen == [("--ignore-scripts", "4.19.0"), ("--package-lock-only", ">=4.18.0 <5")]
+
     def test_an_exact_spec_needs_no_second_run(self, npm, temp_project_dir):
         write_package_json(
             temp_project_dir, {"name": "app", "version": "1.0.0", "dependencies": {"express": "^4.18.0"}}
@@ -842,7 +860,7 @@ class TestExecuteUpdate:
             npm.execute_update(plan)
         pkg = read_package_json(temp_project_dir)
         assert pkg["devDependencies"]["react"] == "^18.2.0"
-        assert pkg["peerDependencies"]["react"] == "^18.2.0"
+        assert pkg["peerDependencies"]["react"] == "^17.0.0 || ^18.2.0"  # the project's users keep 17
 
     def test_malformed_package_json_raises_clean_error(self, npm, temp_project_dir):
         """A syntactically broken package.json must raise a titled ApplicationError, not a raw

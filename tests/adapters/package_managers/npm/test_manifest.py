@@ -10,6 +10,9 @@ import pytest
 
 from ossiq.adapters.package_managers.api_npm import PackageManagerJsNpm
 from ossiq.adapters.package_managers.npm.constants import CATEGORIES_DEV, CATEGORIES_OPTIONAL, CATEGORIES_PEER
+from ossiq.adapters.package_managers.npm.manifest import declare_across_sections
+from ossiq.domain.common import ConstraintType
+from ossiq.domain.project import Dependency
 
 
 # ============================================================================
@@ -240,3 +243,25 @@ class TestManifestOnlyOrdering:
         assert list(tree.dependencies) == ["prod"]
         assert tree.dependencies["prod"].categories == [CATEGORIES_DEV]
         assert list(tree.optional_dependencies) == ["d2", "d1", "p", "o"]
+
+
+class TestDeclareAcrossSections:
+    """A package in two sections is held to both, so a pin in either one is a pin."""
+
+    @staticmethod
+    def declared(project_data: dict, installed: str = "18.2.0") -> Dependency:
+        dep = Dependency(name="react", canonical_name="react", version_installed=installed)
+        root = Dependency(name="lib", canonical_name="lib", version_installed="1", dependencies={"react": dep})
+        declare_across_sections(root, project_data)
+        return dep
+
+    def test_a_dev_pin_beats_a_wider_peer_range(self):
+        dep = self.declared({"devDependencies": {"react": "18.2.0"}, "peerDependencies": {"react": ">=17"}})
+        assert (dep.version_constraint_declared, dep.constraint_info.type) == ("18.2.0", ConstraintType.PINNED)
+
+    def test_a_dev_caret_bounds_a_wider_peer_range(self):
+        dep = self.declared({"devDependencies": {"react": "^18.2.0"}, "peerDependencies": {"react": ">=17"}})
+        assert dep.version_constraint_declared == "^18.2.0 >=17"
+
+    def test_one_section_is_left_as_the_lockfile_read_it(self):
+        assert self.declared({"dependencies": {"react": "^18"}}).version_constraint_declared is None

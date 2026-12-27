@@ -14,6 +14,7 @@ from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.update_plan import (
     ConfigHold,
     ImpactKind,
+    RangeChange,
     RecommendationReason,
     TransitiveImpact,
     UpdateEntry,
@@ -233,6 +234,13 @@ def test_config_holds_get_their_own_section(monkeypatch):
     output = render(plan, monkeypatch)
 
     assert "Held by .ossiq.yaml" in output and "vite" in output and "breaks the build" in output
+
+
+def test_the_tags_a_step_pins_are_listed(monkeypatch):
+    plan = dataclasses.replace(make_plan(), pinned_tags={"ms": (RangeChange("latest", "2.1.0"),)})
+
+    assert "ms  latest → 2.1.0" in render(plan, monkeypatch)
+    assert "tags" not in render(make_plan(), monkeypatch)
 
 
 def test_no_policy_section_without_holds(monkeypatch):

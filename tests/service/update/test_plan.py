@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from unittest.mock import MagicMock
 
-from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
+from ossiq.domain.common import CapReach, ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.holds import RejectionDetail
 from ossiq.domain.policy import Policy
 from ossiq.domain.release_cutoff import ReleaseCutoff
@@ -13,6 +13,7 @@ from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.update_plan import (
     ImpactKind,
     PeerRepair,
+    RangeChange,
     TransitiveImpact,
     UpdatePlan,
 )
@@ -392,6 +393,31 @@ class TestPlanFromScan:
         sources, rescanned, plan = plan_from_scan(self.sources(cutoff), scan_result, options)
         assert rescanned is scan_result
         return plan
+
+    def test_the_plan_shows_the_ranges_the_package_manager_says_it_will_write(self):
+        sources = self.sources()
+        sources.cap_reach = CapReach.MAJOR
+        change = RangeChange(">=1,<2", ">=1,<3")
+        tag = RangeChange("latest", "2.1.0")
+        sources.packages_manager.range_changes.return_value = {"requests": (change,), "ms": (tag,)}
+        scan_result = make_scan_result(production=[make_record("requests", "1.0", "2.5"), make_record("six", "1", "2")])
+
+        _, _, plan = plan_from_scan(sources, scan_result, PlanOptions(project_path="."))
+
+        assert {e.package_name: e.range_changes for e in plan.direct_entries} == {"requests": (change,), "six": ()}
+        assert plan.pinned_tags == {"ms": (tag,)}  # a package the plan does not move
+        assert plan.cap_reach is CapReach.MAJOR
+        assert sources.packages_manager.range_changes.call_args.args[0].cap_reach is CapReach.MAJOR
+
+    def test_the_reach_a_run_asks_for_beats_the_one_the_project_sets(self):
+        sources = self.sources()
+        sources.cap_reach = CapReach.MAJOR
+        sources.packages_manager.range_changes.return_value = {}
+        options = PlanOptions(project_path=".", raise_caps_to=CapReach.VERSION)
+
+        _, _, plan = plan_from_scan(sources, make_scan_result(production=[make_record("six", "1", "2")]), options)
+
+        assert plan.cap_reach is CapReach.VERSION
 
     def test_a_forced_release_past_the_cutoff_is_marked_for_exemption(self):
         assert self.plan("2026.10.18").transitive_entries[0].published_past_cutoff == PUBLISHED

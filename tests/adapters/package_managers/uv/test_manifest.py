@@ -5,8 +5,10 @@ import pytest
 from ossiq.adapters.package_managers.uv.manifest import (
     apply_pyproject_constraints,
     find_pyproject_direct_specifiers,
+    parse_pyproject_direct_specifiers,
     replace_specifier,
 )
+from ossiq.domain.common import ConstraintType
 from ossiq.domain.project import Dependency
 
 # ============================================================================
@@ -94,9 +96,42 @@ class TestApplyPyprojectConstraints:
 
     def test_same_clauses_in_another_order_are_not_divergent(self):
         root = self.root_with(">=8.1,<8.2")
-        assert apply_pyproject_constraints(root, {"wagtail": "<8.2,>=8.1"}) == []
+        assert apply_pyproject_constraints(root, {"wagtail": ["<8.2,>=8.1"]}) == []
 
     def test_a_changed_range_is_divergent_and_the_manifest_wins(self):
         root = self.root_with(">=8.1,<8.2")
-        assert apply_pyproject_constraints(root, {"wagtail": "<8.3,>=8.1"}) == ["wagtail"]
+        assert apply_pyproject_constraints(root, {"wagtail": ["<8.3,>=8.1"]}) == ["wagtail"]
         assert root.dependencies["wagtail"].version_constraint_declared == "<8.3,>=8.1"
+
+
+class TestEverySectionCounts:
+    """uv locks all sections together, so a package is declared as what they admit at once."""
+
+    @staticmethod
+    def declared(pyproject: dict, installed: str = "2.31.0") -> Dependency:
+        dep = Dependency(
+            name="requests",
+            canonical_name="requests",
+            version_installed=installed,
+            version_constraint_declared=pyproject["project"]["dependencies"][-1].removeprefix("requests") or None,
+        )
+        root = Dependency(name="app", canonical_name="app", version_installed="0", dependencies={"requests": dep})
+        assert apply_pyproject_constraints(root, parse_pyproject_direct_specifiers(pyproject)) == []
+        return dep
+
+    def test_a_pin_in_a_group_pins_the_package(self):
+        dep = self.declared(
+            {"project": {"dependencies": ["requests>=2.31.0"]}, "dependency-groups": {"dev": ["requests==2.31.0"]}}
+        )
+        assert (dep.version_constraint_declared, dep.constraint_info.type) == ("==2.31.0", ConstraintType.PINNED)
+
+    def test_a_cap_in_a_group_is_part_of_the_range(self):
+        dep = self.declared(
+            {"project": {"dependencies": ["requests>=2.0"]}, "dependency-groups": {"dev": ["requests<3"]}}
+        )
+        assert dep.version_constraint_declared == "<3,>=2.0"
+        assert dep.constraint_info.type == ConstraintType.NARROWED
+
+    def test_another_forks_range_does_not_bind(self):
+        pyproject = {"project": {"dependencies": ["requests<2 ; python_version<'3'", "requests>=2"]}}
+        assert self.declared(pyproject).version_constraint_declared == ">=2"

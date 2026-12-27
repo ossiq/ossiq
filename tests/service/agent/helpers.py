@@ -10,6 +10,7 @@ from ossiq.domain.diagnostics import (
 )
 from ossiq.domain.project import ConstraintSource
 from ossiq.domain.runtime import EngineContext
+from ossiq.domain.update_plan import ConfigHold
 from ossiq.domain.version import (
     VERSION_LATEST,
     VersionsDifference,
@@ -71,6 +72,7 @@ def make_scan(
     records: list[ScanRecord],
     data_completeness: DataCompleteness | None = None,
     engine_context: EngineContext | None = None,
+    holds: list[ConfigHold] | None = None,
 ) -> ScanResult:
     return ScanResult(
         project_name="proj",
@@ -80,6 +82,7 @@ def make_scan(
         optional_packages=[],
         data_completeness=data_completeness or DataCompleteness(),
         engine_context=engine_context or EngineContext(),
+        holds=holds or [],
     )
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from requests.adapters import HTTPAdapter
 
-from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.common import CapReach, ProjectPackagesRegistry
 from ossiq.domain.exceptions import InvalidPolicyFile, UnknownProjectPackageManager
 from ossiq.domain.policy import Policy
 from ossiq.domain.provenance import TrustTier
@@ -192,6 +192,26 @@ class TestProjectSourcesPolicyFile:
             adapter = sources.cve_database.session.get_adapter("https://api.osv.dev")
             assert isinstance(adapter, HTTPAdapter)
             assert adapter.poolmanager.connection_pool_kw["maxsize"] == 4
+
+    @pytest.mark.parametrize(
+        "manifest, content, config, expected",
+        [
+            ("requirements.txt", "idna==3.4\n", "", CapReach.VERSION),  # no lockfile to hold the version picked
+            ("requirements.txt", "idna==3.4\n", "upgrade:\n  raise-caps-to: line\n", CapReach.LINE),
+            ("package.json", '{"name": "app"}', "", CapReach.LINE),
+            ("package.json", '{"name": "app"}', "upgrade:\n  raise-caps-to: major\n", CapReach.MAJOR),
+        ],
+    )
+    def test_the_file_beats_how_far_the_package_manager_raises_a_cap(
+        self, tmp_path, manifest, content, config, expected
+    ):
+        (tmp_path / ".git").mkdir()
+        (tmp_path / manifest).write_text(content, encoding="utf-8")
+        (tmp_path / ".ossiq.yaml").write_text(f"version: 1\n{config}", encoding="utf-8")
+
+        sources = ProjectSources(settings=Settings(), project_path=str(tmp_path))
+        with sources:
+            assert sources.cap_reach is expected
 
     def test_a_setting_beats_the_files_pool_size(self, project):
         (project / ".ossiq.yaml").write_text("version: 1\nhttp:\n  pool-size: 4\n", encoding="utf-8")
