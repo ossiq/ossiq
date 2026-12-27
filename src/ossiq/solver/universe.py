@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from functools import cmp_to_key
@@ -281,12 +281,13 @@ def make_candidate_versions(
     scope: RequirementScope | None = None,
     package: str = "",
     registry: ProjectPackagesRegistry = ProjectPackagesRegistry.PYPI,
+    cooldown_waivers: Collection[str] = (),
 ) -> tuple[CandidateVersion, ...]:
     """Assemble CandidateVersion tuples from filtered PackageVersion objects.
 
     A candidate carries `has_cve` when any of *cves* affects it - by range as well as by
     enumerated version, since npm advisories publish only ranges. Its `requires` are those that
-    hold under *scope* for *package*.
+    hold under *scope* for *package*, and `cooldown_waived` is set for the versions in *cooldown_waivers*.
     """
     return tuple(
         CandidateVersion(
@@ -298,6 +299,7 @@ def make_candidate_versions(
             runtime_requirements=pv.runtime_requirements,
             has_cve=any(cve_affects_version(cve, pv.version) for cve in cves),
             requires=parse_requires(requirements_with_peers(pv), scope, package, registry) or None,
+            cooldown_waived=pv.version in cooldown_waivers,
         )
         for pv in pvs
     )
@@ -320,6 +322,7 @@ class SolvablePool:
         rewrite_pinned: bool = False,
         release_cutoff: ReleaseCutoff | None = None,
         version_blocks: VersionBlocks | None = None,
+        cooldown_waivers: Mapping[str, Collection[str]] | None = None,
     ) -> SolverProblem:
         """Build a SolverProblem from the given dependencies and registry.
 
@@ -342,6 +345,7 @@ class SolvablePool:
                             never becomes a candidate, since the installer would refuse it.
             version_blocks: Releases a supply-chain policy rules out; they never become candidates
                             either. The installed version stays, as with the cutoff.
+            cooldown_waivers: Package -> releases whose age is not held against them.
         """
         best = deduplicate_deps(deps)
 
@@ -380,6 +384,7 @@ class SolvablePool:
                 registry.requirement_scope,
                 name,
                 registry.package_registry,
+                (cooldown_waivers or {}).get(name, ()),
             )
             for name, dep in best.items()
         }

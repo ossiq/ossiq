@@ -90,7 +90,7 @@ def build_reason(
             continue
 
         # L6 (1M): very fresh supply-chain risk
-        if penalize_fresh_days > 0 and cv.age_days is not None and cv.age_days < penalize_fresh_days:
+        if cv.is_fresh(penalize_fresh_days):
             soft_rejections.append(
                 VersionRejection(
                     version=cv.version,

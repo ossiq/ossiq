@@ -174,7 +174,7 @@ class ConstraintEncoder:
                 if cv.is_deprecated:
                     soft_clauses.append((W_DEPRECATED, [-vid]))  # L4
                 # L6: very fresh — strongly discourage supply-chain risks
-                if self.penalize_fresh_days > 0 and cv.age_days is not None and cv.age_days < self.penalize_fresh_days:
+                if cv.is_fresh(self.penalize_fresh_days):
                     soft_clauses.append((W_VERY_FRESH, [-vid]))
                 # L7: health score — reserved, not implemented
 

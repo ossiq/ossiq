@@ -21,6 +21,7 @@ def _cv(
     runtime_requirements: dict[str, str] | None = None,
     has_cve: bool = False,
     requires: dict[str, str | None] | None = None,
+    cooldown_waived: bool = False,
 ) -> CandidateVersion:
     return CandidateVersion(
         version=version,
@@ -31,6 +32,7 @@ def _cv(
         runtime_requirements=runtime_requirements,
         has_cve=has_cve,
         requires=requires,
+        cooldown_waived=cooldown_waived,
     )
 
 
@@ -199,6 +201,13 @@ class TestBuildReasonSoftRejections:
         assert reason.soft_rejections[0].version == "2.0.0"
         assert reason.soft_rejections[0].cause == "very_fresh"
         assert "2 days" in reason.soft_rejections[0].detail
+
+    def test_l6_a_waived_release_is_not_rejected_for_its_age(self) -> None:
+        problem = _sp(
+            [_pc("pkg")],
+            {"pkg": [_cv("2.0.0", age_days=2, cooldown_waived=True), _cv("1.0.0", age_days=200)]},
+        )
+        assert build_reason("pkg", "1.0.0", problem, penalize_fresh_days=7).soft_rejections == []
 
     def test_l6_disabled_when_penalize_fresh_days_zero(self) -> None:
         """With penalize_fresh_days=0 (default), a 2-day-old version is not soft-rejected."""

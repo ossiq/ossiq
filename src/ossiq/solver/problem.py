@@ -19,6 +19,15 @@ class CandidateVersion:
     runtime_requirements: dict[str, str] | None
     has_cve: bool = False
     requires: dict[str, str | None] | None = None
+    cooldown_waived: bool = False
+    """The project's policy lifts the cooldown for this release, so its age never counts against it."""
+
+    def is_fresh(self, cooldown_period: int) -> bool:
+        """True when this release is younger than the cooldown period and no waiver lifts it."""
+        # A clock behind the registry's gives a negative age, so a cooldown of 0 needs its own check.
+        if cooldown_period <= 0 or self.cooldown_waived or self.age_days is None:
+            return False
+        return self.age_days < cooldown_period
 
 
 @dataclass(frozen=True)
@@ -76,6 +85,7 @@ class SolverProblem:
                     {
                         "v": cv.version,
                         "age_days": cv.age_days,
+                        "cooldown_waived": cv.cooldown_waived,
                         "cve": cv.has_cve,
                         "deprecated": cv.is_deprecated,
                         "prerelease": cv.is_prerelease,

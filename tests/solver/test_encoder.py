@@ -30,6 +30,7 @@ def _cv(
     runtime_requirements: dict[str, str] | None = None,
     has_cve: bool = False,
     requires: dict[str, str | None] | None = None,
+    cooldown_waived: bool = False,
 ) -> CandidateVersion:
     return CandidateVersion(
         version=version,
@@ -40,6 +41,7 @@ def _cv(
         runtime_requirements=runtime_requirements,
         has_cve=has_cve,
         requires=requires,
+        cooldown_waived=cooldown_waived,
     )
 
 
@@ -402,6 +404,23 @@ class TestConstraintEncoderL5L6:
         result = PySATDriver().solve(enc)
         assert isinstance(result, SolverResult)
         assert result.selected == [("pkg", "1.0.0")]
+
+    def test_l6_roundtrip_a_waived_fresh_release_wins(self) -> None:
+        problem = _sp(
+            [_pc("pkg", version_constraint=">=1.0")],
+            {"pkg": [_cv("2.0.0", age_days=2, cooldown_waived=True), _cv("1.0.0", age_days=200)]},
+        )
+        enc = ConstraintEncoder(penalize_fresh_days=7).encode(problem)
+        assert not any(w == W_VERY_FRESH for w, _ in enc.soft_clauses)
+        result = PySATDriver().solve(enc)
+        assert isinstance(result, SolverResult)
+        assert result.selected == [("pkg", "2.0.0")]
+
+    def test_l6_no_cooldown_ignores_a_release_from_the_future(self) -> None:
+        # A clock behind the registry's makes the age negative, which is below 0 days.
+        problem = _sp([_pc("pkg")], {"pkg": [_cv("1.0.0", age_days=-1)]})
+        enc = ConstraintEncoder(penalize_fresh_days=0).encode(problem)
+        assert not any(w == W_VERY_FRESH for w, _ in enc.soft_clauses)
 
 
 # ---------------------------------------------------------------------------

@@ -409,6 +409,7 @@ def _run_solve(
     rewrite_pinned: bool = False,
     release_cutoff: ReleaseCutoff | None = None,
     version_blocks: VersionBlocks | None = None,
+    cooldown_waivers: Mapping[str, Collection[str]] | None = None,
 ) -> tuple[SolverOutput, SolverProblem]:
     """Run the SolvablePool → ConstraintEncoder → HPDRKernel pipeline.
 
@@ -427,6 +428,7 @@ def _run_solve(
         rewrite_pinned=rewrite_pinned,
         release_cutoff=release_cutoff,
         version_blocks=version_blocks,
+        cooldown_waivers=cooldown_waivers,
     )
     logger.debug("%s: pool built — packages=%d", label, len(problem.constraints))
     encoded = ConstraintEncoder(penalize_fresh_days=cooldown_period).encode(problem)
@@ -460,6 +462,7 @@ def solve_direct(
     rewrite_pinned: bool = False,
     release_cutoff: ReleaseCutoff | None = None,
     version_blocks: VersionBlocks | None = None,
+    cooldown_waivers: Mapping[str, Collection[str]] | None = None,
     cves_by_package: dict[str, tuple[CVE, ...]] | None = None,
 ) -> SolverOutput:
     """Run HPDR solver over direct dependencies.
@@ -479,6 +482,7 @@ def solve_direct(
         release_cutoff: The package manager's own limit on release age; nothing past it is
                         recommended.
         version_blocks: Releases a supply-chain policy rules out; none is recommended.
+        cooldown_waivers: Package -> releases the policy exempts from the cooldown.
 
     Returns:
         SolverOutput with recommendations and per-package rationales.
@@ -502,6 +506,7 @@ def solve_direct(
         rewrite_pinned=rewrite_pinned,
         release_cutoff=release_cutoff,
         version_blocks=version_blocks,
+        cooldown_waivers=cooldown_waivers,
     )
     if not output.recommendations:
         return output
