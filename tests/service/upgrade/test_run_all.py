@@ -217,9 +217,10 @@ def test_a_step_that_cannot_be_put_back_stops_the_run_and_leaves_the_session(pro
 
     view = run_all(project, end_session=True)
 
-    assert view.outcome is Outcome.IN_PROGRESS and view.attention and view.commands == describe.END_COMMANDS
+    assert view.outcome is Outcome.IN_PROGRESS and view.attention
+    assert view.commands == describe.INTERRUPTED_COMMANDS  # not `finish`: the packages may not match the files
     assert "stopped at step 1" in (view.message or "") and "npm install failed" in (view.message or "")
-    assert statuses(view) == [StepStatus.PENDING, StepStatus.PENDING]
+    assert statuses(view) == [StepStatus.INTERRUPTED, StepStatus.PENDING]
     assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
     assert store.exists(project.root)
 
@@ -230,7 +231,7 @@ def test_a_stopped_run_keeps_the_steps_it_had_finished(project: Project) -> None
 
     view = run_all(project)
 
-    assert statuses(view) == [StepStatus.COMPLETED, StepStatus.PENDING]
+    assert statuses(view) == [StepStatus.COMPLETED, StepStatus.INTERRUPTED]
     assert project.installed() == {"vite": "2.0.0", "zod": "1.0.0"}
     project.manager.sync_fails = False  # whatever kept the environment from syncing is fixed
     assert engine.abort(env_for(project), str(project.root)).outcome is Outcome.ABORTED
@@ -248,7 +249,8 @@ def test_abort_after_an_interrupted_install_syncs_the_environment_though_no_step
     monkeypatch.setattr(project.manager, "execute_update", interrupted)
     with pytest.raises(KeyboardInterrupt):
         run_all(project)
-    assert statuses(engine.status(env_for(project), str(project.root))) == [StepStatus.PENDING, StepStatus.PENDING]
+    shown = engine.status(env_for(project), str(project.root))
+    assert statuses(shown) == [StepStatus.INTERRUPTED, StepStatus.PENDING]
 
     engine.abort(env_for(project), str(project.root))
 

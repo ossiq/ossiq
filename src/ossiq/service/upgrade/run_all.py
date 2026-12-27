@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ossiq.domain.exceptions import PackageManagerExecutionError
 from ossiq.service.upgrade import store
-from ossiq.service.upgrade.describe import END_COMMANDS
+from ossiq.service.upgrade.describe import END_COMMANDS, next_commands
 from ossiq.service.upgrade.engine import install_step, require_step, step_snapshot, undo_step
 from ossiq.service.upgrade.env import Planned, UpgradeEnv
 from ossiq.service.upgrade.models import CommandRun, StepStatus, UpgradeSession, UpgradeStep
@@ -106,7 +106,7 @@ def run_all(
         attention when a step was skipped for a reason: failing tests, a refused install or a move to review.
         A step that an earlier step already made unnecessary does not count. When the package manager fails
         where a step cannot be put back, the run stops there: an IN_PROGRESS view that needs attention, with
-        the session left for `finish` or `abort`.
+        the step left INTERRUPTED for `rollback`, `skip` or `abort`.
 
     Raises:
         UpgradeSessionError: A step is already applied; `ossiq upgrade status` says what to do with it.
@@ -122,7 +122,8 @@ def run_all(
             planned = None  # the step changed the project
         except PackageManagerExecutionError as exc:
             # The files are back as they were, but the installed packages may not match them, and the next
-            # step would install over that. The user decides: `abort` tries to restore everything again.
+            # step would install over that. The user decides: `rollback`, `skip` and `abort` each try again.
+            session = store.load(root)
             message = (
                 f"The run stopped at step {step.number}. The project files are as they were before it, "
                 f"but the installed packages may not match them. {exc.render()}"
@@ -131,7 +132,7 @@ def run_all(
                 Outcome.IN_PROGRESS,
                 session,
                 None,
-                commands=END_COMMANDS,
+                commands=next_commands(session, session.current or step),
                 message=message,
                 attention=True,
                 lists_steps=True,

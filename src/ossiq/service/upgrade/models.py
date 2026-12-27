@@ -19,6 +19,10 @@ SESSION_VERSION = 1
 
 class StepStatus(StrEnum):
     PENDING = "PENDING"
+    INTERRUPTED = "INTERRUPTED"
+    """An install or an undo began and has not ended, so the step may be half done."""
+    AWAITING_TEST = "AWAITING_TEST"
+    """Installed, and the test run that follows has not ended."""
     AWAITING_REVIEW = "AWAITING_REVIEW"
     AWAITING_REFACTOR = "AWAITING_REFACTOR"
     COMPLETED = "COMPLETED"
@@ -26,7 +30,9 @@ class StepStatus(StrEnum):
 
 
 DONE = (StepStatus.COMPLETED, StepStatus.SKIPPED)
-APPLIED = (StepStatus.AWAITING_REVIEW, StepStatus.AWAITING_REFACTOR)
+INSTALLED = (StepStatus.AWAITING_TEST, StepStatus.AWAITING_REVIEW, StepStatus.AWAITING_REFACTOR)
+# What leaving the step out has to undo: a half-done install counts, though its tests would prove nothing.
+APPLIED = (StepStatus.INTERRUPTED, *INSTALLED)
 
 
 @dataclass(frozen=True)
@@ -182,5 +188,7 @@ def session_from_json(text: str) -> UpgradeSession:
     except (KeyError, TypeError, ValueError) as exc:
         raise UpgradeSessionError(
             f"The session file is unreadable ({exc.__class__.__name__}: {exc}).",
-            hint="Run `ossiq upgrade abort` to restore the project files, or delete .ossiq/ to forget the session.",
+            # Not `abort`: it reads this file too.
+            hint="To undo the session, copy the files in .ossiq/snapshots/start/ back to the project and reinstall. "
+            "To keep what is installed, leave them. Then delete .ossiq/.",
         ) from exc

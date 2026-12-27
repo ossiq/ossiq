@@ -27,6 +27,8 @@ MARKS = {
     StepStatus.COMPLETED: "[green]✓[/green]",
     StepStatus.SKIPPED: "[dim]–[/dim]",
     StepStatus.PENDING: " ",
+    StepStatus.INTERRUPTED: "[red]![/red]",
+    StepStatus.AWAITING_TEST: "[yellow]○[/yellow]",
     StepStatus.AWAITING_REVIEW: "[green]●[/green]",
     StepStatus.AWAITING_REFACTOR: "[red]✗[/red]",
 }

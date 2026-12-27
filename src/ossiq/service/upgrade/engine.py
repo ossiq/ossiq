@@ -26,7 +26,15 @@ from ossiq.messages import ERROR_UPGRADE_HOLD_NEEDS_REASON, ERROR_UPGRADE_HOLD_N
 from ossiq.service.upgrade import store
 from ossiq.service.upgrade.describe import applied_view, next_commands, pending_view
 from ossiq.service.upgrade.env import Planned, UpgradeEnv
-from ossiq.service.upgrade.models import APPLIED, CommandRun, StepPackage, StepStatus, UpgradeSession, UpgradeStep
+from ossiq.service.upgrade.models import (
+    APPLIED,
+    INSTALLED,
+    CommandRun,
+    StepPackage,
+    StepStatus,
+    UpgradeSession,
+    UpgradeStep,
+)
 from ossiq.service.upgrade.preview import changelog_withheld
 from ossiq.service.upgrade.queue import step_plan, sync_step, version_bump
 from ossiq.service.upgrade.runner import run_command
@@ -35,7 +43,17 @@ from ossiq.settings import Settings
 from ossiq.sources.project_config import append_hold, find_project_config, load_private_names
 
 ROLLBACK_NOTE = "Code you changed to fit the new version is still in your working tree."
-FAILING_NOTE = "The tests are failing. Fix the code and run test, or roll the step back or skip it."
+UNFINISHED_NOTES = {
+    StepStatus.INTERRUPTED: "OSS IQ did not finish changing this step's packages, so they may be half installed. "
+    "Roll the step back to try again, or skip it.",
+    StepStatus.AWAITING_TEST: "The step is installed, but its tests did not finish. "
+    "Run test, or roll the step back or skip it.",
+}
+# Why `continue` and `finish` refuse a step.
+NOT_KEPT_NOTES = {
+    **UNFINISHED_NOTES,
+    StepStatus.AWAITING_REFACTOR: "The tests are failing. Fix the code and run test, or roll the step back or skip it.",
+}
 
 
 def find_manager(settings: Settings, root: Path, name: str) -> AbstractPackageManagerApi:
@@ -77,13 +95,23 @@ def step_snapshot(step: UpgradeStep) -> str:
     return f"step-{step.number}"
 
 
+def save_status(root: Path, session: UpgradeSession, step: UpgradeStep, status: StepStatus) -> None:
+    """Save how far the step has got before going on, so a command that is stopped leaves the truth behind.
+
+    A step still saved as pending once its packages moved would look like one the plan no longer recommends.
+    """
+    store.save(root, session.with_step(dataclasses.replace(step, status=status, last_run=None)))
+
+
 def status(env: UpgradeEnv, path: str) -> UpgradeView:
     """Show the current step: its preview while pending, its test result once applied; with the whole queue."""
     root = Path(path)
     session = store.load(root)
     step = session.current
     view = (
-        pending_view(env, root, session) if step is None or step.status is StepStatus.PENDING else applied_view(session)
+        pending_view(env, root, session)
+        if step is None or step.status is StepStatus.PENDING
+        else applied_view(session, message=UNFINISHED_NOTES.get(step.status))
     )
     return dataclasses.replace(view, lists_steps=True)
 
@@ -144,12 +172,16 @@ def install_step(root: Path, session: UpgradeSession, step: UpgradeStep, planned
     """
     sources, _, plan = planned
     manager = sources.packages_manager
+    # The snapshot comes first: a step saved as interrupted must have one to go back to.
     store.snapshot(root, step_snapshot(step), session.snapshot_files, manager.installed_set())
+    save_status(root, session, step, StepStatus.INTERRUPTED)
     try:
         manager.execute_update(step_plan(plan, step.packages, step.removes_overrides))
     except (PackageManagerExecutionError, PackageManagerUpdateIncomplete) as exc:
         undo_step(root, session, step, manager)
         return exc
+    if session.test_command:
+        save_status(root, session, step, StepStatus.AWAITING_TEST)
     return None
 
 
@@ -214,7 +246,7 @@ def run_tests(env: UpgradeEnv, path: str) -> UpgradeView:
     """
     root = Path(path)
     session = store.load(root)
-    step = require_step(session, *APPLIED)
+    step = require_step(session, *INSTALLED)
     if not session.test_command:
         raise UpgradeSessionError(
             "This session has no test command.",
@@ -226,6 +258,7 @@ def run_tests(env: UpgradeEnv, path: str) -> UpgradeView:
 def undo_step(root: Path, session: UpgradeSession, step: UpgradeStep, manager: AbstractPackageManagerApi) -> None:
     """Put the step's files back and make the installed packages match them."""
     snapshot = step_snapshot(step)
+    save_status(root, session, step, StepStatus.INTERRUPTED)
     # The snapshot stays, so an undo that fails here or before the session is saved can run again.
     store.restore(root, snapshot, session.snapshot_files)
     manager.sync_environment(store.installed_set(root, snapshot))
@@ -284,19 +317,15 @@ def skip(env: UpgradeEnv, path: str, reason: str | None = None, *, hold: bool = 
 def accept(env: UpgradeEnv, path: str) -> UpgradeView:
     """Keep the applied step and move to the next one; a pending step is shown as it is.
 
-    A step whose tests fail cannot be kept: it is shown again with what it needs.
+    A step that is half done, untested or failing cannot be kept: it is shown again with what it needs.
     """
     root = Path(path)
     session = store.load(root)
     step = session.current
     if step is None or step.status is StepStatus.PENDING:
         return pending_view(env, root, session)
-    if step.status is StepStatus.AWAITING_REFACTOR:
-        return applied_view(
-            session,
-            message=FAILING_NOTE,
-            attention=True,
-        )
+    if note := NOT_KEPT_NOTES.get(step.status):
+        return applied_view(session, message=note, attention=True)
     store.drop_snapshot(root, step_snapshot(step))
     session = session.with_step(dataclasses.replace(step, status=StepStatus.COMPLETED))
     return pending_view(env, root, session, message=f"Step {step.number} done.")
@@ -307,12 +336,8 @@ def finish(env: UpgradeEnv, path: str) -> UpgradeView:
     root = Path(path)
     session = store.load(root)
     step = session.current
-    if step is not None and step.status is StepStatus.AWAITING_REFACTOR:
-        return applied_view(
-            session,
-            message=FAILING_NOTE,
-            attention=True,
-        )
+    if step is not None and (note := NOT_KEPT_NOTES.get(step.status)):
+        return applied_view(session, message=note, attention=True)
     store.end(root)
     done = sum(1 for s in session.steps if s.status is StepStatus.COMPLETED)
     kept = f" Step {step.number} was applied and is kept." if step and step.status in APPLIED else ""

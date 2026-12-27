@@ -15,6 +15,14 @@ PENDING_COMMANDS = ("changelog", "apply", "skip", "finish", "abort")
 END_COMMANDS = ("finish", "abort")
 FAILING_COMMANDS = ("test", "rollback", "skip", "abort")
 PASSING_COMMANDS = ("test", "rollback", "continue", "skip", "finish", "abort")
+INTERRUPTED_COMMANDS = ("rollback", "skip", "abort")
+OPEN_COMMANDS = {
+    StepStatus.PENDING: PENDING_COMMANDS,
+    StepStatus.INTERRUPTED: INTERRUPTED_COMMANDS,
+    StepStatus.AWAITING_TEST: FAILING_COMMANDS,
+    StepStatus.AWAITING_REVIEW: PASSING_COMMANDS,
+    StepStatus.AWAITING_REFACTOR: FAILING_COMMANDS,
+}
 
 
 def pending_view(
@@ -70,7 +78,5 @@ def applied_view(session: UpgradeSession, *, message: str | None = None, attenti
 
 def next_commands(session: UpgradeSession, step: UpgradeStep) -> tuple[str, ...]:
     """The subcommands that make sense for *step* in its state."""
-    if step.status is StepStatus.PENDING:
-        return PENDING_COMMANDS
-    commands = FAILING_COMMANDS if step.status is StepStatus.AWAITING_REFACTOR else PASSING_COMMANDS
+    commands = OPEN_COMMANDS[step.status]
     return commands if session.test_command else tuple(c for c in commands if c != "test")

@@ -116,11 +116,13 @@ def test_no_current_step_once_every_step_is_finished() -> None:
     assert session(StepStatus.COMPLETED, StepStatus.SKIPPED).current is None
 
 
-def test_a_file_that_is_not_a_session_names_the_way_out() -> None:
+def test_a_file_that_is_not_a_session_names_a_way_out_that_works_without_it() -> None:
     with pytest.raises(UpgradeSessionError, match="unreadable") as raised:
         session_from_json('{"version": 1}')
 
-    assert "abort" in (raised.value.hint or "")
+    hint = raised.value.hint or ""
+    assert "ossiq upgrade abort" not in hint  # it reads the same file, so it fails the same way
+    assert f"{store.STATE_DIR}/{store.SNAPSHOTS_DIR}/{store.START}/" in hint and "delete .ossiq/" in hint
 
 
 def test_a_session_from_another_version_is_refused() -> None:

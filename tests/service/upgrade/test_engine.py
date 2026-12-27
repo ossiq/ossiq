@@ -450,3 +450,98 @@ def test_a_rollback_that_failed_half_way_can_run_again(project: Project, fails: 
 
     assert current(engine.rollback(env_for(project), str(project.root))) == (1, StepStatus.PENDING)
     assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
+
+
+def interrupt_apply(project: Project, monkeypatch: pytest.MonkeyPatch, during: str) -> None:
+    """Start a session and press Ctrl-C while its first step installs, or while its tests run."""
+
+    def stop(*_: Any) -> Any:
+        raise KeyboardInterrupt
+
+    real = project.manager.execute_update
+
+    def half_install(plan: Any) -> None:
+        real(plan)
+        stop()
+
+    start(project, test_command="true")
+    with monkeypatch.context() as patched:
+        if during == "install":
+            patched.setattr(project.manager, "execute_update", half_install)
+        else:
+            patched.setattr(engine, "run_command", stop)
+        with pytest.raises(KeyboardInterrupt):
+            engine.apply(env_for(project), str(project.root))
+    assert project.installed()["vite"] == "2.0.0"
+
+
+@pytest.mark.parametrize(
+    ("during", "status", "commands"),
+    [
+        ("install", "INTERRUPTED", ("rollback", "skip", "abort")),
+        ("tests", "AWAITING_TEST", ("test", "rollback", "skip", "abort")),
+    ],
+)
+def test_an_interrupted_step_stays_open_and_cannot_be_kept(
+    project: Project, monkeypatch: pytest.MonkeyPatch, during: str, status: str, commands: tuple[str, ...]
+) -> None:
+    """Its packages already moved, so a fresh plan has nothing left for it: that must not read as skipped."""
+    interrupt_apply(project, monkeypatch, during)
+
+    shown = engine.status(env_for(project), str(project.root))
+    assert current(shown) == (1, status)
+    assert shown.commands == commands and shown.message
+
+    for keep in (engine.accept, engine.finish):
+        refused = keep(env_for(project), str(project.root))
+        assert refused.attention and refused.message == shown.message
+        assert current(refused) == (1, status)
+    assert store.exists(project.root)
+
+
+def test_a_step_interrupted_in_its_tests_is_kept_once_they_pass(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    interrupt_apply(project, monkeypatch, "tests")
+
+    assert current(engine.run_tests(env_for(project), str(project.root))) == (1, StepStatus.AWAITING_REVIEW)
+    assert current(engine.accept(env_for(project), str(project.root))) == (2, StepStatus.PENDING)
+    assert project.installed() == {"vite": "2.0.0", "zod": "1.0.0"}
+
+
+def test_a_step_interrupted_in_its_install_cannot_be_tested_only_undone(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tests that pass on a half-finished install prove nothing about the step."""
+    interrupt_apply(project, monkeypatch, "install")
+
+    with pytest.raises(UpgradeSessionError, match="INTERRUPTED"):
+        engine.run_tests(env_for(project), str(project.root))
+
+    assert current(engine.rollback(env_for(project), str(project.root))) == (1, StepStatus.PENDING)
+    assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"} and project.manager.synced == 1
+
+
+@pytest.mark.parametrize("during", ["install", "tests"])
+def test_skipping_an_interrupted_step_puts_it_back(
+    project: Project, monkeypatch: pytest.MonkeyPatch, during: str
+) -> None:
+    interrupt_apply(project, monkeypatch, during)
+
+    view = engine.skip(env_for(project), str(project.root))
+
+    assert current(view) == (2, StepStatus.PENDING)
+    assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"} and project.manager.synced == 1
+
+
+def test_a_rollback_that_failed_half_way_cannot_be_kept(project: Project) -> None:
+    """The files are back but the packages may not be: `continue` would count an undone step as done."""
+    start(project, test_command="true")
+    engine.apply(env_for(project), str(project.root))
+    project.manager.sync_fails = True
+    with pytest.raises(PackageManagerExecutionError):
+        engine.rollback(env_for(project), str(project.root))
+
+    view = engine.accept(env_for(project), str(project.root))
+
+    assert view.attention and current(view) == (1, "INTERRUPTED")

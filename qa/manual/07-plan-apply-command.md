@@ -384,7 +384,7 @@ uv run ossiq upgrade abort .
 ```
 
 - [ ] Answering `n` at the end restores `package.json`, `package-lock.json` and `node_modules` to how they were at the start, and ends the session
-- [ ] After Ctrl-C, `.ossiq/` still exists and `upgrade status` shows the session, with the step that was running still PENDING
+- [ ] After Ctrl-C, `.ossiq/` still exists and `upgrade status` shows the session, with the step that was running as AWAITING_TEST and `upgrade test` among the next commands; `upgrade finish` and `upgrade continue` refuse it with exit 3
 - [ ] `upgrade abort` restores the files as they were at the start and ends the session
 - [ ] `upgrade finish` instead keeps what is installed and ends the session
 

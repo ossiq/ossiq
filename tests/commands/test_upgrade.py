@@ -617,6 +617,10 @@ class TestUpgradeAll:
 
         assert store.exists(project.root)
         assert project.installed() == {"vite": "2.0.0", "zod": "1.0.0"}
+        shown = runner.invoke(app, ["upgrade", "status", str(project.root)])
+        assert "AWAITING_TEST" in shown.stdout and "ossiq upgrade test" in shown.stdout
+        finished = runner.invoke(app, ["upgrade", "finish", str(project.root)])
+        assert finished.exit_code == 3 and store.exists(project.root)
         aborted = runner.invoke(app, ["upgrade", "abort", str(project.root)])
         assert aborted.exit_code == 0 and not store.exists(project.root)
         assert project.installed() == {"vite": "1.0.0", "zod": "1.0.0"}
