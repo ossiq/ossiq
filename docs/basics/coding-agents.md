@@ -29,7 +29,7 @@ To set up one agent, name it: `ossiq install skills claude` (or `codex`, `copilo
 everything, run `ossiq uninstall skills`, and `ossiq uninstall hooks` in each project.
 
 For any other agent that [skills.sh](https://skills.sh) supports, run `npx skills add ossiq/ossiq`.
-Those skills need `ossiq` [installed permanently](../getting-started.md#install-oss-iq).
+Those skills need `ossiq` [installed permanently](../getting-started.md#install-oss-iq), or `uvx`.
 
 ## Ask for a skill by name
 

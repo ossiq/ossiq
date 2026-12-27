@@ -98,7 +98,7 @@ Then ask for a skill by name, and give your test command:
 
 That is `/ossiq-upgrade` in Claude Code, or "Use the ossiq-upgrade skill." in another agent. OSS IQ tests
 each skill that way, in Claude Code and Codex. Whether an agent picks a skill up on its own depends on its
-model. Skills from `npx skills add` run a bare `ossiq`, so it must be on your `PATH`. What each skill runs,
+model. Skills from `npx skills add` need `ossiq` or `uvx` on your `PATH`. What each skill runs,
 and what the agent asks you back, are in
 [Work with a coding agent](https://ossiq.dev/how-to/work-with-a-coding-agent.html).
 
