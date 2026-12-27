@@ -10,7 +10,7 @@ import abc
 from collections.abc import Iterable
 from functools import cmp_to_key
 
-from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
+from ossiq.domain.common import CapReach, ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.requirement_scope import RequirementScope
 from ossiq.domain.version import PackageVersion, PeerDependency, VersionsDifference
 
@@ -56,8 +56,9 @@ class VersionRules(abc.ABC):
         specifier: str | None,
         new_version: str,
         constraint_type: ConstraintType | None = None,
+        reach: CapReach = CapReach.LINE,
     ) -> str | None:
-        """Rewrite a version specifier for an updated package version."""
+        """Rewrite a version specifier for an updated package version; *reach* says where a widened range ends."""
         raise NotImplementedError
 
     def newest_version(self, candidates: Iterable[PackageVersion]) -> PackageVersion | None:

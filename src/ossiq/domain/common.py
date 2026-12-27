@@ -124,8 +124,19 @@ class ConstraintType(StrEnum):
     DECLARED = "DECLARED"  # loose/default — any, ^x, ~x, >=x (lower-bound only)
     NARROWED = "NARROWED"  # explicit range with bounds — >=x <y, ~=x, ==x.*, compound
     PINNED = "PINNED"  # exactly one version — ==x.y.z (PyPI) or bare x.y.z (npm)
-    ADDITIVE = "ADDITIVE"  # narrows range without adding a direct dep (pip -c, uv constraint-dependencies)
+    ADDITIVE = "ADDITIVE"  # narrows range without adding a direct dep (uv constraint-dependencies)
     OVERRIDE = "OVERRIDE"  # completely replaces resolution (npm overrides, uv override-dependencies)
+
+
+class CapReach(StrEnum):
+    """How far a declared cap rises when a range is widened: `--raise-caps-to`, or `upgrade.raise-caps-to`.
+
+    The examples widen `>=1.10,<1.17` to admit 1.17.0.
+    """
+
+    VERSION = "version"  # to the version picked - >=1.10,<=1.17.0; a range that names one line gets that cap added
+    LINE = "line"  # to the next line, at the cap's own precision - >=1.10,<1.18
+    MAJOR = "major"  # to the next major - >=1.10,<2
 
 
 @dataclass(frozen=True)

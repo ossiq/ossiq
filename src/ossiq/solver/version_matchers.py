@@ -31,7 +31,9 @@ Pipeline:
 from __future__ import annotations
 
 import functools
+import itertools
 import logging
+import re
 from collections.abc import Callable, Sequence
 
 import semver
@@ -40,13 +42,15 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion
 from packaging.version import Version as PackagingVersion
 
-from ossiq.domain.common import ProjectPackagesRegistry
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.cve import CVE, AffectedRange
-from ossiq.domain.version import pad_npm_version
+from ossiq.domain.version import classify_npm_specifier, classify_pypi_specifier, pad_npm_version, split_npm_alias
 from ossiq.solver.npm_range import parse_loose_semver, parse_npm_range
 from ossiq.solver.problem import CandidateVersion
 
 logger = logging.getLogger(__name__)
+
+NPM_HYPHEN_RANGE = re.compile(r"^(\S+)\s+-\s+(\S+)$")
 
 
 # ── npm / Node.js semver
@@ -64,18 +68,8 @@ def comparable_package_name(name: str, registry: ProjectPackagesRegistry) -> str
 
 
 def strip_npm_alias(constraint: str) -> str:
-    """Return the embedded range of an npm alias specifier, or the constraint unchanged.
-
-    ``npm:wrap-ansi@^7.0.0`` -> ``^7.0.0``;  ``npm:@scope/pkg@~1.2`` -> ``~1.2``.
-    The range is the part after the final ``@``; a non-alias string passes through.
-    """
-    s = constraint.strip()
-    if not s.startswith("npm:"):
-        return constraint
-    at_idx = s.rfind("@")
-    if at_idx > len("npm:"):
-        return s[at_idx + 1 :]
-    return constraint
+    """Return the embedded range of an npm alias specifier, or the constraint unchanged."""
+    return split_npm_alias(constraint)[1]
 
 
 def npm_version_satisfies_range(version: str, range_constraint: str, include_prerelease: bool = False) -> bool:
@@ -163,6 +157,48 @@ def is_version_range(constraint: str, registry: ProjectPackagesRegistry) -> bool
     except ValueError:
         return False
     return True
+
+
+def combine_declared_ranges(ranges: Sequence[str], installed: str, registry: ProjectPackagesRegistry) -> str | None:
+    """Return what a package declared in several sections is held to: every range at once.
+
+    A range that excludes *installed* is left out while another admits it: uv forks a package by
+    marker or conflicting group, and each fork locks its own version. A dist-tag or a path is no
+    range and counts for nothing beside one.
+
+    Args:
+        ranges: The specifier of each declaration, in the order the manifest's sections are read.
+        installed: The installed version.
+        registry: Which registry's version scheme applies.
+
+    Returns:
+        An exact pin as written; else the ranges joined; the last specifier when they cannot be
+        joined; None when there is none.
+    """
+    declared = list(dict.fromkeys(spec.strip() for spec in ranges if spec and spec.strip()))
+    if len(declared) < 2:
+        return declared[0] if declared else None
+    parsed = [spec for spec in declared if is_version_range(spec, registry)]
+    if not parsed:
+        return declared[-1]
+    binding = [spec for spec in parsed if version_satisfies_constraint(installed, spec, registry)] or parsed
+    pypi = registry == ProjectPackagesRegistry.PYPI
+    classify = classify_pypi_specifier if pypi else classify_npm_specifier
+    if pins := [spec for spec in binding if classify(spec) == ConstraintType.PINNED]:
+        return pins[-1]
+    binding = [spec for spec in binding if spec != "*"] or binding
+    if len(binding) == 1:
+        return binding[0]
+    if pypi:
+        return ",".join(binding)
+    joined = " || ".join(" ".join(branches) for branches in itertools.product(*map(npm_branches, binding)))
+    return joined if is_version_range(joined, registry) else declared[-1]
+
+
+def npm_branches(spec: str) -> list[str]:
+    """Split an npm range at `||`, with each branch written so another comparator can follow it."""
+    # node-semver reads a hyphen range only on its own; `a - b` means `>=a <=b`, partial bounds included.
+    return [NPM_HYPHEN_RANGE.sub(r">=\1 <=\2", branch.strip()) or "*" for branch in spec.split("||")]
 
 
 def major_key(version: str, registry: ProjectPackagesRegistry) -> tuple[int, int] | None:

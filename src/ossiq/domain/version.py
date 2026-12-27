@@ -197,6 +197,20 @@ _PYPI_EXACT_PIN = re.compile(r"^==\d[^*]*$")
 _PYPI_LOWER_BOUND_ONLY = re.compile(r"^>=\s*\d[^\s,]*$")
 
 
+def split_npm_alias(constraint: str) -> tuple[str, str]:
+    """Split an npm alias specifier into its prefix and the range inside it.
+
+    ``npm:wrap-ansi@^7.0.0`` -> ``("npm:wrap-ansi@", "^7.0.0")``;  ``npm:@scope/pkg`` ->
+    ``("npm:@scope/pkg@", "")``, any version. Anything else has no prefix: ``("", constraint)``.
+    """
+    s = constraint.strip()
+    if not s.startswith("npm:"):
+        return "", constraint
+    name, _, declared = s.removeprefix("npm:").rpartition("@")
+    # Without a range, the last `@` is the scope's own, or there is none.
+    return (f"npm:{name}@", declared) if name else (f"{s}@", "")
+
+
 def classify_npm_specifier(spec: str | None) -> ConstraintType:
     """Classify an npm version specifier as DECLARED, NARROWED, or PINNED.
 
@@ -205,10 +219,11 @@ def classify_npm_specifier(spec: str | None) -> ConstraintType:
     - Starts with "^" or "~"      -> DECLARED  (npm conventions)
     - Bare semver "x.y.z"         -> PINNED
     - Anything else               -> NARROWED  (explicit range, OR, comparisons)
+    - An npm alias                -> whatever the range inside it is
     """
     if not spec:
         return ConstraintType.DECLARED
-    s = spec.strip()
+    s = split_npm_alias(spec)[1].strip()
     if not s or s in ("*", "latest"):
         return ConstraintType.DECLARED
     if s.startswith("^") or s.startswith("~"):

@@ -15,6 +15,7 @@ solver/
 ├── problem.py             SolverProblem, CandidateVersion, PackageConstraint
 ├── universe.py            SolvablePool — builds SolverProblem from registry
 ├── version_matchers.py    npm semver + PEP 440 range matching — raw constraint → bool
+├── range_widening.py      Raises a declared range to admit a version outside it, in the style it was written in and as far as CapReach says
 ├── npm_range.py           npm range grammar (Lark) + node-semver's rewrite rules → comparator sets
 ├── pep508.py              Which declared PyPI requirements apply to a project (extras + environment markers)
 ├── encoder.py             ConstraintEncoder — produces EncodedProblem (WCNF)
