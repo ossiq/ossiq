@@ -76,6 +76,14 @@ class TestRegistryPolicy:
 
         assert names == ["typing-extensions", "zope-interface", "foo-*"]
 
+    def test_a_pypi_exception_matches_any_spelling_of_the_name(self):
+        # `ossiq add Jinja2` carries the name as typed, and a requirements file can spell it either way.
+        policy = registry_policy(Policy(exceptions=(waiver("Zope.Interface"),)), ProjectPackagesRegistry.PYPI)
+
+        for spelling in ("zope.interface", "zope-interface", "Zope_Interface"):
+            assert policy.waives(PolicyRule.BUILD, spelling, "1.0.0")
+        assert not policy.waives(PolicyRule.BUILD, "zope", "1.0.0")
+
     def test_pypi_exception_versions_are_left_alone(self):
         policy = Policy(exceptions=(waiver("Typing_Extensions", "4.0.0"),))
 

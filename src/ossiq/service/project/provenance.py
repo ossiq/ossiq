@@ -33,7 +33,7 @@ def registry_policy(policy: Policy, registry: ProjectPackagesRegistry) -> Policy
         return policy
     return replace(
         policy,
-        exceptions=tuple(replace(e, package=canonicalize_name(e.package)) for e in policy.exceptions),
+        exceptions=tuple(replace(e, package=canonicalize_name(e.package), normalized=True) for e in policy.exceptions),
     )
 
 

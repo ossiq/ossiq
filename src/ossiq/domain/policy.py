@@ -5,6 +5,7 @@ from datetime import date
 from enum import StrEnum
 from fnmatch import fnmatchcase
 
+from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.provenance import SourceLevel, TrustTier
 
 
@@ -35,17 +36,22 @@ class PolicyException:
     expires: date | None = None
     """The last day it holds; None means it never lapses."""
 
+    normalized: bool = False
+    """`package` is in PyPI's normalized spelling, so a name is normalized before it is compared."""
+
     def covers(self, rule: PolicyRule, name: str, version: str) -> bool:
         """Whether this waiver lifts `rule` for one release.
 
         Args:
             rule: The rule being judged.
-            name: The package, spelled the way `package` spells it.
+            name: The package. Any PyPI spelling matches when `normalized` is set.
             version: The release.
 
         Returns:
             True when the waiver names the rule, matches the package, and names no versions or this one.
         """
+        if self.normalized:
+            name = normalize_dist_name(name)
         return (
             rule in self.rules and fnmatchcase(name, self.package) and (not self.versions or version in self.versions)
         )
@@ -85,7 +91,7 @@ class Policy:
 
         Args:
             rule: The rule being judged.
-            name: The package, spelled the way the exceptions spell it.
+            name: The package.
             version: The release.
 
         Returns:
