@@ -75,7 +75,7 @@ Source: the Round 3 agent benchmark of 28 September 2026, with 60 sessions acros
 - [Python indexes](https://ossiq.dev/private-registries/python-indexes.html): Which uv or pip index OSS IQ asks, extra and pinned indexes, where release data comes from, logins, and refusals
 - [What OSS IQ doesn't support with private registries](https://ossiq.dev/private-registries/limits.html): Package managers, options, logins and index features OSS IQ doesn't follow, which of them send names to the default registry, and what to do
 - [How OSS IQ treats a private registry](https://ossiq.dev/private-registries/how-it-works.html): Why the registry is the source of truth, why there is no fallback, how a name becomes private, and what that risks
-- [Verify a release](https://ossiq.dev/how-to/verifying-a-release.html): Check the signed SLSA build provenance of an installed artifact with `gh attestation verify`
+- [Verify a release](https://ossiq.dev/how-to/verifying-a-release.html): Check the signed SLSA build provenance of a downloaded release file with `gh attestation verify`
 - [Explanation](https://ossiq.dev/explanation/index.html): Map of the explanation pages, by the question each one answers
 - [Update tiers](https://ossiq.dev/recommendations/update-pyramid.html): The five update strategy tiers, the motives that let a package move, how far each tier reaches, and what choosing a tier risks
 - [Target versions](https://ossiq.dev/recommendations/target-selection.html): Which version each tier picks for a package, as a table and a flowchart per tier

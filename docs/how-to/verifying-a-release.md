@@ -1,141 +1,164 @@
 ---
 title: Verify a release
-description: "Check with gh attestation verify that the OSS IQ wheel, binary, npm package or SBOM you installed was built by its GitHub Actions workflows."
+description: "Check with gh attestation verify that the OSS IQ wheel, binary or npm package you downloaded was built by OSS IQ's GitHub Actions workflows from its release tag."
 ---
 
 # Verify a release
 
-Every OSS IQ artifact is built by a reusable GitHub Actions workflow that signs
-[SLSA](https://slsa.dev/spec/v1.2/build-track-basics) build provenance over the bytes it
-produced. This page shows how to check that what you installed is what those workflows
-built.
+Run `gh attestation verify` on an OSS IQ file you downloaded to check that OSS IQ's own GitHub Actions workflows
+built it, and from which release. Every release file has signed
+[SLSA](https://slsa.dev/spec/v1.2/build-track-basics) build provenance that covers its exact bytes.
 
-You need [`gh`](https://cli.github.com/) 2.49 or newer. Replace `X.Y.Z` with the version
-you are verifying.
+You need:
 
-## Why `--signer-workflow` matters
+- [`gh`](https://cli.github.com/) 2.68 or newer, logged in with `gh auth login`
+- A version to check, 0.1.13 or later. Older releases don't have provenance for every kind of file
 
-`--signer-workflow` is the part that makes this a Build L3 check rather than a Build L2
-one. OSS IQ builds artifacts inside reusable workflows (`reusable-build-*.yml`) and
-publishes them from separate top-level workflows. The signing identity in the certificate
-is the *reusable* workflow, which the publishing workflow cannot impersonate — so
-provenance cannot be forged by anyone who can only edit the release plumbing.
+In each command, replace `X.Y.Z` with the version. Keep both `--signer-workflow` and `--source-ref`, because
+[a check without them passes too much](#why-you-need-both-options).
 
-Verifying without `--signer-workflow` still proves the artifact came from this repository,
-but not that it came from the isolated builder. Always pass it.
+## Check the PyPI package
 
-```{warning}
-These workflow filenames are part of OSS IQ's public interface. If a verification command
-here ever fails with an identity mismatch after an upgrade, check this page for the
-release you are verifying rather than assuming the artifact is bad.
-```
-
-## PyPI (wheel and sdist)
+Download the wheel without installing it, then check it:
 
 ```bash
-pip download --no-deps --only-binary :all: ossiq==X.Y.Z    # wheel
-pip download --no-deps --no-binary :all: ossiq==X.Y.Z      # sdist
+pip download --no-deps --only-binary :all: ossiq==X.Y.Z
 
 gh attestation verify ossiq-X.Y.Z-py3-none-any.whl \
   --repo ossiq/ossiq \
-  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-dist.yml
+  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-dist.yml \
+  --source-ref refs/tags/vX.Y.Z
+```
+
+When the file passes, your terminal shows this line:
+
+```text
+✓ Verification succeeded!
+```
+
+In a script, a file that passes prints nothing and exits with status 0. A file that fails exits with status 1.
+
+To run the file you checked, install it from disk with `uv tool install ./ossiq-X.Y.Z-py3-none-any.whl`. Its
+dependencies still come from your package index.
+
+For the source distribution, use `curl`. `pip download` would run the package's build code before you can check
+the file:
+
+```bash
+curl -LO https://files.pythonhosted.org/packages/source/o/ossiq/ossiq-X.Y.Z.tar.gz
 
 gh attestation verify ossiq-X.Y.Z.tar.gz \
   --repo ossiq/ossiq \
-  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-dist.yml
+  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-dist.yml \
+  --source-ref refs/tags/vX.Y.Z
 ```
 
-PyPI also stores its own [PEP 740](https://peps.python.org/pep-0740/) attestations, shown
-per file on the release page at `https://pypi.org/project/ossiq/X.Y.Z/#files`. Those are a
-weaker claim — see [what each attestation proves](#what-each-attestation-proves).
+## Check a standalone binary
 
-## Standalone binaries
+Download the archive for your platform (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64` or
+`win32-x64`), then check it:
 
 ```bash
-gh release download vX.Y.Z --repo ossiq/ossiq \
-  --pattern 'ossiq-*.tar.gz' --pattern SHA256SUMS
-
-sha256sum -c SHA256SUMS
+gh release download vX.Y.Z --repo ossiq/ossiq --pattern ossiq-linux-x64.tar.gz
 
 gh attestation verify ossiq-linux-x64.tar.gz \
   --repo ossiq/ossiq \
-  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-binaries.yml
+  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-binaries.yml \
+  --source-ref refs/tags/vX.Y.Z
 ```
 
-Repeat for whichever of `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64` or
-`win32-x64` you downloaded.
+The file name has no version in it, so only `--source-ref` tells you which release you have. You don't need
+`SHA256SUMS` from the release page: it catches a damaged download, and this check does too.
 
-## npm
+## Check the npm packages
+
+`@ossiq/cli` is a small launcher. The program itself is in a package for your platform, such as
+`@ossiq/cli-linux-x64`, so check both:
 
 ```bash
-# npm's own registry provenance, for everything in the install tree
-npm audit signatures
+npm pack @ossiq/cli@X.Y.Z @ossiq/cli-linux-x64@X.Y.Z
 
-# Re-download the published tarball and check OSS IQ's build provenance over it
-npm pack @ossiq/cli@X.Y.Z
 gh attestation verify ossiq-cli-X.Y.Z.tgz \
   --repo ossiq/ossiq \
-  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-npm.yml
+  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-npm.yml \
+  --source-ref refs/tags/vX.Y.Z
+
+gh attestation verify ossiq-cli-linux-x64-X.Y.Z.tgz \
+  --repo ossiq/ossiq \
+  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-npm.yml \
+  --source-ref refs/tags/vX.Y.Z
 ```
 
-`npm pack` re-downloads the registry tarball byte for byte, which is why the attestation
-made at build time still matches. The platform packages verify the same way — for example
-`npm pack @ossiq/cli-linux-x64@X.Y.Z` giving `ossiq-cli-linux-x64-X.Y.Z.tgz`.
+`npm pack` downloads the same bytes that `npm install` gets.
 
-## SBOM
+If a project installs `@ossiq/cli`, you can also run `npm audit signatures` there. It checks the npm registry's
+signatures and provenance for every package in the project. It doesn't work for a global install.
 
-Each Python artifact also carries a CycloneDX 1.5 SBOM, generated from `uv.lock` and so
-describing exactly the hash-pinned dependency set the artifact was built against.
+## Read the SBOM
+
+The wheel and the source distribution also have a signed software bill of materials (SBOM) in CycloneDX 1.5
+format. It lists the runtime dependencies at the versions `uv.lock` pins for that release. Check it and save it to
+a file:
 
 ```bash
 gh attestation verify ossiq-X.Y.Z-py3-none-any.whl \
   --repo ossiq/ossiq \
-  --predicate-type https://cyclonedx.org/bom
-
-# Read it
-gh attestation download ossiq-X.Y.Z-py3-none-any.whl \
-  --repo ossiq/ossiq --predicate-type https://cyclonedx.org/bom
+  --signer-workflow ossiq/ossiq/.github/workflows/reusable-build-dist.yml \
+  --source-ref refs/tags/vX.Y.Z \
+  --predicate-type https://cyclonedx.org/bom \
+  --format json --jq '.[0].verificationResult.statement.predicate' > ossiq-sbom.json
 ```
+
+Your own install can have other versions, because pip and uv choose them from the ranges the wheel declares. The
+binaries and the npm packages have no signed SBOM.
 
 ## What each attestation proves
 
-| Claim | Signed by | Covers | Level |
+| Attestation | Signed by the workflow | What it covers | SLSA level |
 |---|---|---|---|
-| `reusable-build-dist.yml` provenance | GitHub / Sigstore, identity = the reusable workflow | The exact sdist and wheel bytes | Build L3 |
-| `reusable-build-binaries.yml` provenance | GitHub / Sigstore, identity = the reusable workflow | Each platform's `.tar.gz` | Build L3 |
-| `reusable-build-npm.yml` provenance | GitHub / Sigstore, identity = the reusable workflow | Each published `.tgz` | Build L3 |
-| CycloneDX SBOM attestation | GitHub / Sigstore | The dependency set, from `uv.lock` | — |
-| PyPI PEP 740 attestation | Sigstore, identity = `release.yml` | The uploaded files | Build L2 |
-| npm registry provenance | Sigstore, via npm's infrastructure, identity = `binaries.yml` | The published tarball | Build L2 |
+| Build provenance for PyPI | `reusable-build-dist.yml` | The wheel and the source distribution | Build L3 |
+| Build provenance for binaries | `reusable-build-binaries.yml` | The `.tar.gz` of each platform | Build L3 |
+| Build provenance for npm | `reusable-build-npm.yml` | The `.tgz` of each npm package | Build L3 |
+| SBOM | `reusable-build-dist.yml` | The runtime dependencies in `uv.lock` | — |
+| npm's own provenance | `binaries.yml` | Each published npm package | Build L2 |
+| PyPI's own attestation ([PEP 740](https://peps.python.org/pep-0740/)) | `release.yml` | Which workflow uploaded each file, not how it was built | — |
 
-The last two are signed by workflows OSS IQ's maintainers edit directly, which is what
-makes them L2: the signing identity is not isolated from the people who control the build
-definition. They are kept because they are what registry tooling checks natively
-(`npm audit signatures`, PyPI's file listing), and because they are useful corroboration.
-The L3 claim rests on the `reusable-build-*.yml` attestations.
+The commands on this page check the first four. `npm audit signatures` checks npm's own provenance, and PyPI
+shows its attestation for each file at `https://pypi.org/project/ossiq/X.Y.Z/#files`.
 
-### Not covered
+### Why you need both options
 
-- **The Docker image** (`ossiq/ossiq-cli`) is built by installing `ossiq==X.Y.Z` from PyPI,
-  so it is outside this chain. Verify the wheel instead: the image contains it, but the
-  image's own build does not attest it.
-- **Reproducibility.** These attestations say who built an artifact and from what source,
-  not that rebuilding reproduces identical bytes. The build is deterministic in the inputs
-  that matter — `uv.lock` is hash-pinned, the SPA template is committed rather than rebuilt,
-  and `SOURCE_DATE_EPOCH` is the commit time — but bit-for-bit reproducibility is not a
-  claim OSS IQ currently makes.
+**`--signer-workflow` checks who built the file.** OSS IQ builds in the `reusable-build-*.yml` workflows and
+publishes from others. A publishing workflow can't sign as a build workflow, and that separation is what makes the
+provenance Build L3 instead of L2. Without this option, a file signed by any workflow in the repository passes.
+
+**`--source-ref` checks what it was built from.** The same build workflow signs every release, and also test
+builds from a branch. Without this option, an older release or a test build passes as the version you asked for.
+
+You can keep these commands in a script. The workflow names are part of OSS IQ's public interface, and the release
+notes say when one changes.
+
+### What the check doesn't cover
+
+- **The Docker image.** `ossiq/ossiq-cli` installs `ossiq` from PyPI and has no signed provenance of its own.
+  Checking the wheel tells you nothing about how the image was built.
+- **A copy you already installed.** The commands check the file you download. To be sure of what you run, install
+  the file you checked.
+- **What the code does.** Provenance says which workflow built a file, and from which commit. It doesn't say that
+  the code is safe.
+- **Reproducible builds.** OSS IQ doesn't promise that a rebuild gives the same bytes.
 
 ## If verification fails
 
-`gh attestation verify` failing is not automatically evidence of tampering. In order of
-likelihood:
+A failure doesn't have to mean that someone changed the file. Look for the message in this table:
 
-1. **Wrong version.** The attestation is over specific bytes; a different version fails.
-2. **Wrong `--signer-workflow` for that release.** Check this page as of the version you
-   are verifying.
-3. **A repackaged artifact.** A wheel rebuilt by a mirror or a corporate proxy is a
-   different file and will not match.
-4. **No attestation exists.** Releases before the SLSA L3 work have none. Verify with
-   `gh attestation list --repo ossiq/ossiq` before concluding a check failed.
+| The error contains | What it means | What to do |
+|---|---|---|
+| `expected SourceRepositoryRef to be` | The file is from another release, or from a branch | Download the version you want again |
+| `HTTP 404: Not Found` and `attestations/sha256:` | No attestation exists for these bytes. The release can be older than 0.1.13, a mirror can have repackaged the file, or someone changed it | Download the file straight from PyPI, npm or GitHub, and check that one |
+| `verifying with issuer "sigstore.dev"` | A different workflow signed the file | Use the `--signer-workflow` value for that kind of file |
+| `unknown flag: --source-ref` | Your `gh` is older than 2.68 | Update `gh` |
+| `gh auth login` | `gh` isn't logged in | Log in, or set `GH_TOKEN` |
 
-If none of those explain it, please report it — see [SECURITY.md](https://github.com/ossiq/ossiq/blob/main/SECURITY.md).
+If a fresh download of version 0.1.13 or later still fails, report it privately. See
+[SECURITY.md](https://github.com/ossiq/ossiq/blob/main/SECURITY.md).

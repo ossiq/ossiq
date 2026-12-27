@@ -16,7 +16,7 @@ Guides for tasks that go past everyday use. If you are new to OSS IQ, start with
 | Install updates one tested step at a time, or move one package to a version you need | [Upgrade one package at a time](upgrade-step-by-step.md) |
 | Know what your agent does in each skill, and fix a setup that doesn't work | [Work with a coding agent](work-with-a-coding-agent.md) |
 | Fail a pull request on CVEs or outdated packages | [Set up a GitHub Actions quality gate](../tutorials/tutorial-github-actions.md) |
-| Check that the OSS IQ you installed is what its workflows built | [Verify a release](verifying-a-release.md) |
+| Check that an OSS IQ file you downloaded came from its release workflows | [Verify a release](verifying-a-release.md) |
 
 ```{toctree}
 :hidden:

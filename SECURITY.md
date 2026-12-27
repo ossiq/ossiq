@@ -40,11 +40,12 @@ name `dev.ossiq.github`. Delete that entry, and revoke **OSS IQ** at
 OSS IQ forecasts supply-chain risk in other people's dependencies, so its own build is
 held to the standard it measures against.
 
-**Every distributed artifact carries [SLSA v1.2](https://slsa.dev/spec/v1.2/build-track-basics)
-Build Level 3 provenance.** Artifacts are built inside reusable GitHub Actions workflows
-that sign provenance under their own identity, isolated from the workflows that publish
-them — so provenance cannot be forged by anyone able to edit only the release plumbing.
-The signing key is held by GitHub and Sigstore and is never reachable from a build step.
+**Every PyPI file, release binary and npm package carries
+[SLSA v1.2](https://slsa.dev/spec/v1.2/build-track-basics) Build Level 3 provenance.** They
+are built inside reusable GitHub Actions workflows that sign provenance under their own
+identity, isolated from the workflows that publish them — so provenance cannot be forged by
+anyone able to edit only the release plumbing. The signing key is held by GitHub and Sigstore
+and is never reachable from a build step.
 
 | Channel | Signer identity |
 |---|---|
@@ -65,10 +66,10 @@ Other controls:
   `uv build --no-build-isolation`, because PEP 517 build requirements have no hash
   mechanism of their own.
 - **Every GitHub Action pinned to a full commit SHA**, kept current by Dependabot.
-- **A CycloneDX 1.5 SBOM** generated from `uv.lock` and attested alongside each artifact.
+- **A CycloneDX 1.5 SBOM** generated from `uv.lock` and attested for the wheel and the sdist.
 - **No network access during packaging.** The HTML report's compiled frontend is a
   committed, reviewed source artifact rather than something fetched and rebuilt at
   package time.
 
 The Docker image (`ossiq/ossiq-cli`) installs `ossiq` from PyPI and is outside the
-provenance chain above; verify the wheel instead.
+provenance chain above. Verifying the wheel does not verify the image.
