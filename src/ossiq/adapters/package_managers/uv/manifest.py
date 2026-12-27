@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import dataclasses
 import tomllib
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.project import Dependency
+from ossiq.domain.version import classify_pypi_specifier
+from ossiq.solver.version_matchers import combine_declared_ranges
 
 
 def constraint_ranges(pyproject_data: dict) -> dict[str, list[str]]:
@@ -29,31 +33,31 @@ def constraint_ranges(pyproject_data: dict) -> dict[str, list[str]]:
     return ranges
 
 
-def parse_pyproject_direct_specifiers(pyproject_data: dict) -> dict[str, str | None]:
-    """Return {canonical_name: specifier} for all direct deps declared in pyproject.toml.
+def parse_pyproject_direct_specifiers(pyproject_data: dict) -> dict[str, list[str | None]]:
+    """Return {canonical_name: [specifier, ...]} for all direct deps declared in pyproject.toml.
 
-    Covers every section direct_dependency_strings reads. Used to authoritative-override stale
-    lockfile metadata.requires-dist specifiers.
+    Covers every section direct_dependency_strings reads, in its order, so a production
+    specifier is the last one. None stands for a declaration without a specifier.
     """
-    # shortcut: a name declared in several places keeps its production range only, so a non-widening
-    # pick outside a group's range is refused by uv lock and rolled back; intersect (marker-aware) if that bites.
-    result: dict[str, str | None] = {}
+    result: dict[str, list[str | None]] = {}
     for dep_str in direct_dependency_strings(pyproject_data):
         try:
             req = Requirement(dep_str)
-            result[normalize_dist_name(req.name)] = str(req.specifier) or None
+            result.setdefault(normalize_dist_name(req.name), []).append(str(req.specifier) or None)
         except (InvalidRequirement, ValueError):
             pass
     return result
 
 
-def apply_pyproject_constraints(root: Dependency, pyproject_specs: dict[str, str | None]) -> list[str]:
+def apply_pyproject_constraints(root: Dependency, pyproject_specs: dict[str, list[str | None]]) -> list[str]:
     """Reassert version_constraint_declared on root's direct deps from pyproject.toml.
 
     LockfileTreeBuilder.build_graph already sets version_constraint_declared from
     the lockfile's own recorded specifier (uv.lock's [package.metadata].requires-dist), but
     that can be stale if pyproject.toml was hand-edited since the last `uv lock`. pyproject.toml
     is the actual manifest, so its value always wins for the user-facing declared constraint.
+
+    A package declared in several sections is held to all of them, since uv locks them together.
 
     Returns names of packages whose lockfile specifier allows other versions than pyproject.toml's
     (i.e. the lockfile is stale and needs `uv lock` to regenerate).
@@ -63,11 +67,17 @@ def apply_pyproject_constraints(root: Dependency, pyproject_specs: dict[str, str
         canonical = normalize_dist_name(dep.canonical_name)
         if canonical not in pyproject_specs:
             continue
-        pyproject_spec = pyproject_specs[canonical]
-        # Compared as clause sets: uv.lock keeps the manifest's clause order, packaging sorts it.
-        if SpecifierSet(dep.version_constraint_declared or "") != SpecifierSet(pyproject_spec or ""):
+        specs = pyproject_specs[canonical]
+        # The lockfile records one of them, the last. Compared as clause sets: uv.lock keeps the
+        # manifest's clause order, packaging sorts it.
+        if SpecifierSet(dep.version_constraint_declared or "") != SpecifierSet(specs[-1] or ""):
             divergent.append(dep.name)
-        dep.version_constraint_declared = pyproject_spec
+        declared = combine_declared_ranges(
+            [spec for spec in specs if spec], dep.version_installed, ProjectPackagesRegistry.PYPI
+        )
+        dep.version_constraint_declared = declared
+        if len(specs) > 1:
+            dep.constraint_info = dataclasses.replace(dep.constraint_info, type=classify_pypi_specifier(declared))
     return divergent
 
 

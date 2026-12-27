@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 
 from ossiq.clients.batch import BatchRunSummary
-from ossiq.domain.common import RegistryCredential
+from ossiq.domain.common import CapReach, RegistryCredential
 from ossiq.domain.diagnostics import DataSourceStatus, DegradeReason, FetchDiagnostics, SourceFetch
 from ossiq.domain.exceptions import PackageManagerOperationUnsupported, UnableLoadPackage
 from ossiq.domain.package import Package
@@ -18,7 +18,7 @@ from ossiq.domain.packages_manager import PackageManagerType
 from ossiq.domain.project import Project
 from ossiq.domain.release_cutoff import ReleaseCutoff
 from ossiq.domain.requirement_scope import RequirementScope
-from ossiq.domain.update_plan import UpdatePlan
+from ossiq.domain.update_plan import RangeChange, UpdatePlan
 from ossiq.settings import Settings
 from ossiq.solver.ports import RegistryReader
 
@@ -137,6 +137,9 @@ class AbstractPackageManagerApi(abc.ABC):
     enforces_cooldown_on_install: bool = False
     # True when `ossiq upgrade` can roll a step back: `execute_update` writes only snapshot_files().
     supports_upgrade_session: bool = False
+    # Where a widened range ends unless the project's config says otherwise. A lockfile holds the version a
+    # step picked, so the range may admit the rest of its line.
+    default_cap_reach: CapReach = CapReach.LINE
 
     @staticmethod
     @abc.abstractmethod
@@ -202,6 +205,14 @@ class AbstractPackageManagerApi(abc.ABC):
 
         uv's `[tool.uv] constraint-dependencies`, pip's `-c` files: nothing outside one can be installed,
         so nothing outside one may be recommended. Defaults to no caps.
+        """
+        return {}
+
+    def range_changes(self, plan: UpdatePlan) -> Mapping[str, tuple[RangeChange, ...]]:
+        """Return the declared ranges `execute_update` would rewrite for *plan*, by entry identity.
+
+        A package the plan does not move, whose tag pnpm has to pin, is there under the name it is declared under.
+        Reads the project files and writes nothing. Defaults to none, for a package manager that applies no plan.
         """
         return {}
 

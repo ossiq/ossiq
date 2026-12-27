@@ -22,7 +22,7 @@ from ossiq.clients.client_pypi import (
     metadata_source,
 )
 from ossiq.clients.common import PrefixAuth, credential_for, make_session
-from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RegistryCredential, RegistryStatus
+from ossiq.domain.common import CapReach, ConstraintType, ProjectPackagesRegistry, RegistryCredential, RegistryStatus
 from ossiq.domain.diagnostics import SourceFetch
 from ossiq.domain.package import Package
 from ossiq.domain.provenance import TrustTier
@@ -42,6 +42,8 @@ from ossiq.domain.version import (
 )
 from ossiq.settings import Settings
 from ossiq.solver.pep508 import applicable_requirements
+from ossiq.solver.range_widening import widen_pypi_range
+from ossiq.solver.version_matchers import pypi_version_satisfies_specifier
 from ossiq.timeutil import parse_iso_datetime
 
 logger = logging.getLogger(__name__)
@@ -662,6 +664,7 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         specifier: str | None,
         new_version: str,
         constraint_type: ConstraintType | None = None,
+        reach: CapReach = CapReach.LINE,
     ) -> str | None:
         """Rewrite a PyPI version specifier for an updated package version.
 
@@ -672,8 +675,11 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
         Returns:
             DECLARED (>=x): unchanged — lockfile-only update.
             PINNED (==x.y.z): rewritten to ==new_version.
-            NARROWED with ~=: preserves the N-part format using parts of new_version.
-            NARROWED other (compound, ==x.*, !=, etc.): falls back to ==new_version.
+            NARROWED, a single ~=: preserves the N-part format using parts of new_version, and ends there
+                when `reach` says so and the range has to widen.
+            NARROWED other (compound, ==x.*, !=, etc.): unchanged while it admits new_version, else widened
+                to admit it, since a pin would freeze the package out of later updates; ==new_version when
+                it cannot be widened (see widen_pypi_range).
             OVERRIDE / ADDITIVE: unchanged — managed by external tooling.
         """
         if constraint_type in (ConstraintType.DECLARED, ConstraintType.OVERRIDE, ConstraintType.ADDITIVE):
@@ -683,16 +689,18 @@ class PackageRegistryApiPypi(AbstractPackageRegistryApi):
             return f"=={new_version}"
 
         # NARROWED: try to preserve ~= operator
-        if specifier and specifier.startswith("~="):
+        if specifier and specifier.startswith("~=") and "," not in specifier:
             old_parts = specifier[2:].strip().split(".")
-            new_parts = new_version.split(".")
+            public = new_version.partition("+")[0]  # only `==` may name a local version
+            new_parts = public.split(".")
             result_parts = new_parts[: len(old_parts)]
             while len(result_parts) < len(old_parts):
                 result_parts.append("0")
-            return f"~={'.'.join(result_parts)}"
+            capped = reach is CapReach.VERSION and not pypi_version_satisfies_specifier(new_version, specifier)
+            return f"~={'.'.join(result_parts)}{f',<={public}' if capped else ''}"
 
-        # Other NARROWED (compound >=x,<y, ==x.*, !=x, <x, etc.) — fall back to exact pin
-        return f"=={new_version}"
+        # Other NARROWED (compound >=x,<y, ==x.*, !=x, <x, etc.)
+        return (widen_pypi_range(specifier, new_version, reach) if specifier else None) or f"=={new_version}"
 
     def warmup_version_requires(self, pairs: list[tuple[str, str]]) -> None:
         """Batch-fetch requires_dist for (package, version) pairs not yet in the cache.

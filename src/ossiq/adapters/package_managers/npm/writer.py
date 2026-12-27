@@ -5,10 +5,10 @@ recommendations persisted as overrides with a record of what OSS IQ wrote.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
-from ossiq.adapters.package_managers.npm.constants import DEP_SECTIONS
+from ossiq.adapters.package_managers.npm.constants import DEP_SECTIONS, PEER_SECTION
 from ossiq.adapters.package_managers.npm.overrides import (
     OverrideRule,
     holds_recorded_value,
@@ -18,40 +18,57 @@ from ossiq.adapters.package_managers.npm.overrides import (
     user_owns_override,
 )
 from ossiq.adapters.package_managers.pnpm.constants import CATALOG_PROTOCOL
+from ossiq.domain.common import CapReach
 from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
+from ossiq.domain.version import split_npm_alias
+from ossiq.solver.range_widening import NPM_CARET_OR_TILDE, widen_npm_range
+from ossiq.solver.version_matchers import npm_version_satisfies_range
 
 
-def relax_spec(original_spec: str, recommended: str, pin_all: bool) -> str:
+def relax_spec(
+    original_spec: str,
+    recommended: str,
+    pin_all: bool,
+    is_peer: bool = False,
+    reach: CapReach = CapReach.LINE,
+) -> str:
     """Return the final specifier for an updated direct dep.
 
-    --pin-all writes the exact recommended version. Otherwise the original operator is kept and
-    its floor bumped to the recommended version; specs without a ^/~ operator pin to exact. npm
-    aliases (npm:pkg@range) are left untouched — bumping the inner constraint is unsupported.
+    --pin-all writes the exact recommended version. Otherwise ^ and ~ keep their operator with the
+    floor bumped to the recommended version, and any other range stays as written or is widened to
+    admit it: pinning it would freeze the package out of later updates. An exact version, a dist-tag
+    and a range that cannot be widened become the exact version. `reach` says where a widened range ends.
+
+    A peer range (`is_peer`) is a promise to the project's own users, so it only ever gains versions:
+    ^17.0.0 becomes ^17.0.0 || ^18.2.0.
     """
     s = original_spec.strip()
-    if s.startswith("npm:"):
-        return original_spec
     if pin_all:
         return recommended
-    if s.startswith("^"):
-        return f"^{recommended}"
-    if s.startswith("~"):
-        return f"~{recommended}"
-    return recommended
+    if NPM_CARET_OR_TILDE.fullmatch(s) and not is_peer:
+        capped = reach is CapReach.VERSION and not npm_version_satisfies_range(recommended, s)
+        return f"{s[0]}{recommended}{f' <={recommended}' if capped else ''}"
+    widened = widen_npm_range(original_spec, recommended, add=is_peer, reach=reach)
+    # Not `or`: an empty specifier admits any version and is kept.
+    return recommended if widened is None else widened
 
 
-def final_spec(current_spec: str, entry: UpdateEntry, pin_all: bool) -> str:
-    """Return the specifier a direct dep is written back with: exact when forced, else relaxed."""
-    if entry.is_forced:
-        return entry.recommended_version
-    return relax_spec(current_spec, entry.recommended_version, pin_all)
+def final_spec(current_spec: str, entry: UpdateEntry, plan: UpdatePlan, is_peer: bool = False) -> str:
+    """Return the specifier a direct dep is written back with: exact when forced, else relaxed.
+
+    An npm alias (`npm:uuid@^7.0.0`) keeps its prefix: without it, the version would name whatever
+    package is published under the alias.
+    """
+    alias, declared = split_npm_alias(current_spec)
+    exact = entry.is_forced or plan.pin_all
+    written = relax_spec(declared, entry.recommended_version, exact, is_peer, plan.cap_reach)
+    return current_spec if written == declared else f"{alias}{written}"
 
 
-def apply_direct_specs(pkg: dict[str, Any], plan: UpdatePlan) -> None:
-    """Write final direct-dep specifiers to pkg in-place.
+def direct_spec_rewrites(pkg: dict[str, Any], plan: UpdatePlan) -> Iterator[tuple[UpdateEntry, str, str, str]]:
+    """Yield (entry, section, name, final specifier) for each declaration in *pkg* that *plan* updates.
 
-    Updated deps get their final_spec; deps not in the plan, and `catalog:` specs, are left
-    untouched.
+    Dependencies that are not in the plan, and `catalog:` specs, are left out.
     """
     # Keyed by the manifest key, which is what this loop iterates. For an npm alias
     # (`uuid-v7: "npm:uuid@^7.0.0"`) the registry name never equals the key, so keying on
@@ -64,7 +81,13 @@ def apply_direct_specs(pkg: dict[str, Any], plan: UpdatePlan) -> None:
             # A catalog entry's range lives in pnpm-workspace.yaml, which pnpm/writer.py writes.
             if entry is None or current_spec.startswith(CATALOG_PROTOCOL):
                 continue
-            pkg[section][name] = final_spec(current_spec, entry, plan.pin_all)
+            yield entry, section, name, final_spec(current_spec, entry, plan, is_peer=section == PEER_SECTION)
+
+
+def apply_direct_specs(pkg: dict[str, Any], plan: UpdatePlan) -> None:
+    """Write final direct-dep specifiers to pkg in-place."""
+    for _, section, name, spec in direct_spec_rewrites(pkg, plan):
+        pkg[section][name] = spec
 
 
 def add_peer_repairs(pkg: dict[str, Any], plan: UpdatePlan) -> None:

@@ -14,13 +14,14 @@ CATEGORIES_OVERRIDDEN = "overridden"
 
 # Production dependencies carry no category.
 PRODUCTION_SECTION = "dependencies"
+PEER_SECTION = "peerDependencies"
 
 # Non-production section name -> the category it tags a dependency with. Iteration order is the
 # lockfile's, which is the order categories accumulate on a node.
 SECTION_CATEGORY: dict[str, str] = {
     "devDependencies": CATEGORIES_DEV,
     "optionalDependencies": CATEGORIES_OPTIONAL,
-    "peerDependencies": CATEGORIES_PEER,
+    PEER_SECTION: CATEGORIES_PEER,
 }
 
 DEP_SECTIONS = (PRODUCTION_SECTION, *SECTION_CATEGORY)

@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import tempfile
 from collections import namedtuple
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,7 +28,7 @@ from ossiq.adapters.package_managers.api_uv import PackageManagerPythonUv
 from ossiq.adapters.package_managers.npm.settings import expand_npm_env
 from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_indexes, pip_release_cutoff
 from ossiq.adapters.package_managers.pypi_logins import pip_keyring_lookup
-from ossiq.domain.common import PypiIndex, RegistryCredential
+from ossiq.domain.common import CapReach, PypiIndex, RegistryCredential
 from ossiq.domain.exceptions import (
     PackageManagerExecutionError,
     PackageManagerLockfileParsingError,
@@ -37,10 +37,11 @@ from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.packages_manager import PIP_CLASSIC, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
 from ossiq.domain.release_cutoff import ReleaseCutoff
-from ossiq.domain.update_plan import UpdatePlan
+from ossiq.domain.update_plan import RangeChange, UpdateEntry, UpdatePlan, group_range_changes
 from ossiq.domain.version import classify_pypi_specifier, normalize_version
 from ossiq.settings import Settings
 from ossiq.solver.pep508 import applicable_requirements
+from ossiq.solver.range_widening import lower_bounds_first
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +205,8 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
     project_path: str
     # requirements.txt is snapshotted and `installed_set` saves what pip has installed, so a step rolls back.
     supports_upgrade_session = True
+    # No lockfile holds the version a step picked, so a wider range would let a fresh install go past it.
+    default_cap_reach = CapReach.VERSION
 
     @staticmethod
     def project_files(project_path: str) -> PipClassicProject:
@@ -502,6 +505,20 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
             has_lockfile=False,
         )
 
+    def direct_spec_rewrites(self, plan: UpdatePlan) -> Iterator[tuple[UpdateEntry, str, str]]:
+        """Yield (entry, declared specifier, final specifier) for each requirement *plan* rewrites."""
+        for entry in plan.direct_entries:
+            new_spec = PackageManagerPythonUv.resolve_direct_specifier(entry, plan.pin_all, plan.cap_reach)
+            if new_spec != entry.version_defined:
+                yield entry, entry.version_defined or "", new_spec or f"=={entry.recommended_version}"
+
+    def range_changes(self, plan: UpdatePlan) -> Mapping[str, tuple[RangeChange, ...]]:
+        """The ranges `execute_update` rewrites in requirements.txt, by entry identity."""
+        return group_range_changes(
+            (entry, lower_bounds_first(declared.split(",")), new_spec)
+            for entry, declared, new_spec in self.direct_spec_rewrites(plan)
+        )
+
     def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
         """Rewrite the direct requirements that have to move, then pip install with the plan as constraints.
 
@@ -514,11 +531,9 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
         """
         manifest_path = Path(plan.project_path) / "requirements.txt"
         original_content = manifest_path.read_text(encoding="utf-8")
-        specs: dict[str, str] = {}
-        for entry in plan.direct_entries:
-            new_spec = PackageManagerPythonUv.resolve_direct_specifier(entry, plan.pin_all)
-            if new_spec != entry.version_defined:
-                specs[normalize_dist_name(entry.package_name)] = new_spec or f"=={entry.recommended_version}"
+        specs = {
+            normalize_dist_name(entry.package_name): new_spec for entry, _, new_spec in self.direct_spec_rewrites(plan)
+        }
         content = "".join(rewrite_requirement(line, specs) for line in original_content.splitlines(keepends=True))
         if content != original_content:
             manifest_path.write_text(content, encoding="utf-8")

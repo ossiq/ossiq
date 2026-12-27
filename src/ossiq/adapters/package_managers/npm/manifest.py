@@ -3,13 +3,21 @@ Reading package.json on its own, for projects with no lockfile: what a dependenc
 becomes a Dependency tree one level deep.
 """
 
+import dataclasses
 from collections import defaultdict
+from collections.abc import Callable
 from typing import Any
 
-from ossiq.adapters.package_managers.npm.constants import MANIFEST_FILE, PRODUCTION_SECTION, SECTION_CATEGORY
-from ossiq.domain.common import ConstraintType
+from ossiq.adapters.package_managers.npm.constants import (
+    DEP_SECTIONS,
+    MANIFEST_FILE,
+    PRODUCTION_SECTION,
+    SECTION_CATEGORY,
+)
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.project import ConstraintSource, Dependency
-from ossiq.domain.version import classify_npm_specifier, normalize_version
+from ossiq.domain.version import classify_npm_specifier, normalize_version, split_npm_alias
+from ossiq.solver.version_matchers import combine_declared_ranges
 
 # Peer before optional: the order `categories` lists them in for a manifest-only project, which
 # differs from the lockfile's (see SECTION_CATEGORY) and is observable in the output.
@@ -23,14 +31,11 @@ def parse_npm_alias(version: str) -> tuple[str | None, str]:
     "npm:lodash@~4.17.0"   -> ("lodash",      "~4.17.0")
     "npm:chalk@4.1.2"      -> ("chalk",        "4.1.2")
     "npm:@scope/pkg@^1.0"  -> ("@scope/pkg",   "^1.0")
+    "npm:chalk"            -> ("chalk",        "")          (any version)
     "^4.18.0"              -> (None,            "^4.18.0")  (not an alias, pass-through)
     """
-    if version.startswith("npm:"):
-        without_prefix = version[4:]  # e.g. "chalk@4.1.2" or "@scope/pkg@^1.0.0"
-        at_idx = without_prefix.rfind("@")
-        if at_idx > 0:  # package name must be non-empty
-            return without_prefix[:at_idx], without_prefix[at_idx + 1 :]
-    return None, version
+    prefix, constraint = split_npm_alias(version)
+    return prefix.removeprefix("npm:").removesuffix("@") or None, constraint
 
 
 def make_manifest_dependency(name: str, version: str, categories: list[str]) -> Dependency:
@@ -76,3 +81,28 @@ def parse_package_json(project_data: dict[str, Any]) -> Dependency:
         optional_dependencies=optional_dependencies,
         constraint_info=ConstraintSource(type=ConstraintType.DECLARED, source_file=MANIFEST_FILE),
     )
+
+
+def declare_across_sections(
+    root: Dependency, project_data: dict[str, Any], resolve: Callable[[str, str], str] | None = None
+) -> None:
+    """Hold each direct dependency package.json declares in several sections to all of them.
+
+    Read from package.json rather than the lockfile: pnpm records no peer range for a package that
+    another section also declares.
+
+    Args:
+        root: The project node; its direct dependencies are updated in place.
+        project_data: The decoded package.json.
+        resolve: Turns (name, specifier) into the range a specifier stands for, for pnpm's `catalog:`.
+    """
+    for name, dep in {**root.dependencies, **root.optional_dependencies}.items():
+        specs = [project_data[section][name] for section in DEP_SECTIONS if name in project_data.get(section, {})]
+        if len(specs) < 2:
+            continue
+        if resolve is not None:
+            specs = [resolve(name, spec) for spec in specs]
+        declared = combine_declared_ranges(specs, dep.version_installed, ProjectPackagesRegistry.NPM)
+        dep.version_constraint_declared = declared
+        if dep.constraint_info.type not in (ConstraintType.OVERRIDE, ConstraintType.ADDITIVE):
+            dep.constraint_info = dataclasses.replace(dep.constraint_info, type=classify_npm_specifier(declared))

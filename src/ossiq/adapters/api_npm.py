@@ -5,7 +5,6 @@ Implementation of Package Registry API client for NPM
 import functools
 import json
 import logging
-import re
 from base64 import b64decode
 from collections.abc import Iterable, Mapping
 from datetime import datetime
@@ -19,10 +18,11 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from ossiq.adapters.api_interfaces import AbstractPackageRegistryApi
+from ossiq.adapters.package_managers.npm.writer import relax_spec
 from ossiq.clients.batch import BatchClient
 from ossiq.clients.client_npm import NpmBatchStrategy
 from ossiq.clients.common import PrefixAuth, credential_for, make_session
-from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry, RegistryCredential, RegistryStatus
+from ossiq.domain.common import CapReach, ConstraintType, ProjectPackagesRegistry, RegistryCredential, RegistryStatus
 from ossiq.domain.diagnostics import SourceFetch
 from ossiq.domain.exceptions import UnknownPackageVersion
 from ossiq.domain.package import Package
@@ -41,6 +41,7 @@ from ossiq.domain.version import (
     PeerDependency,
     VersionsDifference,
     create_version_difference_no_diff,
+    split_npm_alias,
 )
 from ossiq.settings import Settings
 from ossiq.timeutil import parse_iso_datetime
@@ -50,8 +51,6 @@ logger = logging.getLogger(__name__)
 NPM_REGISTRY_FRONT = "https://www.npmjs.com"
 NPM_INSTALL_LIFECYCLE_SCRIPTS = ("preinstall", "install", "postinstall")
 NPM_REGISTRY_KEYS_FILE = "npm_registry_keys.json"
-
-NPM_BARE_SEMVER = re.compile(r"^v?\d+(\.\d+){0,2}([.-][a-zA-Z0-9_]+)*$")
 
 # `exports` is untrusted registry JSON (anyone can publish a package.json), so the walk over it is
 # bounded rather than trusting the blob to be shallow and small.
@@ -477,6 +476,7 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
             deprecation_message=npm_deprecation_message(latest_details),
             is_unpublished="unpublished" in data.get("time", {}),
             maintainers_count=len(maintainers) or None,
+            dist_tags=data.get("dist-tags"),
         )
 
     def fetch_downloads_recent(self, package_name: str) -> int | None:
@@ -619,42 +619,17 @@ class PackageRegistryApiNpm(AbstractPackageRegistryApi):
         specifier: str | None,
         new_version: str,
         constraint_type: ConstraintType | None = None,
+        reach: CapReach = CapReach.LINE,
     ) -> str:
-        """Rewrite an npm version specifier for an updated package version.
+        """Rewrite an npm version specifier for an updated package version, as an upgrade step writes it.
 
-        Returns the rewritten specifier. When the return value equals the input specifier,
-        callers should skip package.json edits (the current range already satisfies the
-        new version).
-
-        ^ (caret): compatible within major — same major returns unchanged, new major → ^M.0.0.
-        ~ (tilde): compatible within minor — always rewrites to ~M.N.0 of new_version.
-        bare semver: exact pin — returns new_version bare.
-        Complex / wildcard / file: / git+: falls back to exact new_version.
+        The rules are relax_spec's, applied to the range inside an `npm:` alias. No specifier gives the exact version.
         """
-
         if not specifier:
             return new_version
-
-        s = specifier.strip()
-
-        if s.startswith("^"):
-            old_major = s[1:].split(".")[0]
-            new_parts = new_version.split(".")
-            new_major = new_parts[0]
-            if new_major == old_major:
-                return specifier  # already within range — caller skips package.json edit
-            return f"^{new_major}.0.0"
-
-        if s.startswith("~"):
-            new_parts = new_version.split(".")
-            new_major = new_parts[0]
-            new_minor = new_parts[1] if len(new_parts) > 1 else "0"
-            return f"~{new_major}.{new_minor}.0"
-
-        if NPM_BARE_SEMVER.fullmatch(s):
-            return new_version  # PINNED bare semver
-
-        return new_version  # complex specifier — range, file:, git+, workspace:, etc.
+        alias, declared = split_npm_alias(specifier)
+        rewritten = relax_spec(declared, new_version, pin_all=False, reach=reach)
+        return specifier if rewritten == declared else f"{alias}{rewritten}"
 
     def package_version_requires(self, package_name: str, version: str) -> dict[str, str]:
         """Return {dep_name: version_range} for a specific published version.

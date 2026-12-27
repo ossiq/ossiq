@@ -7,13 +7,13 @@ one definition of a plan.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from ossiq.domain.common import ConstraintType
+from ossiq.domain.common import CapReach, ConstraintType
 from ossiq.domain.cve import Severity
 from ossiq.domain.holds import CutoffHeldFix, OverrideHold, PassOrdering, PeerHold, RejectionDetail
 from ossiq.domain.naming import display_package_name
@@ -148,6 +148,27 @@ class RecommendationReason:
 
 
 @dataclass(frozen=True)
+class RangeChange:
+    """One declared range an update rewrites, as the manifest says it before and after."""
+
+    declared: str
+    """Empty when the manifest gives the package no range."""
+    written: str
+
+
+def group_range_changes(rewrites: Iterable[tuple[UpdateEntry, str, str]]) -> dict[str, tuple[RangeChange, ...]]:
+    """Collect (entry, declared, written) rewrites by the entry's `identity`.
+
+    Sections that say the same count once; a rewrite that leaves the range as it was does not count.
+    """
+    changes: dict[str, dict[RangeChange, None]] = {}
+    for entry, declared, written in rewrites:
+        if written != declared:
+            changes.setdefault(entry.identity, {})[RangeChange(declared, written)] = None
+    return {identity: tuple(found) for identity, found in changes.items()}
+
+
+@dataclass(frozen=True)
 class UpdateEntry:
     """A single package recommended for update by the solver."""
 
@@ -209,6 +230,9 @@ class UpdateEntry:
     override_key: str | None = None
     # npm only: the 1-based pass this entry belongs to, set by assign_install_passes; steps are queued in its order.
     install_pass: int = 1
+    # What applying the plan writes over the declared ranges, from the package manager's own `range_changes`;
+    # empty for a transitive entry and for a move the declared range already admits.
+    range_changes: tuple[RangeChange, ...] = ()
 
     @property
     def move_key(self) -> str:
@@ -250,6 +274,8 @@ class UpdatePlan:
     direct_entries: list[UpdateEntry]
     transitive_entries: list[UpdateEntry]
     pin_all: bool = False
+    # How far a widened range's cap rises, from the project's config or the package manager's default.
+    cap_reach: CapReach = CapReach.LINE
     installed_versions: dict[str, str] = field(default_factory=dict)
     # Recommendations withheld because the target version is younger than the cooldown period.
     held_for_cooldown: list[UpdateEntry] = field(default_factory=list)
@@ -295,6 +321,9 @@ class UpdatePlan:
     unneeded_overrides: tuple[str, ...] = ()
     # Advisories that still affect the tree after the plan, so it never reads as having fixed everything.
     open_cves: list[OpenCve] = field(default_factory=list)
+    # pnpm only: the dist-tags the first step replaces by the installed version, for packages the plan does not
+    # move, by the name each is declared under.
+    pinned_tags: dict[str, tuple[RangeChange, ...]] = field(default_factory=dict)
 
     @property
     def all_entries(self) -> list[UpdateEntry]:

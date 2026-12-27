@@ -31,6 +31,7 @@ from ossiq.adapters.package_managers.npm.settings import (
 from ossiq.adapters.package_managers.npm.writer import (
     add_peer_repairs,
     apply_direct_specs,
+    direct_spec_rewrites,
     write_transitive_overrides,
 )
 from ossiq.adapters.package_managers.utils import find_lockfile_parser
@@ -39,7 +40,7 @@ from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManager
 from ossiq.domain.packages_manager import NPM, PackageManagerType
 from ossiq.domain.project import Dependency, Project
 from ossiq.domain.release_cutoff import ReleaseCutoff
-from ossiq.domain.update_plan import UpdatePlan
+from ossiq.domain.update_plan import RangeChange, UpdatePlan, group_range_changes
 from ossiq.settings import Settings
 
 
@@ -179,6 +180,7 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
             parse_lockfile = self.get_lockfile_parser(lockfile_data.get("lockfileVersion"))
             ossiq_overrides: dict[str, str] = project_data.get("ossiq:metadata", {}).get("overrides", {})
             dependency_tree = parse_lockfile(lockfile_data, ossiq_overrides, project_data.get("overrides"))
+            manifest.declare_across_sections(dependency_tree, project_data)
 
         return Project(
             package_manager_type=self.package_manager_type,
@@ -261,6 +263,13 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         if cutoff is None or cutoff.exception_setting is None:
             return []
         return release_age_exclude_args(npm_config_layers(Path(self.project_path), os.environ), forced)
+
+    def range_changes(self, plan: UpdatePlan) -> Mapping[str, tuple[RangeChange, ...]]:
+        """The ranges `execute_update` rewrites in package.json, by entry identity."""
+        pkg = json.loads((Path(plan.project_path) / MANIFEST_FILE).read_text(encoding="utf-8"))
+        return group_range_changes(
+            (entry, pkg[section][name], spec) for entry, section, name, spec in direct_spec_rewrites(pkg, plan)
+        )
 
     def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
         """Apply manifest changes, then npm install. Restores package.json and the lockfile on failure.

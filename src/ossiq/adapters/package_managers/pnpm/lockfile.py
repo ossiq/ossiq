@@ -108,6 +108,16 @@ def registry_parents(lockfile: dict[str, Any]) -> list[NodeKey]:
     return list(dict.fromkeys(parents))
 
 
+def root_versions(lockfile: dict[str, Any]) -> dict[str, str]:
+    """The version installed for each dependency the root declares, by the name it is declared under."""
+    importer = (lockfile.get("importers") or {}).get(ROOT_IMPORTER) or {}
+    return {
+        name: strip_peer_suffix(item["version"])
+        for section in IMPORTER_SECTION_CATEGORY
+        for name, item in (importer.get(section) or {}).items()
+    }
+
+
 def installed_copies(lockfile: dict[str, Any]) -> set[NodeKey]:
     """Every (name, version) the lockfile installs, with the peer variants of one version folded together."""
     packages = lockfile.get("packages") or {}

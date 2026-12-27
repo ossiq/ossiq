@@ -5,13 +5,15 @@ Support of UV package manager
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import subprocess
 import tomllib
 from collections import defaultdict, namedtuple
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from packaging.requirements import InvalidRequirement, Requirement
 
@@ -50,14 +52,17 @@ from ossiq.adapters.package_managers.uv.writer import (
     upsert_uv_override_dependencies,
 )
 from ossiq.clients.client_pypi import PYPI_SIMPLE
-from ossiq.domain.common import ConstraintType, RegistryCredential
+from ossiq.domain.common import CapReach, ConstraintType, ProjectPackagesRegistry, RegistryCredential
 from ossiq.domain.exceptions import PackageManagerExecutionError, PackageManagerLockfileParsingError
 from ossiq.domain.naming import normalize_dist_name
 from ossiq.domain.packages_manager import UV, PackageManagerType
 from ossiq.domain.project import ConstraintSource, Dependency, Project
 from ossiq.domain.release_cutoff import ReleaseCutoff
-from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
+from ossiq.domain.update_plan import RangeChange, UpdateEntry, UpdatePlan, group_range_changes
+from ossiq.domain.version import classify_pypi_specifier
 from ossiq.settings import Settings
+from ossiq.solver.range_widening import lower_bounds_first
+from ossiq.solver.version_matchers import version_satisfies_constraint
 
 UvProject = namedtuple("UvProject", ["manifest", "lockfile"])
 
@@ -337,7 +342,7 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
         )
 
     @staticmethod
-    def resolve_direct_specifier(entry: UpdateEntry, pin_all: bool) -> str | None:
+    def resolve_direct_specifier(entry: UpdateEntry, pin_all: bool, reach: CapReach = CapReach.LINE) -> str | None:
         """Return the new specifier string to write into pyproject.toml, or the original when lockfile-only.
 
         When the return value equals entry.version_defined, no pyproject.toml edit is needed —
@@ -347,7 +352,53 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
         if entry.is_forced or pin_all:
             return f"=={entry.recommended_version}"
         return PackageRegistryApiPypi.rewrite_specifier(
-            entry.version_defined, entry.recommended_version, entry.constraint_type
+            entry.version_defined, entry.recommended_version, entry.constraint_type, reach
+        )
+
+    def direct_spec_rewrites(
+        self, parsed: dict[str, Any], plan: UpdatePlan
+    ) -> Iterator[tuple[UpdateEntry, str, str, str]]:
+        """Yield (entry, dependency string, its specifier, final specifier) for each string *plan* rewrites.
+
+        Args:
+            parsed: The decoded pyproject.toml.
+            plan: The plan whose direct entries are written.
+        """
+        dependency_strings_by_name: dict[str, list[str]] = defaultdict(list)
+        for dep_str in direct_dependency_strings(parsed):
+            try:
+                req = Requirement(dep_str)
+            except InvalidRequirement:
+                continue
+            dependency_strings_by_name[normalize_dist_name(req.name)].append(dep_str)
+
+        for entry in plan.direct_entries:
+            declared = dependency_strings_by_name.get(normalize_dist_name(entry.package_name), [])
+            # One that excludes the installed version is another fork's (a marker or a conflicting group).
+            declared = [
+                dep_str
+                for dep_str in declared
+                if version_satisfies_constraint(
+                    entry.current_version, str(Requirement(dep_str).specifier), ProjectPackagesRegistry.PYPI
+                )
+            ] or declared
+            for dep_str in declared:
+                specifier = str(Requirement(dep_str).specifier) or None
+                # Each section is rewritten by what it says itself, not by what they admit together.
+                constraint_type = entry.constraint_type
+                if constraint_type not in (ConstraintType.OVERRIDE, ConstraintType.ADDITIVE):
+                    constraint_type = classify_pypi_specifier(specifier)
+                own = dataclasses.replace(entry, version_defined=specifier, constraint_type=constraint_type)
+                new_spec = self.resolve_direct_specifier(own, plan.pin_all, plan.cap_reach)
+                if new_spec and new_spec != specifier:
+                    yield entry, dep_str, specifier or "", new_spec
+
+    def range_changes(self, plan: UpdatePlan) -> Mapping[str, tuple[RangeChange, ...]]:
+        """The ranges `execute_update` rewrites in pyproject.toml, by entry identity."""
+        parsed = tomllib.loads((Path(plan.project_path) / "pyproject.toml").read_text(encoding="utf-8"))
+        return group_range_changes(
+            (entry, lower_bounds_first(specifier.split(",")), new_spec)
+            for entry, _, specifier, new_spec in self.direct_spec_rewrites(parsed, plan)
         )
 
     def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
@@ -370,23 +421,14 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
         except tomllib.TOMLDecodeError as exc:
             raise PackageManagerExecutionError(f"pyproject.toml is not valid TOML: {exc}") from exc
 
-        dependency_strings_by_name: dict[str, list[str]] = defaultdict(list)
-        for dep_str in direct_dependency_strings(parsed):
-            try:
-                req = Requirement(dep_str)
-            except InvalidRequirement:
-                continue
-            dependency_strings_by_name[normalize_dist_name(req.name)].append(dep_str)
-
         content = original_content
-        for entry in plan.direct_entries:
-            new_spec = self.resolve_direct_specifier(entry, plan.pin_all)
-            if new_spec != entry.version_defined:
-                spec_to_write = new_spec or f"=={entry.recommended_version}"
-                for original_dep_str in dependency_strings_by_name.get(normalize_dist_name(entry.package_name), []):
-                    content = content.replace(
-                        f'"{original_dep_str}"', f'"{replace_specifier(original_dep_str, spec_to_write)}"', 1
-                    )
+        for _, dep_str, _, new_spec in self.direct_spec_rewrites(parsed, plan):
+            rewritten = replace_specifier(dep_str, new_spec)
+            # TOML escapes a "basic" string the way JSON does, and takes a 'literal' one as written.
+            if (basic := json.dumps(dep_str)) in content:
+                content = content.replace(basic, json.dumps(rewritten), 1)
+            else:
+                content = content.replace(f"'{dep_str}'", f"'{rewritten}'", 1)
 
         forced_transitive = {
             entry.package_name: entry.recommended_version for entry in plan.transitive_entries if entry.is_forced

@@ -10,18 +10,24 @@ from __future__ import annotations
 
 import copy
 import io
-from collections.abc import Mapping, MutableMapping, Sequence
+import re
+from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 from typing import Any
 
 from ruamel.yaml import YAML, YAMLError
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from ossiq.adapters.package_managers.npm.constants import DEP_SECTIONS
+from ossiq.adapters.package_managers.npm.constants import DEP_SECTIONS, PEER_SECTION
 from ossiq.adapters.package_managers.npm.writer import final_spec, write_transitive_overrides
 from ossiq.adapters.package_managers.pnpm.constants import CATALOG_PROTOCOL, DEFAULT_CATALOG, EXCLUDE_KEY
 from ossiq.adapters.package_managers.pnpm.overrides import parse_pnpm_override_rules
+from ossiq.domain.common import ProjectPackagesRegistry
 from ossiq.domain.exceptions import PackageManagerExecutionError
-from ossiq.domain.update_plan import UpdatePlan
+from ossiq.domain.update_plan import UpdateEntry, UpdatePlan
+from ossiq.solver.version_matchers import is_version_range
+
+# A tag is a bare word: a path, a URL, `owner/repo` and every protocol hold a `/` or a `:`.
+DIST_TAG = re.compile(r"[A-Za-z][\w.-]*")
 
 
 def round_trip_yaml() -> YAML:
@@ -121,16 +127,13 @@ def find_catalog(workspace: CommentedMap, name: str) -> MutableMapping[str, Any]
     return found if isinstance(found, dict) else {}
 
 
-def write_catalog_specs(pkg: dict[str, Any], workspace: CommentedMap, plan: UpdatePlan) -> None:
-    """Write the final range of each updated `catalog:` dependency into its catalog entry.
+def catalog_spec_rewrites(
+    pkg: dict[str, Any], workspace: CommentedMap, plan: UpdatePlan
+) -> Iterator[tuple[UpdateEntry, MutableMapping[str, Any], str, str]]:
+    """Yield (entry, catalog, name, final range) for each `catalog:` dependency in *pkg* that *plan* updates.
 
     A catalog or entry the workspace does not have is skipped: `pnpm install` names the missing
     entry itself, and the caller restores the project.
-
-    Args:
-        pkg: The decoded package.json, which says which dependencies use a catalog.
-        workspace: The mapping from load_workspace, edited in place.
-        plan: The plan whose direct entries are written.
     """
     direct_entries = {entry.identity: entry for entry in plan.direct_entries}
     for section in DEP_SECTIONS:
@@ -141,8 +144,22 @@ def write_catalog_specs(pkg: dict[str, Any], workspace: CommentedMap, plan: Upda
             catalog = find_catalog(workspace, spec.removeprefix(CATALOG_PROTOCOL) or DEFAULT_CATALOG)
             current = catalog.get(name)
             if isinstance(current, str):
-                # type(current) keeps a quoted value quoted.
-                catalog[name] = type(current)(final_spec(current, entry, plan.pin_all))
+                # Judged by peerDependencies and not by this section: a dev dependency can share the entry.
+                is_peer = pkg.get(PEER_SECTION, {}).get(name) == spec
+                yield entry, catalog, name, final_spec(current, entry, plan, is_peer)
+
+
+def write_catalog_specs(pkg: dict[str, Any], workspace: CommentedMap, plan: UpdatePlan) -> None:
+    """Write the final range of each updated `catalog:` dependency into its catalog entry.
+
+    Args:
+        pkg: The decoded package.json, which says which dependencies use a catalog.
+        workspace: The mapping from load_workspace, edited in place.
+        plan: The plan whose direct entries are written.
+    """
+    for _, catalog, name, spec in catalog_spec_rewrites(pkg, workspace, plan):
+        # The type of the current value keeps a quoted one quoted.
+        catalog[name] = type(catalog[name])(spec)
 
 
 def write_workspace_overrides(pkg: dict[str, Any], workspace: CommentedMap, plan: UpdatePlan) -> None:
@@ -215,8 +232,47 @@ def write_release_age_exclusions(workspace: CommentedMap, entries: Sequence[str]
         append_entry(workspace, EXCLUDE_KEY, CommentedSeq(missing))
 
 
+def is_dist_tag(spec: str) -> bool:
+    """Whether *spec* names a release by tag (`latest`, `next`): not a range, a path, a URL or a protocol."""
+    # shortcut: the tag of an alias (`npm:pkg@latest`) is left alone; handle it if one turns up.
+    return DIST_TAG.fullmatch(spec) is not None and not is_version_range(spec, ProjectPackagesRegistry.NPM)
+
+
+def tag_pins(
+    pkg: dict[str, Any], workspace: CommentedMap, locked: Mapping[str, str]
+) -> Iterator[tuple[MutableMapping[str, Any], str, str]]:
+    """Yield (holder, name, locked version) for each dependency declared with a dist-tag.
+
+    pnpm resolves a tag afresh whenever it relocks, so any install would move that package too.
+
+    Args:
+        pkg: The decoded package.json; a section of it is the holder of a tag written there.
+        workspace: The mapping from load_workspace; a catalog of it is the holder of a tag written there.
+        locked: The installed version of each root dependency, from `root_versions`.
+    """
+    for section in DEP_SECTIONS:
+        for name, spec in pkg.get(section, {}).items():
+            holder = pkg[section]
+            if spec.startswith(CATALOG_PROTOCOL):
+                holder = find_catalog(workspace, spec.removeprefix(CATALOG_PROTOCOL) or DEFAULT_CATALOG)
+            current = holder.get(name)
+            if name in locked and isinstance(current, str) and is_dist_tag(current):
+                yield holder, name, locked[name]
+
+
+def pin_tags(pkg: dict[str, Any], workspace: CommentedMap, locked: Mapping[str, str]) -> None:
+    """Replace each dist-tag by the version the lockfile holds for it, in *pkg* and *workspace*; see tag_pins."""
+    for holder, name, version in tag_pins(pkg, workspace, locked):
+        # The type of the current value keeps a quoted one quoted.
+        holder[name] = type(holder[name])(version)
+
+
 def edit_workspace(
-    text: str | None, pkg: dict[str, Any], plan: UpdatePlan, exclusions: Sequence[str] = ()
+    text: str | None,
+    pkg: dict[str, Any],
+    plan: UpdatePlan,
+    exclusions: Sequence[str] = (),
+    locked: Mapping[str, str] | None = None,
 ) -> str | None:
     """Apply a plan's catalog and override changes to the text of pnpm-workspace.yaml.
 
@@ -225,6 +281,7 @@ def edit_workspace(
         pkg: The decoded package.json; its ownership record is updated in place.
         plan: The plan to write.
         exclusions: `name@version` entries to add to `minimumReleaseAgeExclude`.
+        locked: The installed versions, to pin any dist-tag to; see pin_tags.
 
     Returns:
         The new text, or None when the plan changes nothing there, so an untouched file is never
@@ -235,25 +292,31 @@ def edit_workspace(
     """
     workspace, pristine = load_workspace(text), load_workspace(text)
     write_catalog_specs(pkg, workspace, plan)
+    pin_tags(pkg, workspace, locked or {})
     write_workspace_overrides(pkg, workspace, plan)
     write_release_age_exclusions(workspace, exclusions)
     return dump_workspace(workspace) if workspace != pristine else None
 
 
-def edit_exclusions(text: str | None, entries: Sequence[str]) -> str | None:
-    """Add `minimumReleaseAgeExclude` entries to the text of pnpm-workspace.yaml.
+def edit_for_add(
+    text: str | None, pkg: dict[str, Any], entries: Sequence[str], locked: Mapping[str, str]
+) -> str | None:
+    """Prepare the project for `pnpm add`: pin dist-tags and add `minimumReleaseAgeExclude` entries.
 
     Args:
-        text: The file's text; None when there is no file.
-        entries: The `name@version` strings to add.
+        text: The text of pnpm-workspace.yaml; None when there is no file.
+        pkg: The decoded package.json, edited in place; see pin_tags.
+        entries: The `name@version` strings to exclude from the release age.
+        locked: The installed version of each root dependency.
 
     Returns:
-        The new text, or None when every entry is already covered, so an untouched file is never
-        rewritten and a missing one never created.
+        The new text of pnpm-workspace.yaml, or None when nothing there changes, so an untouched file
+        is never rewritten and a missing one never created.
 
     Raises:
         PackageManagerExecutionError: The file cannot be edited (see load_workspace).
     """
     workspace, pristine = load_workspace(text), load_workspace(text)
+    pin_tags(pkg, workspace, locked)
     write_release_age_exclusions(workspace, entries)
     return dump_workspace(workspace) if workspace != pristine else None

@@ -33,7 +33,7 @@ from ossiq.adapters.package_managers.npm.settings import (
     read_npmrc,
     registry_from_npm_layers,
 )
-from ossiq.adapters.package_managers.npm.writer import add_peer_repairs, apply_direct_specs
+from ossiq.adapters.package_managers.npm.writer import add_peer_repairs, apply_direct_specs, direct_spec_rewrites
 from ossiq.adapters.package_managers.pnpm.constants import WORKSPACE_FILE
 from ossiq.adapters.package_managers.pnpm.lockfile import (
     DeclaredRanges,
@@ -41,6 +41,7 @@ from ossiq.adapters.package_managers.pnpm.lockfile import (
     installed_copies,
     load_lockfile,
     registry_parents,
+    root_versions,
 )
 from ossiq.adapters.package_managers.pnpm.settings import (
     InstallCooldown,
@@ -48,7 +49,13 @@ from ossiq.adapters.package_managers.pnpm.settings import (
     pnpm_settings_layers,
     release_cutoff_from_pnpm_settings,
 )
-from ossiq.adapters.package_managers.pnpm.writer import edit_exclusions, edit_workspace, load_workspace
+from ossiq.adapters.package_managers.pnpm.writer import (
+    catalog_spec_rewrites,
+    edit_for_add,
+    edit_workspace,
+    load_workspace,
+    tag_pins,
+)
 from ossiq.adapters.package_managers.utils import find_lockfile_parser
 from ossiq.domain.common import RegistryCredential
 from ossiq.domain.exceptions import (
@@ -60,7 +67,7 @@ from ossiq.domain.exceptions import (
 from ossiq.domain.packages_manager import PNPM, PNPM_LOCKFILE, PackageManagerType
 from ossiq.domain.project import Dependency, Project
 from ossiq.domain.release_cutoff import ReleaseCutoff
-from ossiq.domain.update_plan import UpdatePlan
+from ossiq.domain.update_plan import RangeChange, UpdatePlan, group_range_changes
 from ossiq.settings import Settings
 from ossiq.tree.builder import NodeKey
 
@@ -144,6 +151,12 @@ def fetch_publish_dates(
         logger.debug("pnpm: some publish dates are unavailable: %s", exc)
     times = {key: registry.package_version_published(*key) for key in wanted}
     return {key: at for key, at in times.items() if at is not None}
+
+
+def locked_versions(root: Path) -> dict[str, str]:
+    """The installed version of each root dependency; empty for a project not locked yet."""
+    lockfile = root / PNPM_LOCKFILE.name
+    return root_versions(load_lockfile(lockfile.read_text(encoding="utf-8"))) if lockfile.exists() else {}
 
 
 def declared_package_manager(project_data: dict) -> str | None:
@@ -344,6 +357,8 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
         builder = PnpmTreeBuilderV9(lockfile_data, root, declared_ranges)
         ossiq_overrides: dict[str, str] = project_data.get("ossiq:metadata", {}).get("overrides", {})
         dependency_tree = builder.build_graph(project_name, ossiq_overrides)
+        if dependency_tree:
+            manifest.declare_across_sections(dependency_tree, project_data, builder.resolve_catalog)
         self.unneeded_overrides = builder.unneeded_overrides
 
         # No dependencies - no analysis, something wrong
@@ -423,6 +438,26 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
             now=datetime.now(UTC),
         )
 
+    def range_changes(self, plan: UpdatePlan) -> Mapping[str, tuple[RangeChange, ...]]:
+        """The ranges `execute_update` rewrites in package.json and in pnpm-workspace.yaml, by entry identity."""
+        root = Path(plan.project_path)
+        pkg = json.loads((root / MANIFEST_FILE).read_text(encoding="utf-8"))
+        workspace_path = root / WORKSPACE_FILE
+        workspace = load_workspace(workspace_path.read_text(encoding="utf-8") if workspace_path.exists() else None)
+        changes = group_range_changes(
+            [
+                *((entry, pkg[section][name], spec) for entry, section, name, spec in direct_spec_rewrites(pkg, plan)),
+                *((entry, held[name], spec) for entry, held, name, spec in catalog_spec_rewrites(pkg, workspace, plan)),
+            ]
+        )
+        # Every step pins the tags, whatever it moves; a plan with no step writes nothing.
+        if plan.all_entries or plan.peer_repairs or plan.unneeded_overrides:
+            moved = {entry.identity for entry in plan.direct_entries}
+            for holder, name, version in tag_pins(pkg, workspace, locked_versions(root)):
+                if name not in moved:
+                    changes[name] = (RangeChange(holder[name], version),)
+        return changes
+
     def execute_update(self, plan: UpdatePlan, lock_only: bool = False) -> None:
         """Write the plan into package.json and pnpm-workspace.yaml, then `pnpm install`.
 
@@ -454,6 +489,7 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
         original_workspace = workspace_path.read_text(encoding="utf-8") if workspace_path.exists() else None
         load_workspace(original_workspace)  # a file that cannot be edited fails here, before any write
 
+        locked = locked_versions(root)
         with restore_on_failure(root):
             picks = {(entry.package_name, entry.recommended_version) for entry in plan.all_entries}
             forced = {(e.package_name, e.recommended_version) for e in plan.all_entries if e.is_forced}
@@ -465,7 +501,7 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
                 pkg = json.loads(original_manifest)
                 apply_direct_specs(pkg, written)
                 add_peer_repairs(pkg, written)
-                workspace_text = edit_workspace(original_workspace, pkg, written, exclusions)
+                workspace_text = edit_workspace(original_workspace, pkg, written, exclusions, locked)
                 return json.dumps(pkg, indent=2) + "\n", workspace_text
 
             def write(files: tuple[str, str | None]) -> None:
@@ -508,12 +544,17 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
         cooldown = self.cooldown_for_install(self.settings.cooldown_period, picks)
         root = Path(self.project_path)
         with restore_on_failure(root):
-            if cooldown and cooldown.exclusions:
-                workspace_path = root / WORKSPACE_FILE
-                original = workspace_path.read_text(encoding="utf-8") if workspace_path.exists() else None
-                workspace_text = edit_exclusions(original, cooldown.exclusions)
-                if workspace_text is not None:
-                    workspace_path.write_text(workspace_text, encoding="utf-8")
+            workspace_path = root / WORKSPACE_FILE
+            original = workspace_path.read_text(encoding="utf-8") if workspace_path.exists() else None
+            manifest_path = root / MANIFEST_FILE
+            pkg = json.loads(manifest_path.read_text(encoding="utf-8"))
+            declared = json.dumps(pkg)
+            exclusions = cooldown.exclusions if cooldown else ()
+            workspace_text = edit_for_add(original, pkg, exclusions, locked_versions(root))
+            if workspace_text is not None:
+                workspace_path.write_text(workspace_text, encoding="utf-8")
+            if json.dumps(pkg) != declared:
+                manifest_path.write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
             run_pnpm(self.project_path, "add", spec, env=cooldown.environ if cooldown else None)
         return 0
 
