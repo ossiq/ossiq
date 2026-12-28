@@ -37,7 +37,8 @@ NPM_PACKAGE = "@ossiq/cli"
 HOOK_MATCHER = "Bash|Edit|Write"
 # Every OSS IQ hook entry holds this, however the command in front of it is spelled.
 HOOK_MARKER = " hook --agent "
-HOOK_TIMEOUT_SECONDS = 10
+# The check is instant, but a first `uvx` or `npx` run downloads ossiq, and Codex lets a timed-out call through.
+HOOK_TIMEOUT_SECONDS = 60
 CLAUDE_MCP_REMOVE = ("claude", "mcp", "remove", "--scope", "user", "ossiq")
 CODEX_MCP_REMOVE = ("codex", "mcp", "remove", "ossiq")
 
@@ -490,7 +491,13 @@ def merge_hook_config(path: Path, matcher: str, command: str) -> None:
     config = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     groups = config.setdefault("hooks", {}).setdefault("PreToolUse", [])
     strip_hook_entries(groups)
-    entry = {"type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECONDS}
+    entry = {
+        "type": "command",
+        "command": command,
+        "timeout": HOOK_TIMEOUT_SECONDS,
+        # Codex's /hooks list has no other name for a hook: without this it reads "Unnamed hook".
+        "statusMessage": "OSS IQ dependency check",
+    }
     groups.append({"matcher": matcher, "hooks": [entry]})
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")

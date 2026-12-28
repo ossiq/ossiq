@@ -552,6 +552,7 @@ def test_install_hooks_registers_each_agent_once_and_keeps_other_hooks(tmp_path)
     assert [h["command"] for group in codex["hooks"]["PreToolUse"] for h in group["hooks"]] == [
         "ossiq hook --agent codex"
     ]
+    assert codex["hooks"]["PreToolUse"][0]["hooks"][0]["statusMessage"] == "OSS IQ dependency check"
     copilot = json.loads((tmp_path / ".github" / "hooks" / "ossiq.json").read_text())
     assert copilot["hooks"]["preToolUse"][0]["bash"] == "ossiq hook --agent copilot"
     assert "/hooks" in result.output
