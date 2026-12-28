@@ -22,6 +22,8 @@ class UpgradeEnv:
     settings: Settings
     plan: Callable[[PlanOptions], Planned]
     on_line: Callable[[str], None] | None = None
-    """Receives the test command's output as it arrives."""
+    """Receives a line as an install starts, the test command line, and its output when it fails."""
+    live: bool = False
+    """`--verbose`: send the test command's output as it arrives."""
     fetch_changelog: ChangelogFetcher | None = None
     """Looks up changelogs; None leaves them out of previews and makes `changelog` show nothing."""

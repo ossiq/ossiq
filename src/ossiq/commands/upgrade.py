@@ -92,7 +92,11 @@ def make_env(settings: Settings, output_format: Literal["console", "agent"]) -> 
     )
     if output_format == "agent":
         return UpgradeEnv(
-            settings=settings, plan=lambda options: plan_project(settings, options), fetch_changelog=fetch_changelog
+            settings=settings,
+            plan=lambda options: plan_project(settings, options),
+            on_line=(lambda line: typer.echo(f"    {line}", err=True)) if settings.verbose else None,
+            fetch_changelog=fetch_changelog,
+            live=settings.verbose,
         )
 
     def plan(options: PlanOptions) -> Planned:
@@ -100,7 +104,11 @@ def make_env(settings: Settings, output_format: Literal["console", "agent"]) -> 
             return plan_project(settings, options, progress)
 
     return UpgradeEnv(
-        settings=settings, plan=plan, on_line=lambda line: typer.echo(f"    {line}"), fetch_changelog=fetch_changelog
+        settings=settings,
+        plan=plan,
+        on_line=lambda line: typer.echo(f"    {line}"),
+        fetch_changelog=fetch_changelog,
+        live=settings.verbose,
     )
 
 
@@ -306,7 +314,10 @@ def command_upgrade_start(
 
 def announce_step(step: UpgradeStep) -> None:
     """Say which step `upgrade all` has reached, and how each one ended; on stderr, as progress is."""
-    Console(stderr=True, highlight=False).print(step_line(step, is_current=step.status is StepStatus.PENDING))
+    console = Console(stderr=True, highlight=False)
+    console.print(step_line(step, is_current=step.status is StepStatus.PENDING))
+    for line in (step.note or "").splitlines()[1:]:
+        console.print(f"      {line}", markup=False, soft_wrap=True)
 
 
 def confirm_run(session: UpgradeSession) -> bool:

@@ -70,8 +70,8 @@ def run_step(
 
     refusal = install_step(root, session, fresh, planned)
     if refusal is not None:
-        return settle(fresh, StepStatus.SKIPPED, f"install refused: {str(refusal).splitlines()[0]}")
-    run = run_command(session.test_command, root, env.on_line) if session.test_command else None
+        return settle(fresh, StepStatus.SKIPPED, f"install refused: {refusal}")
+    run = run_command(session.test_command, root, env.on_line, live=env.live) if session.test_command else None
     if run is not None and run.exit_code != 0:
         undo_step(root, session, fresh, sources.packages_manager)
         return settle(fresh, StepStatus.SKIPPED, f"tests failed (exit {run.exit_code}); rolled back", run)

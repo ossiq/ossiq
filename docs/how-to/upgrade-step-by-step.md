@@ -136,6 +136,10 @@ available" with the web link, and you can still install it.
    OSS IQ plans again first. If a newer release appeared since the preview, it shows the new
    versions and exits with status 3. It never installs versions you haven't seen.
 
+   OSS IQ keeps the output of your package manager and your tests off the screen unless they fail. It
+   prints the test command when the command starts. The test command gets no keyboard input, so use one
+   that runs without asking, not a watch mode. Add `--verbose` to see all output as it arrives.
+
 2. Check the result:
 
    ```text
@@ -340,9 +344,9 @@ Each step ends with a status, and a skipped step has a note that says why:
 |---|---|
 | The tests pass | `COMPLETED` |
 | The tests fail | Rolled back and `SKIPPED`: "tests failed (exit 1); rolled back" |
-| The package manager refuses the install | Rolled back and `SKIPPED`: "install refused: ..." |
+| The package manager refuses the install | Rolled back and `SKIPPED`: "install refused: ...", with the package manager's output |
 | Planning again adds a move you did not agree to | `SKIPPED` before anything is installed. The note names the move |
-| An earlier step already moved the package | `SKIPPED`: "no longer recommended". This doesn't count as a failure |
+| Nothing is left to do: an earlier step already moved the package, or the new plan has no update for it | `SKIPPED`: "no longer recommended". This doesn't count as a failure |
 
 After the run, read the notes of the skipped steps. Then run `ossiq upgrade start` to go through what is left, or
 `ossiq upgrade start --package NAME` for one direct dependency.
@@ -401,9 +405,8 @@ Each key runs the subcommand of the same name, with three exceptions:
 
 ## Let a coding agent drive
 
-Add `--format agent` to any subcommand, and it prints one JSON document on stdout. Output from npm,
-uv and your test command goes to stderr. An error goes to stderr too, and leaves stdout empty, so check the
-exit status first:
+Add `--format agent` to any subcommand, and it prints one JSON document on stdout. Progress and errors go
+to stderr. An error leaves stdout empty, so check the exit status first:
 
 | Exit status | Meaning |
 |---|---|

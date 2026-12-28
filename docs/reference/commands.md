@@ -253,7 +253,11 @@ before they change anything.
 | `abort` | Restores the manifest and lockfile as they were at `start`, reinstalls, and ends the session |
 
 Every subcommand takes `--format console|agent`, `-f`. The agent format prints one JSON document on
-stdout, and npm, uv and the test command write to stderr instead.
+stdout.
+
+Output from the package manager and the test command shows only when they fail. The test command's line
+prints when it starts, and the command gets no keyboard input. `--verbose` shows the output as it arrives
+and passes your keyboard to the commands. With `--format agent`, the output goes to stderr.
 
 | Option | Subcommands | Description |
 |---|---|---|
@@ -265,6 +269,7 @@ stdout, and npm, uv and the test command write to stderr instead.
 | `--yes`, `-y` | `all` | Do not ask before starting, and end the session when the run is over, keeping what was upgraded |
 | `--interactive` | `start`, `status`, `continue` | Carry on as a menu. Needs `--format console` |
 | `--show-progress` | `plan`, `start`, `all`, `status`, `continue`, `skip`, `apply`, `rollback` | Draw the step list while the project is scanned. Without it, `upgrade` draws one spinner line, because it scans again after every step. Beats `--silent` |
+| `--verbose`, `-v` | Every subcommand except `plan` and `changelog` | Show the package manager and test output as it arrives. `ossiq --verbose upgrade` does the same |
 | `--web` | `changelog` | Open the changelog on changelogiq.dev instead of printing it |
 | `--reason TEXT` | `skip` | Why the step is skipped. The session keeps it |
 | `--hold` | `skip` | [Keep the step's package out of later runs](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs). Needs `--reason` |
@@ -281,7 +286,7 @@ ossiq upgrade all [--yes] [--test-command CMD] [OPTIONS] [PROJECT_PATH]
 Runs every step of the queue without stopping. For each step it installs the step and runs the test
 command, and it plans again before the next one. A step whose tests pass is kept. A step whose
 tests fail, or whose install the package manager refuses, is rolled back and skipped with a note,
-and the run moves on. The steps, their order and the session are those of `start`, so `status`,
+and the run moves on. The note of a refused install carries the package manager's output. The steps, their order and the session are those of `start`, so `status`,
 `finish` and `abort` work on a session `all` leaves.
 
 What it asks:
@@ -463,8 +468,8 @@ Two substitutions are made:
 - **MCP server** — registered as `uv run --project <path> ossiq mcp`, so the server always runs your current working tree. `--project` keeps the working directory the agent starts the server in, so a tool call without `project_path` scans that directory, not the checkout.
 - **SKILL.md** — every command in the skill text runs `uvx --from <path> --no-cache ossiq`. The `--no-cache` flag makes `uvx` rebuild from source on each call, so the agent picks up your edits without a reinstall.
 
-`install hooks --dev` writes `uv run --project <path> ossiq hook` instead. A hook runs before every command and
-has a 10-second timeout, so it must not rebuild the checkout.
+`install hooks --dev` writes `uv run --project <path> ossiq hook` instead. A hook runs before every command,
+so it must not rebuild the checkout each time.
 
 To switch back to the released package, re-run the command without `--dev`.
 
@@ -482,7 +487,7 @@ other hooks.
 | Tool | File |
 |---|---|
 | Claude Code | `.claude/settings.json` |
-| OpenAI Codex | `.codex/hooks.json`. Codex runs it only after you open the project and run `/hooks` to trust it |
+| OpenAI Codex | `.codex/hooks.json`. Codex runs it only after you open the project and run `/hooks` to trust "OSS IQ dependency check" |
 | GitHub Copilot | `.github/hooks/ossiq.json` |
 
 The hook covers npm, pnpm and uv. Yarn, pip and Poetry projects pass through.

@@ -211,13 +211,15 @@ def apply(env: UpgradeEnv, path: str) -> UpgradeView:
             attention=True,
         )
 
+    if env.on_line is not None:
+        env.on_line("Installing...")
     refusal = install_step(root, session, step, planned)
     if refusal is not None:
         return pending_view(
             env, root, session, planned, message=f"The install was refused. {refusal.render()}", attention=True
         )
 
-    run = run_command(session.test_command, root, env.on_line) if session.test_command else None
+    run = run_command(session.test_command, root, env.on_line, live=env.live) if session.test_command else None
     return record_run(root, session, step, run)
 
 
@@ -252,7 +254,7 @@ def run_tests(env: UpgradeEnv, path: str) -> UpgradeView:
             "This session has no test command.",
             hint="Start the session with --test-command, or set upgrade.test-command in .ossiq.yaml.",
         )
-    return record_run(root, session, step, run_command(session.test_command, root, env.on_line))
+    return record_run(root, session, step, run_command(session.test_command, root, env.on_line, live=env.live))
 
 
 def undo_step(root: Path, session: UpgradeSession, step: UpgradeStep, manager: AbstractPackageManagerApi) -> None:

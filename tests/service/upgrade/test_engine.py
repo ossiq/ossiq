@@ -53,9 +53,11 @@ def test_an_override_step_whose_overrides_are_gone_is_skipped(project: Project) 
 
 def test_apply_installs_the_step_and_keeps_it_when_tests_pass(project: Project) -> None:
     start(project, test_command="true")
+    lines: list[str] = []
 
-    view = engine.apply(env_for(project), str(project.root))
+    view = engine.apply(dataclasses.replace(env_for(project), on_line=lines.append), str(project.root))
 
+    assert lines == ["Installing...", "$ true"]
     assert current(view) == (1, StepStatus.AWAITING_REVIEW)
     assert project.installed() == {"vite": "2.0.0", "zod": "1.0.0"}
     assert not view.attention
@@ -455,7 +457,7 @@ def test_a_rollback_that_failed_half_way_can_run_again(project: Project, fails: 
 def interrupt_apply(project: Project, monkeypatch: pytest.MonkeyPatch, during: str) -> None:
     """Start a session and press Ctrl-C while its first step installs, or while its tests run."""
 
-    def stop(*_: Any) -> Any:
+    def stop(*args: Any, **kwargs: Any) -> Any:
         raise KeyboardInterrupt
 
     real = project.manager.execute_update

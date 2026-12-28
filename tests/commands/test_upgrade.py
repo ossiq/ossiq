@@ -494,11 +494,38 @@ class TestUpgradeAll:
         assert project.installed() == {"vite": "1.0.0", "zod": "2.0.0"}
         assert "tests failed (exit 1)" in result.stdout
 
+    @pytest.mark.parametrize(
+        "args", [["upgrade", "all", "--verbose"], ["--verbose", "upgrade", "all"]], ids=["after", "global"]
+    )
+    def test_verbose_shows_the_output_of_a_passing_test_command(self, project, args) -> None:
+        result = runner.invoke(app, [*args, str(project.root), "--yes", "--test-command", "echo from-the-test"])
+
+        assert result.exit_code == 0
+        assert "    from-the-test" in result.stdout.splitlines()
+
+    def test_verbose_sends_the_test_output_to_stderr_in_the_agent_format(self, project) -> None:
+        result = self.run_all(
+            project, "--yes", "--verbose", "--format", "agent", "--test-command", "echo from-the-test"
+        )
+
+        assert json.loads(result.stdout)["outcome"] == "FINISHED"
+        assert "    from-the-test" in result.stderr.splitlines()
+
     def test_each_step_is_announced_on_stderr_not_stdout(self, project) -> None:
         result = self.run_all(project, "--yes")
 
         assert "vite 1.0.0 → 2.0.0" in result.stderr and "COMPLETED" in result.stderr
         assert "No test command was set" in result.stdout
+
+    def test_a_refusal_shows_one_line_in_the_summary_and_the_rest_on_stderr(self, project) -> None:
+        project.manager.refuse = True
+        project.manager.refusal = "npm install failed (exit 1):\nnpm error [ERESOLVE]"
+
+        result = self.run_all(project, "--yes")
+
+        # The console wraps at 80 columns.
+        assert "(install refused: npm install failed (exit 1))" in " ".join(result.stdout.split())
+        assert "npm error [ERESOLVE]" not in result.stdout and "npm error [ERESOLVE]" in result.stderr
 
     def test_the_agent_format_prints_one_json_document(self, project) -> None:
         result = self.run_all(project, "--yes", "--format", "agent", "--test-command", BREAKS_ON_UPGRADE)

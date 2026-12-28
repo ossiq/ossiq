@@ -53,6 +53,7 @@ def test_a_step_whose_tests_fail_is_rolled_back_and_skipped_and_the_run_goes_on(
 def test_a_refused_install_is_skipped_with_the_reason_and_the_run_goes_on(project: Project) -> None:
     start(project)
     project.manager.refuse = True
+    project.manager.refusal = "npm install failed (exit 1):\nERESOLVE"
 
     def mend(step: Any) -> None:
         project.manager.refuse = project.manager.refuse and step.status is not StepStatus.SKIPPED
@@ -62,7 +63,7 @@ def test_a_refused_install_is_skipped_with_the_reason_and_the_run_goes_on(projec
     vite, zod = cast(Any, view.session).steps
     assert project.installed() == {"vite": "1.0.0", "zod": "2.0.0"}
     assert (vite.status, zod.status) == (StepStatus.SKIPPED, StepStatus.COMPLETED)
-    assert vite.note == "install refused: npm install failed (exit 1)"
+    assert vite.note == "install refused: npm install failed (exit 1):\nERESOLVE"
     assert view.attention
 
 

@@ -423,6 +423,10 @@ HELP_TARGET_ALREADY_THERE = "{spec}: already at the newest usable release in tha
 HELP_UPGRADE_APP = "Upgrade packages one step at a time: preview, apply, test, then keep, roll back or skip each step."
 HELP_UPGRADE_PACKAGE = "Queue only this direct package (and what has to move with it)."
 HELP_UPGRADE_ACK_LEGEND = "⚠ widens a declared range or carries a known break"
+HELP_UPGRADE_NOT_RECOMMENDED_LEGEND = (
+    "no longer recommended: nothing left to do. An earlier step already moved the package, "
+    "or the new plan has no update for it"
+)
 HELP_UPGRADE_OVERRIDES_STEP = "remove overrides OSS IQ wrote that no installed copy needs ({count})"
 HELP_STATUS_UNNEEDED_OVERRIDES = (
     "Overrides written by OSS IQ and no longer needed: {count}; `ossiq upgrade` removes them first"
@@ -438,6 +442,10 @@ HELP_UPGRADE_FORMAT = (
 HELP_UPGRADE_CHANGELOG_WEB = "Open the changelog on changelogiq.dev in your browser instead of printing it."
 HELP_UPGRADE_INTERACTIVE = "Keep going as a menu: pick the next action with a key until the session ends or you quit."
 
+HELP_UPGRADE_VERBOSE = (
+    "Show the package manager and test command output as it arrives, not only when they fail. "
+    "Same as `ossiq --verbose upgrade`."
+)
 HELP_UPGRADE_SHOW_PROGRESS = (
     "Show the step list while the project is scanned, in place of one spinner line. Beats --silent."
 )

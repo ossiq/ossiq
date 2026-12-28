@@ -44,6 +44,7 @@ from ossiq.messages import (
     HELP_UPGRADE_SKIP_REASON,
     HELP_UPGRADE_TEST_COMMAND,
     HELP_UPGRADE_TO,
+    HELP_UPGRADE_VERBOSE,
 )
 from ossiq.service.upgrade import engine as upgrade_engine
 from ossiq.service.upgrade.view import UpgradeView
@@ -54,6 +55,13 @@ UpgradeFormatOption = Annotated[Literal["console", "agent"], typer.Option("--for
 UpgradeInteractiveOption = Annotated[bool, typer.Option("--interactive", help=HELP_UPGRADE_INTERACTIVE)]
 UpgradeToOption = Annotated[str | None, typer.Option("--to", help=HELP_UPGRADE_TO)]
 UpgradeShowProgressOption = Annotated[bool, typer.Option("--show-progress", help=HELP_UPGRADE_SHOW_PROGRESS)]
+UpgradeVerboseOption = Annotated[bool, typer.Option("--verbose", "-v", help=HELP_UPGRADE_VERBOSE)]
+
+
+def set_upgrade_verbose(context: typer.Context, verbose: bool) -> None:
+    """Turn verbose on for this run; the global `--verbose` already did when it was given."""
+    if verbose:
+        context.obj = context.obj.model_copy(update={"verbose": True})
 
 
 def set_upgrade_progress(context: typer.Context, show_progress: bool) -> None:
@@ -134,11 +142,13 @@ def upgrade_start(
     output_format: UpgradeFormatOption = "console",
     interactive: UpgradeInteractiveOption = False,
     show_progress: UpgradeShowProgressOption = False,
+    verbose: UpgradeVerboseOption = False,
 ):
     """Queue the project's updates as steps, test the project, and show the first step."""
     if to and package:
         raise typer.BadParameter(ERROR_UPGRADE_TO_PACKAGE)
     set_upgrade_progress(context, show_progress)
+    set_upgrade_verbose(context, verbose)
     check_interactive(interactive, output_format)
     options = plan_options(
         project_path,
@@ -191,11 +201,13 @@ def upgrade_all(
     yes: Annotated[bool, typer.Option("--yes", "-y", help=HELP_UPGRADE_ALL_YES)] = False,
     output_format: UpgradeFormatOption = "console",
     show_progress: UpgradeShowProgressOption = False,
+    verbose: UpgradeVerboseOption = False,
 ):
     """Upgrade every step in turn: install it, test it, keep it or put it back."""
     if to and package:
         raise typer.BadParameter(ERROR_UPGRADE_TO_PACKAGE)
     set_upgrade_progress(context, show_progress)
+    set_upgrade_verbose(context, verbose)
     options = plan_options(
         project_path,
         registry_type,
@@ -244,11 +256,13 @@ def upgrade_skip(
     hold: Annotated[bool, typer.Option("--hold", help=HELP_UPGRADE_SKIP_HOLD)] = False,
     output_format: UpgradeFormatOption = "console",
     show_progress: UpgradeShowProgressOption = False,
+    verbose: UpgradeVerboseOption = False,
 ):
     """Leave this step out, rolling it back first if it was applied, and show the next one."""
     if hold and not reason:
         raise typer.BadParameter(ERROR_UPGRADE_HOLD_NEEDS_REASON)
     set_upgrade_progress(context, show_progress)
+    set_upgrade_verbose(context, verbose)
     with error_boundary(context.obj):
         command_upgrade(
             context,
@@ -265,9 +279,11 @@ def upgrade_status(
     output_format: UpgradeFormatOption = "console",
     interactive: UpgradeInteractiveOption = False,
     show_progress: UpgradeShowProgressOption = False,
+    verbose: UpgradeVerboseOption = False,
 ):
     """Show the current step, and with --interactive carry on from there."""
     set_upgrade_progress(context, show_progress)
+    set_upgrade_verbose(context, verbose)
     check_interactive(interactive, output_format)
     with error_boundary(context.obj):
         command_upgrade(context, upgrade_engine.status, project_path, output_format, interactive=interactive)
@@ -280,9 +296,11 @@ def upgrade_continue(
     output_format: UpgradeFormatOption = "console",
     interactive: UpgradeInteractiveOption = False,
     show_progress: UpgradeShowProgressOption = False,
+    verbose: UpgradeVerboseOption = False,
 ):
     """Keep the applied step and show the next one, or show the pending one; --interactive carries on from there."""
     set_upgrade_progress(context, show_progress)
+    set_upgrade_verbose(context, verbose)
     check_interactive(interactive, output_format)
     with error_boundary(context.obj):
         command_upgrade(context, upgrade_engine.accept, project_path, output_format, interactive=interactive)
@@ -302,7 +320,9 @@ def add_session_command(name: str, run: Callable[..., UpgradeView], summary: str
         context: typer.Context,
         project_path: Annotated[str, typer.Argument()] = ".",
         output_format: UpgradeFormatOption = "console",
+        verbose: UpgradeVerboseOption = False,
     ) -> None:
+        set_upgrade_verbose(context, verbose)
         with error_boundary(context.obj):
             command_upgrade(context, run, project_path, output_format)
 
@@ -311,9 +331,10 @@ def add_session_command(name: str, run: Callable[..., UpgradeView], summary: str
         project_path: Annotated[str, typer.Argument()] = ".",
         output_format: UpgradeFormatOption = "console",
         show_progress: UpgradeShowProgressOption = False,
+        verbose: UpgradeVerboseOption = False,
     ) -> None:
         set_upgrade_progress(context, show_progress)
-        command(context, project_path, output_format)
+        command(context, project_path, output_format, verbose)
 
     handler = scanning_command if scans else command
     handler.__doc__ = summary

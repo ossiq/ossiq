@@ -139,7 +139,7 @@ def open_session(env: UpgradeEnv, session: UpgradeSession, planned: Planned) -> 
     root = Path(session.options.project_path)
     require_no_session(root)
     if session.test_command:
-        baseline = run_command(session.test_command, root, env.on_line)
+        baseline = run_command(session.test_command, root, env.on_line, live=env.live)
         if baseline.exit_code != 0:
             tail = "\n".join(baseline.output_tail.splitlines()[-BASELINE_TAIL_LINES:])
             raise UpgradeSessionError(

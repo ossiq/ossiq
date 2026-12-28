@@ -14,8 +14,13 @@ from rich.rule import Rule
 
 from ossiq.domain.changelog import ChangelogStatus, RangeChangelog
 from ossiq.domain.common import Command, UserInterfaceType
-from ossiq.messages import HELP_UPGRADE_ACK_LEGEND, HELP_UPGRADE_OVERRIDES_STEP
+from ossiq.messages import (
+    HELP_UPGRADE_ACK_LEGEND,
+    HELP_UPGRADE_NOT_RECOMMENDED_LEGEND,
+    HELP_UPGRADE_OVERRIDES_STEP,
+)
 from ossiq.service.upgrade.models import DONE, CommandRun, StepPackage, StepStatus, UpgradeStep
+from ossiq.service.upgrade.queue import NOTE_NO_LONGER_RECOMMENDED
 from ossiq.service.upgrade.view import Outcome, PackagePreview, StepPreview, UpgradeView
 from ossiq.settings import Settings
 from ossiq.ui.interfaces import AbstractUserInterfaceRenderer
@@ -74,7 +79,8 @@ def step_line(step: UpgradeStep, is_current: bool, show_status: bool = True) -> 
     ack = " [yellow]⚠[/yellow]" if any(p.needs_ack for p in step.packages) else ""
     more = f" [dim]+{len(step.packages) - 1} more[/dim]" if len(step.packages) > 1 else ""
     state = f"  [dim]{step.status.value}[/dim]" if show_status else ""
-    note = f" [dim]({escape(step.note)})[/dim]" if step.note else ""
+    # A refused install's note goes on with the package manager's output.
+    note = f" [dim]({escape(step.note.splitlines()[0].rstrip(':'))})[/dim]" if step.note else ""
     pointer = "▶" if is_current else " "
     return f"  {pointer} {MARKS[step.status]} {step.number:>2}  {lead}{cve}{ack}{more}{state}{note}"
 
@@ -111,6 +117,8 @@ class ConsoleUpgradeRenderer(AbstractUserInterfaceRenderer):
                 ahead = [p for each in session.steps if each.status not in DONE for p in each.packages if p.needs_ack]
                 for line in range_lines(ahead):
                     self.console.print(f"    {escape(line)}", highlight=False, soft_wrap=True)
+            if any(each.note == NOTE_NO_LONGER_RECOMMENDED for each in session.steps):
+                self.console.print(f"\n  [dim]{HELP_UPGRADE_NOT_RECOMMENDED_LEGEND}[/dim]", highlight=False)
             self.console.print()
         if view.message:
             self.console.print(f"  [{'yellow' if view.attention else 'bold'}]{escape(view.message)}[/]")

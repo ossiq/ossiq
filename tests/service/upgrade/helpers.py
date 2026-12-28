@@ -36,6 +36,7 @@ class FakeManager:
         self.settings = Settings()
         self.synced = 0
         self.refuse = False
+        self.refusal = "npm install failed (exit 1)"
         self.sync_fails = False
         self.dropped: list[str] = []
         self.environment: str | None = None
@@ -55,7 +56,7 @@ class FakeManager:
             deps[repair.package] = repair.spec
         manifest.write_text(json.dumps(deps))
         if self.refuse:
-            raise PackageManagerExecutionError("npm install failed (exit 1)")
+            raise PackageManagerExecutionError(self.refusal)
 
     def installed_set(self) -> str | None:
         return self.environment

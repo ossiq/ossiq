@@ -522,3 +522,18 @@ def test_agent_override_step_carries_its_keys_and_no_packages(capsys) -> None:
 
     assert payload["step"]["packages"] == []
     assert payload["step"]["removes_overrides"] == ["ms@2.1.2", "foo@1.0.0"]
+
+
+def test_console_explains_no_longer_recommended_once_when_a_step_carries_it(capsys) -> None:
+    steps = tuple(
+        UpgradeStep(number, StepStatus.SKIPPED, (package(name),), note="no longer recommended")
+        for number, name in ((1, "vite"), (2, "zod"))
+    )
+    renderer = get_renderer(Command.UPGRADE, UserInterfaceType.CONSOLE, Settings())
+
+    renderer.render(data=planned_view(*steps))
+    marked = capsys.readouterr().out
+    renderer.render(data=planned_view(*marked_steps()))
+
+    assert marked.count("nothing left to do") == 1
+    assert "nothing left to do" not in capsys.readouterr().out
