@@ -16,7 +16,8 @@ export default defineConfigWithVueTs(
     files: ['**/*.{vue,ts,mts,tsx}'],
   },
 
-  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**']),
+  // report.ts is generated: --fix would drop the disable line its generator writes.
+  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', 'src/types/report.ts']),
 
   ...pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,

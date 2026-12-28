@@ -4760,7 +4760,7 @@ function normalizeContainer(container) {
 }
 // node_modules/pinia/dist/pinia.js
 /*!
-* pinia v4.1.0
+* pinia v4.1.1
 * (c) 2026 Eduardo San Martin Morote
 * @license MIT
 */
@@ -5147,6 +5147,7 @@ function createSetupStore($id, setup, options = {}, pinia, hot, isOptionsStore) 
 					if (/* @__PURE__ */ isRef(prop)) prop.value = initialState[key];
 					else {
 						if (prop instanceof Set || prop instanceof Map) prop.clear();
+						else if (Array.isArray(prop)) prop.length = 0;
 						mergeReactiveObjects(prop, initialState[key]);
 					}
 				}
@@ -5766,9 +5767,9 @@ function Ei(e = "top", i = "right", r = "bottom", t = "left") {
 Ee("margin"), Ee("padding"), Ee("scroll-margin"), Ee("scroll-padding"), Ee("border", "top-width", "right-width", "bottom-width", "left-width"), Ee("border", "top-style", "right-style", "bottom-style", "left-style"), Ee("border", "top-color", "right-color", "bottom-color", "left-color");
 var tr = ((n) => (n[n.None = 0] = "None", n[n.AtProperty = 1] = "AtProperty", n[n.ColorMix = 2] = "ColorMix", n[n.All = 3] = "All", n))(tr || {});
 var je = ((u) => (u[u.None = 0] = "None", u[u.AtApply = 1] = "AtApply", u[u.AtImport = 2] = "AtImport", u[u.JsPluginCompat = 4] = "JsPluginCompat", u[u.ThemeFunction = 8] = "ThemeFunction", u[u.Utilities = 16] = "Utilities", u[u.Variants = 32] = "Variants", u[u.AtTheme = 64] = "AtTheme", u))(je || {});
-// node_modules/vue-router/dist/useApi-CUWMwLLw.js
+// node_modules/vue-router/dist/injectionSymbols-2bf5de2c.js
 /*!
-* vue-router v5.4.0
+* vue-router v5.7.6
 * (c) 2026 Eduardo San Martin Morote
 * @license MIT
 */
@@ -5873,24 +5874,16 @@ var routerViewLocationKey = Symbol("");
 * @internal
 */
 var routerViewOnRouteRenderedKey = Symbol("");
-/**
-* Returns the current route location. Equivalent to using `$route` inside
-* templates.
-*/
-function useRoute(_name) {
-	return inject(routeLocationKey);
-}
-// node_modules/vue-router/dist/devtools-CxgSYwGp.js
+// node_modules/vue-router/dist/typeGuards-a487bc08.js
 /*!
-* vue-router v5.4.0
+* vue-router v5.7.6
 * (c) 2026 Eduardo San Martin Morote
 * @license MIT
 */
-var isBrowser = typeof document !== "undefined";
 /**
 * Encoding Rules (␣ = Space)
 * - Path: ␣ " < > # ? { }
-* - Query: ␣ " < > # & =
+* - Query: ␣ " < > # & = ' (`'` like the special-query set of new URL())
 * - Hash: ␣ " < > `
 *
 * On top of that, the RFC3986 (https://tools.ietf.org/html/rfc3986#section-2.2)
@@ -5898,9 +5891,11 @@ var isBrowser = typeof document !== "undefined";
 * in encodeURI https://github.com/whatwg/url/issues/369, so it may be safer to
 * also encode `!'()*`. Leaving un-encoded only ASCII alphanumeric(`a-zA-Z0-9`)
 * plus `-._~`. This extra safety should be applied to query by patching the
-* string returned by encodeURIComponent encodeURI also encodes `[\]^`. `\`
-* should be encoded to avoid ambiguity. Browsers (IE, FF, C) transform a `\`
-* into a `/` if directly typed in. The _backtick_ (`````) should also be
+* string returned by encodeURIComponent encodeURI also encodes `[\]^`.
+*
+* `\` is always encoded. In the path, browsers transform a `\` into a `/`.
+* In the query and hash, `new URL()` keeps it but it is not a valid URL code
+* point, so `%5C` keeps the URL valid. The _backtick_ (`````) should also be
 * encoded everywhere because some browsers like FF encode it when directly
 * written while others don't. Safari and IE don't encode ``"<>{}``` in hash.
 */
@@ -5915,15 +5910,13 @@ var SLASH_RE = /\//g;
 var EQUAL_RE = /=/g;
 var IM_RE = /\?/g;
 var PLUS_RE = /\+/g;
+var APOSTROPHE_RE = /'/g;
 /**
-* NOTE: It's not clear to me if we should encode the + symbol in queries, it
-* seems to be less flexible than not doing so and I can't find out the legacy
-* systems requiring this for regular requests like text/html. In the standard,
-* the encoding of the plus character is only mentioned for
-* application/x-www-form-urlencoded
-* (https://url.spec.whatwg.org/#urlencoded-parsing) and most browsers seems lo
-* leave the plus character as is in queries. To be more flexible, we allow the
-* plus character on the query, but it can also be manually encoded by the user.
+* NOTE: queries follow application/x-www-form-urlencoded, like
+* `URLSearchParams`: a space is encoded as `+`, a `+` as `%2B`, and
+* `parseQuery()` decodes `+` as a space. Search engines (e.g. Chrome's omnibox)
+* create links with `+` for spaces (#561). Always writing `+` keeps the
+* encoding consistent and idempotent, even if `new URL()` writes `%20`.
 *
 * Resources:
 * - https://url.spec.whatwg.org/#urlencoded-parsing
@@ -5953,6 +5946,8 @@ function commonEncode(text) {
 *
 * @param text - string to encode
 * @returns encoded string
+*
+* @internal Exposed for integrations (e.g. Nuxt). Not covered by semver.
 */
 function encodeHash(text) {
 	return commonEncode(text).replace(ENC_CURLY_OPEN_RE, "{").replace(ENC_CURLY_CLOSE_RE, "}").replace(ENC_CARET_RE, "^");
@@ -5963,14 +5958,18 @@ function encodeHash(text) {
 *
 * @param text - string to encode
 * @returns encoded string
+*
+* @internal Exposed for integrations (e.g. Nuxt). Not covered by semver.
 */
 function encodeQueryValue(text) {
-	return commonEncode(text).replace(PLUS_RE, "%2B").replace(ENC_SPACE_RE, "+").replace(HASH_RE, "%23").replace(AMPERSAND_RE, "%26").replace(ENC_BACKTICK_RE, "`").replace(ENC_CURLY_OPEN_RE, "{").replace(ENC_CURLY_CLOSE_RE, "}").replace(ENC_CARET_RE, "^");
+	return commonEncode(text).replace(PLUS_RE, "%2B").replace(ENC_SPACE_RE, "+").replace(HASH_RE, "%23").replace(AMPERSAND_RE, "%26").replace(APOSTROPHE_RE, "%27").replace(ENC_BACKTICK_RE, "`").replace(ENC_CURLY_OPEN_RE, "{").replace(ENC_CURLY_CLOSE_RE, "}").replace(ENC_CARET_RE, "^");
 }
 /**
 * Like `encodeQueryValue` but also encodes the `=` character.
 *
 * @param text - string to encode
+*
+* @internal Exposed for integrations (e.g. Nuxt). Not covered by semver.
 */
 function encodeQueryKey(text) {
 	return encodeQueryValue(text).replace(EQUAL_RE, "%3D");
@@ -5980,6 +5979,8 @@ function encodeQueryKey(text) {
 *
 * @param text - string to encode
 * @returns encoded string
+*
+* @internal Exposed for integrations (e.g. Nuxt). Not covered by semver.
 */
 function encodePath(text) {
 	return commonEncode(text).replace(HASH_RE, "%23").replace(IM_RE, "%3F");
@@ -5992,6 +5993,8 @@ function encodePath(text) {
 *
 * @param text - string to encode
 * @returns encoded string
+*
+* @internal Exposed for integrations (e.g. Nuxt). Not covered by semver.
 */
 function encodeParam(text) {
 	return encodePath(text).replace(SLASH_RE, "%2F");
@@ -6006,9 +6009,15 @@ function decode(text) {
 var TRAILING_SLASH_RE = /\/$/;
 var removeTrailingSlash = (path) => path.replace(TRAILING_SLASH_RE, "");
 /**
-* Transforms a URI into a normalized history location
+* Transforms a URI into a normalized history location.
 *
-* @param parseQuery
+* Only handles paths: a protocol and host (`https://a.com/x`) are not parsed
+* and end up in `path`. `path` is not decoded, `hash` is decoded. `fullPath` is
+* the resolved `path` plus the raw query and hash, so it does not keep a
+* relative input (`../a` gives `/a`).
+*
+* @internal no semver guarantee
+* @param parseQuery - receives the search without the leading `?`
 * @param location - URI to normalize
 * @param currentLocation - current absolute location. Allows resolving relative
 * paths. Must start with `/`. Defaults to `/`
@@ -6025,7 +6034,7 @@ function parseURL(parseQuery, location, currentLocation = "/") {
 		query = parseQuery(searchString.slice(1));
 	}
 	if (hashPos >= 0) {
-		path = path || location.slice(0, hashPos);
+		path = path != null ? path : location.slice(0, hashPos);
 		hash = location.slice(hashPos, location.length);
 	}
 	path = resolveRelativePath(path != null ? path : location, currentLocation);
@@ -6037,8 +6046,10 @@ function parseURL(parseQuery, location, currentLocation = "/") {
 	};
 }
 /**
-* Stringifies a URL object
+* Stringifies a URL object. `path` and `hash` are used as is (no encoding),
+* `hash` must start with `#`.
 *
+* @internal no semver guarantee
 * @param stringifyQuery
 * @param location
 */
@@ -6048,6 +6059,7 @@ function stringifyURL(stringifyQuery, location) {
 }
 /**
 * Strips off the base from the beginning of a location.pathname in a non-case-sensitive way.
+* `base` must be normalized like `router.options.history.base` (no trailing slash).
 *
 * @param pathname - location.pathname
 * @param base - base to strip off
@@ -6076,6 +6088,7 @@ function isSameRouteLocation(stringifyQuery, a, b) {
 *
 * @param a - first {@link RouteRecord}
 * @param b - second {@link RouteRecord}
+* @internal Exposed for integrations (e.g. Nuxt). Not covered by semver.
 */
 function isSameRouteRecord(a, b) {
 	return (a.aliasOf || a) === (b.aliasOf || b);
@@ -6150,6 +6163,286 @@ var START_LOCATION_NORMALIZED = {
 	redirectedFrom: void 0
 };
 /**
+* Creates the reactive route returned by `useRoute()` from a route ref.
+*
+* @internal
+*/
+function createReactiveRoute(routeRef) {
+	const route = {};
+	for (const key in START_LOCATION_NORMALIZED) Object.defineProperty(route, key, {
+		get: () => routeRef.value[key],
+		enumerable: true
+	});
+	return /* @__PURE__ */ shallowReactive(route);
+}
+function isRouteLocation(route) {
+	return typeof route === "string" || route && typeof route === "object";
+}
+function isRouteName(name) {
+	return typeof name === "string" || typeof name === "symbol";
+}
+// node_modules/vue-router/dist/RouterView-9b4182bc.js
+/*!
+* vue-router v5.7.6
+* (c) 2026 Eduardo San Martin Morote
+* @license MIT
+*/
+var isBrowser = typeof document !== "undefined";
+/**
+* Returns the internal behavior of a {@link RouterLink} without the rendering part.
+*
+* @param props - a `to` location and an optional `replace` flag
+*/
+function useLink(props) {
+	const router = inject(routerKey);
+	const currentRoute = inject(routeLocationKey);
+	const route = computed(() => {
+		const to = unref(props.to);
+		return router.resolve(to);
+	});
+	const activeRecordIndex = computed(() => {
+		const { matched } = route.value;
+		const { length } = matched;
+		const routeMatched = matched[length - 1];
+		const currentMatched = currentRoute.matched;
+		if (!routeMatched || !currentMatched.length) return -1;
+		const index = currentMatched.findIndex(isSameRouteRecord.bind(null, routeMatched));
+		if (index > -1) return index;
+		const parentRecordPath = getOriginalPath(matched[length - 2]);
+		return length > 1 && getOriginalPath(routeMatched) === parentRecordPath && currentMatched[currentMatched.length - 1].path !== parentRecordPath ? currentMatched.findIndex(isSameRouteRecord.bind(null, matched[length - 2])) : index;
+	});
+	const isActive = computed(() => activeRecordIndex.value > -1 && includesParams(currentRoute.params, route.value.params));
+	const isExactActive = computed(() => activeRecordIndex.value > -1 && activeRecordIndex.value === currentRoute.matched.length - 1 && isSameRouteLocationParams(currentRoute.params, route.value.params));
+	function navigate(e = {}) {
+		if (shouldHandleLinkClick(e)) {
+			e.preventDefault?.();
+			const p = router[unref(props.replace) ? "replace" : "push"](unref(props.to)).catch(noop$2);
+			if (props.viewTransition && typeof document !== "undefined" && "startViewTransition" in document) document.startViewTransition(() => p);
+			return p;
+		}
+		return Promise.resolve();
+	}
+	return {
+		route,
+		href: computed(() => route.value.href),
+		isActive,
+		isExactActive,
+		navigate
+	};
+}
+/** @internal */
+function preferSingleVNode(vnodes) {
+	return vnodes.length === 1 ? vnodes[0] : vnodes;
+}
+/**
+* Component to render a link that triggers a navigation on click.
+*/
+var RouterLink = /* @__PURE__ */ defineComponent({
+	name: "RouterLink",
+	compatConfig: { MODE: 3 },
+	props: {
+		to: {
+			type: [String, Object],
+			required: true
+		},
+		replace: Boolean,
+		activeClass: String,
+		exactActiveClass: String,
+		custom: Boolean,
+		ariaCurrentValue: {
+			type: String,
+			default: "page"
+		},
+		viewTransition: Boolean
+	},
+	useLink,
+	setup(props, { slots }) {
+		const link = /* @__PURE__ */ reactive(useLink(props));
+		const { options } = inject(routerKey);
+		const elClass = computed(() => ({
+			[getLinkClass(props.activeClass, options.linkActiveClass, "router-link-active")]: link.isActive,
+			[getLinkClass(props.exactActiveClass, options.linkExactActiveClass, "router-link-exact-active")]: link.isExactActive
+		}));
+		return () => {
+			const children = slots.default && preferSingleVNode(slots.default(link));
+			return props.custom ? children : h("a", {
+				"aria-current": link.isExactActive ? props.ariaCurrentValue : null,
+				href: link.href,
+				onClick: link.navigate,
+				class: elClass.value
+			}, children);
+		};
+	}
+});
+var BLANK_TARGET_RE = /\b_blank\b/i;
+/**
+* Checks if a click on a link should trigger a client-side navigation. Does
+* not call `e.preventDefault()`.
+*
+* @param e - the click event
+* @param el - the link element. Defaults to `e.currentTarget`. Pass it when
+* using event delegation.
+*
+* @internal no semver guarantee, can change in any release
+*/
+function shouldHandleLinkClick(e, el = e.currentTarget) {
+	return !(e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.defaultPrevented || e.button || BLANK_TARGET_RE.test(el?.getAttribute?.("target") || ""));
+}
+/** @internal */
+function includesParams(outer, inner) {
+	for (const key in inner) {
+		const innerValue = inner[key];
+		const outerValue = outer[key];
+		if (isArray$1(innerValue)) {
+			if (!isArray$1(outerValue) || outerValue.length !== innerValue.length || innerValue.some((value, i) => value.valueOf() !== outerValue[i].valueOf())) return false;
+		} else if (innerValue !== outerValue) return false;
+	}
+	return true;
+}
+/**
+* Get the original path value of a record by following its aliasOf
+* @param record
+*/
+function getOriginalPath(record) {
+	return record ? record.aliasOf ? record.aliasOf.path : record.path : "";
+}
+/**
+* Utility class to get the active class based on defaults.
+* @param propClass
+* @param globalClass
+* @param defaultClass
+*/
+var getLinkClass = (propClass, globalClass, defaultClass) => propClass != null ? propClass : globalClass != null ? globalClass : defaultClass;
+/**
+* State shared by the VDOM and Vapor `RouterView`.
+* @internal
+*/
+function useRouterViewState(props, onViewEnter) {
+	const injectedRoute = inject(routerViewLocationKey);
+	const routeToDisplay = computed(() => props.route || injectedRoute.value);
+	const injectedDepth = inject(viewDepthKey, 0);
+	const depth = computed(() => {
+		let initialDepth = unref(injectedDepth);
+		const { matched } = routeToDisplay.value;
+		let matchedRoute;
+		while ((matchedRoute = matched[initialDepth]) && !matchedRoute.components) initialDepth++;
+		return initialDepth;
+	});
+	const matchedRouteRef = computed(() => routeToDisplay.value.matched[depth.value]);
+	provide(viewDepthKey, computed(() => depth.value + 1));
+	provide(matchedRouteKey, matchedRouteRef);
+	provide(routerViewLocationKey, routeToDisplay);
+	provide(routeLocationKey, createReactiveRoute(routeToDisplay));
+	const onRouteRenderedCallbacks = /* @__PURE__ */ new Set();
+	provide(routerViewOnRouteRenderedKey, onRouteRenderedCallbacks);
+	const viewRef = /* @__PURE__ */ shallowRef();
+	let settledRoute = START_LOCATION_NORMALIZED;
+	watch(() => [
+		viewRef.value,
+		matchedRouteRef.value,
+		props.name
+	], ([instance, to, name], [oldInstance, from, _oldName]) => {
+		if (to) {
+			if (from && from !== to && instance && instance === oldInstance) {
+				if (!to.leaveGuards.size) to.leaveGuards = from.leaveGuards;
+				if (!to.updateGuards.size) to.updateGuards = from.updateGuards;
+			}
+		}
+		if (onViewEnter && instance && to && (!from || !isSameRouteRecord(to, from) || !oldInstance)) onViewEnter(instance, to, name);
+	}, { flush: "post" });
+	/**
+	* Calls the `onRouteRendered()` callbacks if `route` is displayed. Call it
+	* in a `nextTick()` after the view is in the document: other views and hooks
+	* of the same flush (nested RouterView, onActivated) run before it.
+	*
+	* @param route - route being displayed, read before the `nextTick()`
+	*/
+	const settle = (route) => {
+		if (settledRoute !== route && routeToDisplay.value === route) {
+			const from = settledRoute;
+			settledRoute = route;
+			for (const callback of onRouteRenderedCallbacks) callback(route, from);
+		}
+	};
+	return [
+		routeToDisplay,
+		matchedRouteRef,
+		viewRef,
+		settle
+	];
+}
+/**
+* Calls the callbacks passed to `next()` in `beforeRouteEnter()`.
+*
+* @internal
+*/
+function callEnterCallbacks(instance, record, name) {
+	(record.enterCallbacks && record.enterCallbacks[name] || []).forEach((callback) => callback(instance));
+}
+/**
+* @internal
+*/
+function normalizeSlot(slot, data) {
+	if (!slot) return null;
+	const slotContent = slot(data);
+	return slotContent.length === 1 ? slotContent[0] : slotContent;
+}
+/**
+* Component to display the current route the user is at.
+*/
+var RouterView = /* @__PURE__ */ defineComponent({
+	name: "RouterView",
+	inheritAttrs: false,
+	props: {
+		name: {
+			type: String,
+			default: "default"
+		},
+		route: Object
+	},
+	compatConfig: { MODE: 3 },
+	setup(props, { attrs, slots }) {
+		const [routeToDisplay, matchedRouteRef, viewRef, settle, depth] = useRouterViewState(props, callEnterCallbacks);
+		const { app } = getCurrentInstance().appContext;
+		return () => {
+			const route = routeToDisplay.value;
+			const currentName = props.name;
+			const matchedRoute = matchedRouteRef.value;
+			const ViewComponent = matchedRoute && matchedRoute.components[currentName];
+			if (!ViewComponent) return normalizeSlot(slots.default, {
+				Component: ViewComponent,
+				route
+			});
+			const onVnodeSettled = (vnode) => {
+				if (matchedRoute.instances) matchedRoute.instances[currentName] = viewRef.value;
+				nextTick(() => {
+					while (!vnode.el && vnode.component) vnode = vnode.component.subTree;
+					if (vnode.el?.getRootNode() === app._container.getRootNode()) settle(route);
+				});
+			};
+			const routePropsOption = matchedRoute.props[currentName];
+			const component = h(ViewComponent, assign({}, routePropsOption ? routePropsOption === true ? route.params : typeof routePropsOption === "function" ? routePropsOption(route) : routePropsOption : null, attrs, {
+				onVnodeUnmounted: (0, (vnode) => {
+					if (vnode.component.isUnmounted && matchedRoute.instances) matchedRoute.instances[currentName] = null;
+				}),
+				onVnodeMounted: onVnodeSettled,
+				onVnodeUpdated: onVnodeSettled,
+				ref: viewRef
+			}));
+			return normalizeSlot(slots.default, {
+				Component: component,
+				route
+			}) || component;
+		};
+	}
+});
+// node_modules/vue-router/dist/devtools-e9b65c50.js
+/*!
+* vue-router v5.7.6
+* (c) 2026 Eduardo San Martin Morote
+* @license MIT
+*/
+/**
 * Normalizes a base by removing any trailing slash and reading the base tag if
 * present.
 *
@@ -6179,10 +6472,6 @@ function getElementPosition(el, offset) {
 		top: elRect.top - docRect.top - (offset.top || 0)
 	};
 }
-var computeScrollPosition = () => history.scrollRestoration === "manual" ? {
-	left: window.scrollX,
-	top: window.scrollY
-} : null;
 function scrollToPosition(position) {
 	let scrollToOptions;
 	if ("el" in position) {
@@ -6195,33 +6484,326 @@ function scrollToPosition(position) {
 	if ("scrollBehavior" in document.documentElement.style) window.scrollTo(scrollToOptions);
 	else window.scrollTo(scrollToOptions.left != null ? scrollToOptions.left : window.scrollX, scrollToOptions.top != null ? scrollToOptions.top : window.scrollY);
 }
+/**
+* Key of the scroll positions saved in `sessionStorage`. They persist across
+* reloads and documents of the same tab.
+*/
+var SCROLL_KEY = "vue-router:scroll";
+function readScrollPositions() {
+	try {
+		return assign({}, JSON.parse(sessionStorage[SCROLL_KEY]));
+	} catch {
+		return {};
+	}
+}
+var scrollPositions = /*#__PURE__*/ readScrollPositions();
+function persistScrollPositions() {
+	try {
+		sessionStorage[SCROLL_KEY] = JSON.stringify(scrollPositions);
+	} catch {}
+}
 function getScrollKey(path, delta) {
-	return (history.state ? history.state.position - delta : -1) + path;
+	const position = history.state?.position ?? window.navigation?.currentEntry?.index;
+	return (position == null ? -1 : position - delta) + path;
 }
-var scrollPositions = /* @__PURE__ */ new Map();
-function saveScrollPosition(key) {
-	scrollPositions.set(key, computeScrollPosition());
+/**
+* Saves the position of the entry `delta` steps before the current one.
+*/
+function saveScrollPosition(path, delta = 0) {
+	if (history.scrollRestoration === "manual") {
+		scrollPositions[getScrollKey(path, delta)] = {
+			left: window.scrollX,
+			top: window.scrollY
+		};
+		persistScrollPositions();
+	}
 }
-function getSavedScrollPosition(key) {
-	const scroll = scrollPositions.get(key);
-	scrollPositions.delete(key);
+/**
+* Consumes the saved position of the current entry.
+*/
+function getSavedScrollPosition(path) {
+	const key = getScrollKey(path, 0);
+	const scroll = scrollPositions[key];
+	delete scrollPositions[key];
+	persistScrollPositions();
 	return scroll;
 }
 function invalidateScrollPositions(position, replace = false) {
-	for (const key of scrollPositions.keys()) {
+	for (const key in scrollPositions) {
 		const entryPosition = parseInt(key, 10);
-		if (entryPosition === position || !replace && entryPosition > position) scrollPositions.delete(key);
+		if (entryPosition === position || !replace && entryPosition > position) delete scrollPositions[key];
 	}
+	persistScrollPositions();
 }
 /**
 * ScrollBehavior instance used by the router to compute and restore the scroll
 * position when navigating.
 */
-function isRouteLocation(route) {
-	return typeof route === "string" || route && typeof route === "object";
+/**
+* Creates a normalized history location from a window.location object
+* @param base - The base path
+* @param location - The window.location object or a URL
+*/
+function createCurrentLocation(base, location) {
+	const { pathname, search, hash } = location;
+	const hashPos = base.indexOf("#");
+	if (hashPos > -1) {
+		let slicePos = hash.includes(base.slice(hashPos)) ? base.slice(hashPos).length : 1;
+		let pathFromHash = hash.slice(slicePos);
+		if (pathFromHash[0] !== "/") pathFromHash = "/" + pathFromHash;
+		return stripBase(pathFromHash, "");
+	}
+	return stripBase(pathname, base) + search + hash;
 }
-function isRouteName(name) {
-	return typeof name === "string" || typeof name === "symbol";
+function useHistoryListeners(base, historyState, currentLocation, replace) {
+	let listeners = [];
+	let teardowns = [];
+	let pauseState = null;
+	const popStateHandler = ({ state }) => {
+		const to = createCurrentLocation(base, location);
+		const from = currentLocation.value;
+		const fromState = historyState.value;
+		let delta = 0;
+		if (state) {
+			currentLocation.value = to;
+			historyState.value = state;
+			if (pauseState && pauseState === from) {
+				pauseState = null;
+				return;
+			}
+			delta = fromState ? state.position - fromState.position : 0;
+		} else {
+			historyState.value = assign({}, fromState, {
+				back: from,
+				forward: null,
+				position: fromState.position + 1
+			});
+			replace(to);
+		}
+		listeners.forEach((listener) => {
+			listener(currentLocation.value, from, {
+				delta,
+				type: "pop",
+				direction: delta ? delta > 0 ? "forward" : "back" : ""
+			});
+		});
+	};
+	function pauseListeners() {
+		pauseState = currentLocation.value;
+	}
+	function listen(callback) {
+		listeners.push(callback);
+		const teardown = () => {
+			const index = listeners.indexOf(callback);
+			if (index > -1) listeners.splice(index, 1);
+		};
+		teardowns.push(teardown);
+		return teardown;
+	}
+	function pageHideListener() {
+		saveScrollPosition(currentLocation.value);
+	}
+	function destroy() {
+		for (const teardown of teardowns) teardown();
+		teardowns = [];
+		window.removeEventListener("popstate", popStateHandler);
+		window.removeEventListener("pagehide", pageHideListener);
+	}
+	window.addEventListener("popstate", popStateHandler);
+	window.addEventListener("pagehide", pageHideListener);
+	return {
+		pauseListeners,
+		listen,
+		destroy
+	};
+}
+/**
+* Creates a state object
+*/
+function buildState(back, current, forward, replaced = false) {
+	return {
+		back,
+		current,
+		forward,
+		replaced,
+		position: window.history.length
+	};
+}
+function useHistoryStateNavigation(base) {
+	const { history, location } = window;
+	const currentLocation = { value: createCurrentLocation(base, location) };
+	const historyState = { value: history.state };
+	if (!historyState.value) changeLocation(currentLocation.value, {
+		back: null,
+		current: currentLocation.value,
+		forward: null,
+		position: history.length - 1,
+		replaced: true
+	}, true);
+	function changeLocation(to, state, replace) {
+		/**
+		* if a base tag is provided, and we are on a normal domain, we have to
+		* respect the provided `base` attribute because pushState() will use it and
+		* potentially erase anything before the `#` like at
+		* https://github.com/vuejs/router/issues/685 where a base of
+		* `/folder/#` but a base of `/` would erase the `/folder/` section. If
+		* there is no host, the `<base>` tag makes no sense and if there isn't a
+		* base tag we can just use everything after the `#`.
+		*/
+		const hashIndex = base.indexOf("#");
+		const url = hashIndex > -1 ? (location.host && document.querySelector("base") ? base : base.slice(hashIndex)) + to : "/." + base + to;
+		try {
+			history[replace ? "replaceState" : "pushState"](state, "", url);
+			historyState.value = state;
+		} catch (err) {
+			console.error(err);
+			location[replace ? "replace" : "assign"](url);
+		}
+	}
+	function replace(to, data) {
+		const state = assign({}, history.state, buildState(historyState.value.back, to, historyState.value.forward, true), data, { position: historyState.value.position });
+		changeLocation(to, state, true);
+		invalidateScrollPositions(state.position, true);
+		currentLocation.value = to;
+	}
+	function push(to, data) {
+		const currentState = assign({}, historyState.value, history.state, { forward: to });
+		changeLocation(currentState.current, currentState, true);
+		invalidateScrollPositions(currentState.position);
+		saveScrollPosition(currentState.current);
+		changeLocation(to, assign({}, buildState(currentLocation.value, to, null), { position: currentState.position + 1 }, data), false);
+		currentLocation.value = to;
+	}
+	return {
+		location: currentLocation,
+		state: historyState,
+		push,
+		replace
+	};
+}
+/**
+* Creates an HTML5 history. Most common history for single page applications.
+*
+* @param base -
+*/
+function createWebHistory(base) {
+	base = normalizeBase(base);
+	const historyNavigation = useHistoryStateNavigation(base);
+	const historyListeners = useHistoryListeners(base, historyNavigation.state, historyNavigation.location, historyNavigation.replace);
+	function go(delta, triggerListeners = true) {
+		if (!triggerListeners) historyListeners.pauseListeners();
+		history.go(delta);
+	}
+	const routerHistory = assign({
+		location: "",
+		base,
+		go,
+		createHref: createHref.bind(null, base)
+	}, historyNavigation, historyListeners);
+	Object.defineProperty(routerHistory, "location", {
+		enumerable: true,
+		get: () => historyNavigation.location.value
+	});
+	Object.defineProperty(routerHistory, "state", {
+		enumerable: true,
+		get: () => historyNavigation.state.value
+	});
+	return routerHistory;
+}
+var ROOT_TOKEN = {
+	type: 0,
+	value: ""
+};
+var VALID_PARAM_RE = /[a-zA-Z0-9_]/;
+function tokenizePath(path) {
+	if (!path) return [[]];
+	if (path === "/") return [[ROOT_TOKEN]];
+	if (!isAbsolutePath(path)) throw new Error(`Invalid path "${path}"`);
+	function crash(message) {
+		throw new Error(`ERR (${state})/"${buffer}": ${message}`);
+	}
+	let state = 0;
+	let previousState = state;
+	const tokens = [];
+	let segment;
+	function finalizeSegment() {
+		if (segment) tokens.push(segment);
+		segment = [];
+	}
+	let i = 0;
+	let char;
+	let buffer = "";
+	let customRe = "";
+	function consumeBuffer() {
+		if (!buffer) return;
+		const lastToken = segment[segment.length - 1];
+		if (lastToken?.type === 1 && lastToken.repeatable) throw /* @__PURE__ */ new SyntaxError(`Invalid path "${path}"`);
+		if (state === 0) segment.push({
+			type: 0,
+			value: buffer
+		});
+		else if (state === 1 || state === 2 || state === 3) {
+			if (segment.length && (char === "*" || char === "+")) throw /* @__PURE__ */ new SyntaxError(`Invalid path "${path}"`);
+			segment.push({
+				type: 1,
+				value: buffer,
+				regexp: customRe,
+				repeatable: char === "*" || char === "+",
+				optional: char === "*" || char === "?"
+			});
+		} else crash("Invalid state to consume buffer");
+		buffer = "";
+	}
+	function addCharToBuffer() {
+		buffer += char;
+	}
+	while (i < path.length) {
+		char = path[i++];
+		switch (state) {
+			case 0:
+				if (char === "\\") {
+					previousState = state;
+					state = 4;
+				} else if (char === "/") {
+					if (buffer) consumeBuffer();
+					finalizeSegment();
+				} else if (char === ":") {
+					consumeBuffer();
+					state = 1;
+				} else addCharToBuffer();
+				break;
+			case 4:
+				addCharToBuffer();
+				state = previousState;
+				break;
+			case 1:
+				if (char === "(") state = 2;
+				else if (VALID_PARAM_RE.test(char)) addCharToBuffer();
+				else {
+					consumeBuffer();
+					state = 0;
+					if (char !== "*" && char !== "?" && char !== "+") i--;
+				}
+				break;
+			case 2:
+				if (char === ")") {
+					if (customRe[customRe.length - 1] == "\\") customRe = customRe.slice(0, -1) + char;
+					else state = 3;
+				} else customRe += char;
+				break;
+			case 3:
+				consumeBuffer();
+				state = 0;
+				if (char !== "*" && char !== "?" && char !== "+") i--;
+				customRe = "";
+				break;
+			default: crash("Unknown state");
+		}
+	}
+	if (state === 2) crash(`Unfinished custom RegExp for param "${buffer}"`);
+	consumeBuffer();
+	finalizeSegment();
+	return tokens;
 }
 /**
 * Transforms a queryString into a {@link LocationQuery} object. Accept both, a
@@ -6313,6 +6895,12 @@ function useCallbacks() {
 		reset
 	};
 }
+// node_modules/vue-router/dist/navigationGuards-a8eb8303.js
+/*!
+* vue-router v5.7.6
+* (c) 2026 Eduardo San Martin Morote
+* @license MIT
+*/
 function guardToPromiseFn(guard, to, from, record, name, runWithContext = (fn) => fn()) {
 	const enterCallbackArray = record && (record.enterCallbacks[name] = record.enterCallbacks[name] || []);
 	return () => new Promise((resolve, reject) => {
@@ -6331,11 +6919,20 @@ function guardToPromiseFn(guard, to, from, record, name, runWithContext = (fn) =
 				resolve();
 			}
 		};
-		const guardReturn = runWithContext(() => guard.call(record && record.instances[name], to, from, next));
+		const guardReturn = runWithContext(() => guard.call(record ? record.instances[name] : void 0, to, from, next));
 		let guardCall = Promise.resolve(guardReturn);
 		if (guard.length < 3) guardCall = guardCall.then(next);
 		guardCall.catch((err) => reject(err));
 	});
+}
+/**
+* Returns the guard defined in the options of a route component. Vapor
+* components have no Options API.
+*
+* @internal
+*/
+function getOptionGuard(component, guardType) {
+	return !component.__vapor ? (component.__vccOpts || component)[guardType] : void 0;
 }
 function extractComponentsGuards(matched, guardType, to, from, runWithContext = (fn) => fn()) {
 	const guards = [];
@@ -6343,7 +6940,7 @@ function extractComponentsGuards(matched, guardType, to, from, runWithContext = 
 		let rawComponent = record.components[name];
 		if (guardType !== "beforeRouteEnter" && !record.instances[name]) continue;
 		if (isRouteComponent(rawComponent)) {
-			const guard = (rawComponent.__vccOpts || rawComponent)[guardType];
+			const guard = getOptionGuard(rawComponent, guardType);
 			guard && guards.push(guardToPromiseFn(guard, to, from, record, name, runWithContext));
 		} else {
 			let componentPromise = rawComponent();
@@ -6352,7 +6949,7 @@ function extractComponentsGuards(matched, guardType, to, from, runWithContext = 
 				const resolvedComponent = isESModule(resolved) ? resolved.default : resolved;
 				record.mods[name] = resolved;
 				record.components[name] = resolvedComponent;
-				const guard = (resolvedComponent.__vccOpts || resolvedComponent)[guardType];
+				const guard = getOptionGuard(resolvedComponent, guardType);
 				return guard && guardToPromiseFn(guard, to, from, record, name, runWithContext)();
 			}));
 		}
@@ -6388,183 +6985,26 @@ function extractChangingRecords(to, from) {
 		enteringRecords
 	];
 }
-// node_modules/vue-router/dist/vue-router.js
+// node_modules/vue-router/dist/useApi-d90e6499.js
 /*!
-* vue-router v5.4.0
+* vue-router v5.7.6
 * (c) 2026 Eduardo San Martin Morote
 * @license MIT
 */
-var createBaseLocation = () => location.protocol + "//" + location.host;
 /**
-* Creates a normalized history location from a window.location object
-* @param base - The base path
-* @param location - The window.location object
+* Returns the current route location. Equivalent to using `$route` inside
+* templates. Inside a `<RouterView>` with a `route` prop, returns that route
+* instead.
 */
-function createCurrentLocation(base, location) {
-	const { pathname, search, hash } = location;
-	const hashPos = base.indexOf("#");
-	if (hashPos > -1) {
-		let slicePos = hash.includes(base.slice(hashPos)) ? base.slice(hashPos).length : 1;
-		let pathFromHash = hash.slice(slicePos);
-		if (pathFromHash[0] !== "/") pathFromHash = "/" + pathFromHash;
-		return stripBase(pathFromHash, "");
-	}
-	return stripBase(pathname, base) + search + hash;
+function useRoute(_name) {
+	return inject(routeLocationKey);
 }
-function useHistoryListeners(base, historyState, currentLocation, replace) {
-	let listeners = [];
-	let teardowns = [];
-	let pauseState = null;
-	const popStateHandler = ({ state }) => {
-		const to = createCurrentLocation(base, location);
-		const from = currentLocation.value;
-		const fromState = historyState.value;
-		let delta = 0;
-		if (state) {
-			currentLocation.value = to;
-			historyState.value = state;
-			if (pauseState && pauseState === from) {
-				pauseState = null;
-				return;
-			}
-			delta = fromState ? state.position - fromState.position : 0;
-		} else replace(to);
-		listeners.forEach((listener) => {
-			listener(currentLocation.value, from, {
-				delta,
-				type: "pop",
-				direction: delta ? delta > 0 ? "forward" : "back" : ""
-			});
-		});
-	};
-	function pauseListeners() {
-		pauseState = currentLocation.value;
-	}
-	function listen(callback) {
-		listeners.push(callback);
-		const teardown = () => {
-			const index = listeners.indexOf(callback);
-			if (index > -1) listeners.splice(index, 1);
-		};
-		teardowns.push(teardown);
-		return teardown;
-	}
-	function beforeUnloadListener() {
-		const { history } = window;
-		if (!history.state) return;
-		history.replaceState(assign({}, history.state, { scroll: computeScrollPosition() }), "");
-	}
-	function destroy() {
-		for (const teardown of teardowns) teardown();
-		teardowns = [];
-		window.removeEventListener("popstate", popStateHandler);
-		window.removeEventListener("pagehide", beforeUnloadListener);
-	}
-	window.addEventListener("popstate", popStateHandler);
-	window.addEventListener("pagehide", beforeUnloadListener);
-	return {
-		pauseListeners,
-		listen,
-		destroy
-	};
-}
-/**
-* Creates a state object
+// node_modules/vue-router/dist/vue-router.js
+/*!
+* vue-router v5.7.6
+* (c) 2026 Eduardo San Martin Morote
+* @license MIT
 */
-function buildState(back, current, forward, replaced = false) {
-	return {
-		back,
-		current,
-		forward,
-		replaced,
-		position: window.history.length,
-		scroll: null
-	};
-}
-function useHistoryStateNavigation(base) {
-	const { history, location } = window;
-	const currentLocation = { value: createCurrentLocation(base, location) };
-	const historyState = { value: history.state };
-	if (!historyState.value) changeLocation(currentLocation.value, {
-		back: null,
-		current: currentLocation.value,
-		forward: null,
-		position: history.length - 1,
-		replaced: true,
-		scroll: null
-	}, true);
-	function changeLocation(to, state, replace) {
-		/**
-		* if a base tag is provided, and we are on a normal domain, we have to
-		* respect the provided `base` attribute because pushState() will use it and
-		* potentially erase anything before the `#` like at
-		* https://github.com/vuejs/router/issues/685 where a base of
-		* `/folder/#` but a base of `/` would erase the `/folder/` section. If
-		* there is no host, the `<base>` tag makes no sense and if there isn't a
-		* base tag we can just use everything after the `#`.
-		*/
-		const hashIndex = base.indexOf("#");
-		const url = hashIndex > -1 ? (location.host && document.querySelector("base") ? base : base.slice(hashIndex)) + to : createBaseLocation() + base + to;
-		try {
-			history[replace ? "replaceState" : "pushState"](state, "", url);
-			historyState.value = state;
-		} catch (err) {
-			console.error(err);
-			location[replace ? "replace" : "assign"](url);
-		}
-	}
-	function replace(to, data) {
-		const state = assign({}, history.state, buildState(historyState.value.back, to, historyState.value.forward, true), data, { position: historyState.value.position });
-		changeLocation(to, state, true);
-		invalidateScrollPositions(state.position, true);
-		currentLocation.value = to;
-	}
-	function push(to, data) {
-		const currentState = assign({}, historyState.value, history.state, {
-			forward: to,
-			scroll: computeScrollPosition()
-		});
-		changeLocation(currentState.current, currentState, true);
-		changeLocation(to, assign({}, buildState(currentLocation.value, to, null), { position: currentState.position + 1 }, data), false);
-		invalidateScrollPositions(currentState.position);
-		currentLocation.value = to;
-	}
-	return {
-		location: currentLocation,
-		state: historyState,
-		push,
-		replace
-	};
-}
-/**
-* Creates an HTML5 history. Most common history for single page applications.
-*
-* @param base -
-*/
-function createWebHistory(base) {
-	base = normalizeBase(base);
-	const historyNavigation = useHistoryStateNavigation(base);
-	const historyListeners = useHistoryListeners(base, historyNavigation.state, historyNavigation.location, historyNavigation.replace);
-	function go(delta, triggerListeners = true) {
-		if (!triggerListeners) historyListeners.pauseListeners();
-		history.go(delta);
-	}
-	const routerHistory = assign({
-		location: "",
-		base,
-		go,
-		createHref: createHref.bind(null, base)
-	}, historyNavigation, historyListeners);
-	Object.defineProperty(routerHistory, "location", {
-		enumerable: true,
-		get: () => historyNavigation.location.value
-	});
-	Object.defineProperty(routerHistory, "state", {
-		enumerable: true,
-		get: () => historyNavigation.state.value
-	});
-	return routerHistory;
-}
 /**
 * Creates a hash history. Useful for web applications with no host (e.g. `file://`) or when configuring a server to
 * handle any URL is not possible.
@@ -6594,99 +7034,6 @@ function createWebHashHistory(base) {
 	if (!base.includes("#")) base += "#";
 	return createWebHistory(base);
 }
-var ROOT_TOKEN = {
-	type: 0,
-	value: ""
-};
-var VALID_PARAM_RE = /[a-zA-Z0-9_]/;
-function tokenizePath(path) {
-	if (!path) return [[]];
-	if (path === "/") return [[ROOT_TOKEN]];
-	if (!isAbsolutePath(path)) throw new Error(`Invalid path "${path}"`);
-	function crash(message) {
-		throw new Error(`ERR (${state})/"${buffer}": ${message}`);
-	}
-	let state = 0;
-	let previousState = state;
-	const tokens = [];
-	let segment;
-	function finalizeSegment() {
-		if (segment) tokens.push(segment);
-		segment = [];
-	}
-	let i = 0;
-	let char;
-	let buffer = "";
-	let customRe = "";
-	function consumeBuffer() {
-		if (!buffer) return;
-		if (state === 0) segment.push({
-			type: 0,
-			value: buffer
-		});
-		else if (state === 1 || state === 2 || state === 3) {
-			if (segment.length > 1 && (char === "*" || char === "+")) crash(`A repeatable param (${buffer}) must be alone in its segment. eg: '/:ids+.`);
-			segment.push({
-				type: 1,
-				value: buffer,
-				regexp: customRe,
-				repeatable: char === "*" || char === "+",
-				optional: char === "*" || char === "?"
-			});
-		} else crash("Invalid state to consume buffer");
-		buffer = "";
-	}
-	function addCharToBuffer() {
-		buffer += char;
-	}
-	while (i < path.length) {
-		char = path[i++];
-		switch (state) {
-			case 0:
-				if (char === "\\") {
-					previousState = state;
-					state = 4;
-				} else if (char === "/") {
-					if (buffer) consumeBuffer();
-					finalizeSegment();
-				} else if (char === ":") {
-					consumeBuffer();
-					state = 1;
-				} else addCharToBuffer();
-				break;
-			case 4:
-				addCharToBuffer();
-				state = previousState;
-				break;
-			case 1:
-				if (char === "(") state = 2;
-				else if (VALID_PARAM_RE.test(char)) addCharToBuffer();
-				else {
-					consumeBuffer();
-					state = 0;
-					if (char !== "*" && char !== "?" && char !== "+") i--;
-				}
-				break;
-			case 2:
-				if (char === ")") {
-					if (customRe[customRe.length - 1] == "\\") customRe = customRe.slice(0, -1) + char;
-					else state = 3;
-				} else customRe += char;
-				break;
-			case 3:
-				consumeBuffer();
-				state = 0;
-				if (char !== "*" && char !== "?" && char !== "+") i--;
-				customRe = "";
-				break;
-			default: crash("Unknown state");
-		}
-	}
-	if (state === 2) crash(`Unfinished custom RegExp for param "${buffer}"`);
-	consumeBuffer();
-	finalizeSegment();
-	return tokens;
-}
 var BASE_PARAM_PATTERN = "[^/]+?";
 var BASE_PATH_PARSER_OPTIONS = {
 	sensitive: false,
@@ -6694,7 +7041,7 @@ var BASE_PATH_PARSER_OPTIONS = {
 	start: true,
 	end: true
 };
-var REGEX_CHARS_RE = /[.+*?^${}()[\]/\\]/g;
+var REGEX_CHARS_RE = /[.+*?^${}()[\]/\\|]/g;
 /**
 * Creates a path parser from an array of Segments (a segment is an array of Tokens)
 *
@@ -6707,6 +7054,7 @@ function tokensToParser(segments, extraOptions) {
 	const score = [];
 	let pattern = options.start ? "^" : "";
 	const keys = [];
+	const hasBackreference = segments.some((segment) => segment.some((token) => token.type === 1 && /\\[1-9k]/.test(token.regexp || "")));
 	for (const segment of segments) {
 		const segmentScores = segment.length ? [] : [90];
 		if (options.strict && !segment.length) pattern += "/";
@@ -6733,7 +7081,10 @@ function tokensToParser(segments, extraOptions) {
 						throw new Error(`Invalid custom RegExp for param "${value}" (${re}): ` + err.message);
 					}
 				}
-				let subPattern = repeatable ? `((?:${re})(?:/(?:${re}))*)` : `(${re})`;
+				let subPattern = repeatable && re !== ".+" && re !== ".*" ? `((?:${re})(?:/(?:${re}))*)` : `(${re})`;
+				const next = segment[tokenIndex + 1];
+				const afterNext = segment[tokenIndex + 2];
+				if (!hasBackreference && !regexp && !repeatable && afterNext && afterNext.type === 1 && !afterNext.regexp && next.type === 0) subPattern = `([^/](?:(?!${next.value.replace(REGEX_CHARS_RE, "\\$&")})[^/])*)`;
 				if (!tokenIndex) subPattern = optional && segment.length < 2 ? `(?:/${subPattern})` : "/" + subPattern;
 				if (optional) subPattern += "?";
 				pattern += subPattern;
@@ -6936,9 +7287,9 @@ function createRouterMatcher(routes, globalOptions) {
 			if (index > -1) {
 				matchers.splice(index, 1);
 				if (matcherRef.record.name) matcherMap.delete(matcherRef.record.name);
-				matcherRef.children.forEach(removeRoute);
-				matcherRef.alias.forEach(removeRoute);
 			}
+			matcherRef.children.forEach(removeRoute);
+			matcherRef.alias.forEach(removeRoute);
 		}
 	}
 	function getRoutes() {
@@ -6958,7 +7309,9 @@ function createRouterMatcher(routes, globalOptions) {
 			matcher = matcherMap.get(location.name);
 			if (!matcher) throw createRouterError(1, { location });
 			name = matcher.record.name;
-			params = assign(pickParams(currentLocation.params, matcher.keys.filter((k) => !k.optional).concat(matcher.parent ? matcher.parent.keys.filter((k) => k.optional) : []).map((k) => k.name)), location.params && pickParams(location.params, matcher.keys.map((k) => k.name)));
+			const inheritedParams = pickParams(currentLocation.params, matcher.keys.filter((k) => !k.optional).concat(matcher.parent ? matcher.parent.keys.filter((k) => k.optional) : []).map((k) => k.name));
+			params = assign({}, inheritedParams, location.params && pickParams(location.params, matcher.keys.map((k) => k.name)));
+			applyNullishParams(matcher, params, inheritedParams);
 			path = matcher.stringify(params);
 		} else if (location.path != null) {
 			path = location.path;
@@ -6978,6 +7331,7 @@ function createRouterMatcher(routes, globalOptions) {
 			});
 			name = matcher.record.name;
 			params = assign({}, currentLocation.params, location.params);
+			applyNullishParams(matcher, params, currentLocation.params);
 			path = matcher.stringify(params);
 		}
 		const matched = [];
@@ -7076,6 +7430,21 @@ function mergeMetaFields(matched) {
 	return matched.reduce((meta, record) => assign(meta, record.meta), {});
 }
 /**
+* Handles nullish values of explicit params: they remove optional params and
+* keep the inherited value of required params.
+*
+* @param matcher - matcher of the resolved location
+* @param params - merged params, modified in place
+* @param inheritedParams - params inherited from the current location
+*/
+function applyNullishParams(matcher, params, inheritedParams) {
+	for (const name in params) if (params[name] == null) {
+		const key = matcher.keys.find((k) => k.name === name);
+		if (key && !key.optional && name in inheritedParams) params[name] = inheritedParams[name];
+		else delete params[name];
+	}
+}
+/**
 * Performs a binary search to find the correct insertion index for a new matcher.
 *
 * Matchers are primarily sorted by their score. If scores are tied then we also consider parent/child relationships,
@@ -7111,214 +7480,6 @@ function isMatchable({ record }) {
 	return !!(record.name || record.components && Object.keys(record.components).length || record.redirect);
 }
 /**
-* Returns the internal behavior of a {@link RouterLink} without the rendering part.
-*
-* @param props - a `to` location and an optional `replace` flag
-*/
-function useLink(props) {
-	const router = inject(routerKey);
-	const currentRoute = inject(routeLocationKey);
-	const route = computed(() => {
-		const to = unref(props.to);
-		return router.resolve(to);
-	});
-	const activeRecordIndex = computed(() => {
-		const { matched } = route.value;
-		const { length } = matched;
-		const routeMatched = matched[length - 1];
-		const currentMatched = currentRoute.matched;
-		if (!routeMatched || !currentMatched.length) return -1;
-		const index = currentMatched.findIndex(isSameRouteRecord.bind(null, routeMatched));
-		if (index > -1) return index;
-		const parentRecordPath = getOriginalPath(matched[length - 2]);
-		return length > 1 && getOriginalPath(routeMatched) === parentRecordPath && currentMatched[currentMatched.length - 1].path !== parentRecordPath ? currentMatched.findIndex(isSameRouteRecord.bind(null, matched[length - 2])) : index;
-	});
-	const isActive = computed(() => activeRecordIndex.value > -1 && includesParams(currentRoute.params, route.value.params));
-	const isExactActive = computed(() => activeRecordIndex.value > -1 && activeRecordIndex.value === currentRoute.matched.length - 1 && isSameRouteLocationParams(currentRoute.params, route.value.params));
-	function navigate(e = {}) {
-		if (guardEvent(e)) {
-			const p = router[unref(props.replace) ? "replace" : "push"](unref(props.to)).catch(noop$2);
-			if (props.viewTransition && typeof document !== "undefined" && "startViewTransition" in document) document.startViewTransition(() => p);
-			return p;
-		}
-		return Promise.resolve();
-	}
-	/**
-	* NOTE: update {@link _RouterLinkI}'s `$slots` type when updating this
-	*/
-	return {
-		route,
-		href: computed(() => route.value.href),
-		isActive,
-		isExactActive,
-		navigate
-	};
-}
-function preferSingleVNode(vnodes) {
-	return vnodes.length === 1 ? vnodes[0] : vnodes;
-}
-/**
-* Component to render a link that triggers a navigation on click.
-*/
-var RouterLink = /* @__PURE__ */ defineComponent({
-	name: "RouterLink",
-	compatConfig: { MODE: 3 },
-	props: {
-		to: {
-			type: [String, Object],
-			required: true
-		},
-		replace: Boolean,
-		activeClass: String,
-		exactActiveClass: String,
-		custom: Boolean,
-		ariaCurrentValue: {
-			type: String,
-			default: "page"
-		},
-		viewTransition: Boolean
-	},
-	useLink,
-	setup(props, { slots }) {
-		const link = /* @__PURE__ */ reactive(useLink(props));
-		const { options } = inject(routerKey);
-		const elClass = computed(() => ({
-			[getLinkClass(props.activeClass, options.linkActiveClass, "router-link-active")]: link.isActive,
-			[getLinkClass(props.exactActiveClass, options.linkExactActiveClass, "router-link-exact-active")]: link.isExactActive
-		}));
-		return () => {
-			const children = slots.default && preferSingleVNode(slots.default(link));
-			return props.custom ? children : h("a", {
-				"aria-current": link.isExactActive ? props.ariaCurrentValue : null,
-				href: link.href,
-				onClick: link.navigate,
-				class: elClass.value
-			}, children);
-		};
-	}
-});
-function guardEvent(e) {
-	if (e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
-	if (e.defaultPrevented) return;
-	if (e.button !== void 0 && e.button !== 0) return;
-	if (e.currentTarget && e.currentTarget.getAttribute) {
-		const target = e.currentTarget.getAttribute("target");
-		if (/\b_blank\b/i.test(target)) return;
-	}
-	if (e.preventDefault) e.preventDefault();
-	return true;
-}
-function includesParams(outer, inner) {
-	for (const key in inner) {
-		const innerValue = inner[key];
-		const outerValue = outer[key];
-		if (isArray$1(innerValue)) {
-			if (!isArray$1(outerValue) || outerValue.length !== innerValue.length || innerValue.some((value, i) => value.valueOf() !== outerValue[i].valueOf())) return false;
-		} else if (innerValue !== outerValue) return false;
-	}
-	return true;
-}
-/**
-* Get the original path value of a record by following its aliasOf
-* @param record
-*/
-function getOriginalPath(record) {
-	return record ? record.aliasOf ? record.aliasOf.path : record.path : "";
-}
-/**
-* Utility class to get the active class based on defaults.
-* @param propClass
-* @param globalClass
-* @param defaultClass
-*/
-var getLinkClass = (propClass, globalClass, defaultClass) => propClass != null ? propClass : globalClass != null ? globalClass : defaultClass;
-function normalizeSlot(slot, data) {
-	if (!slot) return null;
-	const slotContent = slot(data);
-	return slotContent.length === 1 ? slotContent[0] : slotContent;
-}
-/**
-* Component to display the current route the user is at.
-*/
-var RouterView = /* @__PURE__ */ defineComponent({
-	name: "RouterView",
-	inheritAttrs: false,
-	props: {
-		name: {
-			type: String,
-			default: "default"
-		},
-		route: Object
-	},
-	compatConfig: { MODE: 3 },
-	setup(props, { attrs, slots }) {
-		const injectedRoute = inject(routerViewLocationKey);
-		const routeToDisplay = computed(() => props.route || injectedRoute.value);
-		const injectedDepth = inject(viewDepthKey, 0);
-		const depth = computed(() => {
-			let initialDepth = unref(injectedDepth);
-			const { matched } = routeToDisplay.value;
-			let matchedRoute;
-			while ((matchedRoute = matched[initialDepth]) && !matchedRoute.components) initialDepth++;
-			return initialDepth;
-		});
-		const matchedRouteRef = computed(() => routeToDisplay.value.matched[depth.value]);
-		provide(viewDepthKey, computed(() => depth.value + 1));
-		provide(matchedRouteKey, matchedRouteRef);
-		provide(routerViewLocationKey, routeToDisplay);
-		const onRouteRenderedCallbacks = /* @__PURE__ */ new Set();
-		provide(routerViewOnRouteRenderedKey, onRouteRenderedCallbacks);
-		const viewRef = /* @__PURE__ */ ref();
-		let settledRoute = START_LOCATION_NORMALIZED;
-		const { app } = getCurrentInstance().appContext;
-		watch(() => [
-			viewRef.value,
-			matchedRouteRef.value,
-			props.name
-		], ([instance, to, name], [oldInstance, from, _oldName]) => {
-			if (to) {
-				to.instances[name] = instance;
-				if (from && from !== to && instance && instance === oldInstance) {
-					if (!to.leaveGuards.size) to.leaveGuards = from.leaveGuards;
-					if (!to.updateGuards.size) to.updateGuards = from.updateGuards;
-				}
-			}
-			if (instance && to && (!from || !isSameRouteRecord(to, from) || !oldInstance)) (to.enterCallbacks[name] || []).forEach((callback) => callback(instance));
-		}, { flush: "post" });
-		return () => {
-			const route = routeToDisplay.value;
-			const currentName = props.name;
-			const matchedRoute = matchedRouteRef.value;
-			const ViewComponent = matchedRoute && matchedRoute.components[currentName];
-			if (!ViewComponent) return normalizeSlot(slots.default, {
-				Component: ViewComponent,
-				route
-			});
-			const routePropsOption = matchedRoute.props[currentName];
-			const routeProps = routePropsOption ? routePropsOption === true ? route.params : typeof routePropsOption === "function" ? routePropsOption(route) : routePropsOption : null;
-			const onVnodeUnmounted = (vnode) => {
-				if (vnode.component.isUnmounted) matchedRoute.instances[currentName] = null;
-			};
-			const onVnodeSettled = (vnode) => nextTick(() => {
-				if (settledRoute === route || routeToDisplay.value !== route || vnode.el.getRootNode() !== app._container.getRootNode()) return;
-				const from = settledRoute;
-				settledRoute = route;
-				for (const callback of onRouteRenderedCallbacks) callback(route, from);
-			});
-			const component = h(ViewComponent, assign({}, routeProps, attrs, {
-				onVnodeUnmounted,
-				onVnodeMounted: onVnodeSettled,
-				onVnodeUpdated: onVnodeSettled,
-				ref: viewRef
-			}));
-			return normalizeSlot(slots.default, {
-				Component: component,
-				route
-			}) || component;
-		};
-	}
-});
-/**
 * Creates a Router instance that can be used by a Vue app.
 *
 * @param options - {@link RouterOptions}
@@ -7336,7 +7497,7 @@ function createRouter(options) {
 	let pendingLocation = START_LOCATION_NORMALIZED;
 	if (isBrowser && options.scrollBehavior && "scrollRestoration" in history) history.scrollRestoration = "manual";
 	const normalizeParams = applyToParams.bind(null, (paramValue) => "" + paramValue);
-	const encodeParams = applyToParams.bind(null, encodeParam);
+	const encodeParams = applyToParams.bind(null, (v) => v == null ? v : encodeParam(v));
 	const decodeParams = applyToParams.bind(null, decode);
 	function addRoute(parentOrRoute, route) {
 		let parent;
@@ -7386,9 +7547,7 @@ function createRouter(options) {
 		let matcherLocation;
 		if (rawLocation.path != null) matcherLocation = assign({}, rawLocation, { path: parseURL(parseQuery$1$1, rawLocation.path, currentLocation.path).path });
 		else {
-			const targetParams = assign({}, rawLocation.params);
-			for (const key in targetParams) if (targetParams[key] == null) delete targetParams[key];
-			matcherLocation = assign({}, rawLocation, { params: encodeParams(targetParams) });
+			matcherLocation = assign({}, rawLocation, { params: encodeParams(rawLocation.params) });
 			currentLocation.params = encodeParams(currentLocation.params);
 		}
 		const matchedRoute = matcher.resolve(matcherLocation, currentLocation);
@@ -7459,7 +7618,7 @@ function createRouter(options) {
 				to: toLocation,
 				from
 			});
-			handleScroll(from, from, true, false);
+			handleScroll(from, from);
 		}
 		return (failure ? Promise.resolve(failure) : navigate(toLocation, from)).catch((error) => isNavigationFailure(error) ? isNavigationFailure(error, 2) ? error : markAsReady(error) : triggerError(error, toLocation, from)).then((failure) => {
 			if (failure) {
@@ -7538,13 +7697,13 @@ function createRouter(options) {
 		const error = checkCanceledNavigation(toLocation, from);
 		if (error) return error;
 		const isFirstNavigation = from === START_LOCATION_NORMALIZED;
-		const state = !isBrowser ? {} : history.state;
+		const savedPosition = isBrowser && (isFirstNavigation || !isPush) && getSavedScrollPosition(toLocation.fullPath);
 		if (isPush) {
-			if (replace || isFirstNavigation) routerHistory.replace(toLocation.fullPath, assign({ scroll: isFirstNavigation && state && state.scroll }, data));
+			if (replace || isFirstNavigation) routerHistory.replace(toLocation.fullPath, data);
 			else routerHistory.push(toLocation.fullPath, data);
 		}
 		currentRoute.value = toLocation;
-		handleScroll(toLocation, from, isPush, isFirstNavigation);
+		handleScroll(toLocation, from, savedPosition);
 		markAsReady();
 	}
 	let removeHistoryListener;
@@ -7563,7 +7722,7 @@ function createRouter(options) {
 			}
 			pendingLocation = toLocation;
 			const from = currentRoute.value;
-			if (isBrowser && info.delta) saveScrollPosition(getScrollKey(from.fullPath, info.delta));
+			if (isBrowser && info.delta) saveScrollPosition(from.fullPath, info.delta);
 			navigate(toLocation, from).catch((error) => {
 				if (isNavigationFailure(error, 12)) return error;
 				if (isNavigationFailure(error, 2)) {
@@ -7617,11 +7776,10 @@ function createRouter(options) {
 		}
 		return err;
 	}
-	function handleScroll(to, from, isPush, isFirstNavigation) {
+	function handleScroll(to, from, savedPosition) {
 		const { scrollBehavior } = options;
 		if (!isBrowser || !scrollBehavior) return Promise.resolve();
-		const scrollPosition = !isPush && getSavedScrollPosition(getScrollKey(to.fullPath, 0)) || (isFirstNavigation || !isPush) && history.state && history.state.scroll || null;
-		return nextTick().then(() => scrollBehavior(to, from, scrollPosition)).then((position) => to === currentRoute.value && position && scrollToPosition(position)).catch((err) => to === currentRoute.value && triggerError(err, to, from));
+		return nextTick().then(() => scrollBehavior(to, from, savedPosition || null)).then((position) => to === currentRoute.value && position && scrollToPosition(position)).catch((err) => to === currentRoute.value && triggerError(err, to, from));
 	}
 	const go = (delta) => routerHistory.go(delta);
 	let started;
@@ -7647,8 +7805,10 @@ function createRouter(options) {
 		onError: errorListeners.add,
 		isReady,
 		install(app) {
-			app.component("RouterLink", RouterLink);
-			app.component("RouterView", RouterView);
+			if (!app.vapor) {
+				app.component("RouterLink", RouterLink);
+				app.component("RouterView", RouterView);
+			}
 			app.config.globalProperties.$router = router;
 			Object.defineProperty(app.config.globalProperties, "$route", {
 				enumerable: true,
@@ -7658,13 +7818,8 @@ function createRouter(options) {
 				started = true;
 				push(routerHistory.location).catch((err) => {});
 			}
-			const reactiveRoute = {};
-			for (const key in START_LOCATION_NORMALIZED) Object.defineProperty(reactiveRoute, key, {
-				get: () => currentRoute.value[key],
-				enumerable: true
-			});
 			app.provide(routerKey, router);
-			app.provide(routeLocationKey, /* @__PURE__ */ shallowReactive(reactiveRoute));
+			app.provide(routeLocationKey, createReactiveRoute(currentRoute));
 			app.provide(routerViewLocationKey, currentRoute);
 			const unmountApp = app.unmount;
 			installedApps.add(app);
