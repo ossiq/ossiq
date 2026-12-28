@@ -910,12 +910,43 @@ class TestInstallPackage:
         assert manifest_path.read_text(encoding="utf-8") == original_content
 
 
+class TestQuietRuns:
+    """What `upgrade` runs keeps npm off the terminal; `add` does not."""
+
+    def test_a_failed_sync_carries_what_npm_said(self, tmp_path, settings):
+        (tmp_path / "package.json").write_text('{"name": "demo"}')
+        failure = subprocess.CalledProcessError(1, ["npm"], stderr="npm error ERESOLVE\n")
+        with patch("subprocess.run", side_effect=failure):
+            with pytest.raises(PackageManagerExecutionError, match="ERESOLVE"):
+                PackageManagerJsNpm(str(tmp_path), settings).sync_environment()
+
+    def test_verbose_leaves_the_output_on_the_terminal(self, tmp_path, settings):
+        (tmp_path / "package.json").write_text('{"name": "demo"}')
+        verbose = settings.model_copy(update={"verbose": True})
+        with patch("subprocess.run") as mock_run:
+            PackageManagerJsNpm(str(tmp_path), verbose).sync_environment()
+        assert "capture_output" not in mock_run.call_args.kwargs
+
+    def test_install_package_still_shows_npm_output(self, tmp_path, settings):
+        (tmp_path / "package.json").write_text('{"name": "demo"}')
+        with patch("subprocess.run") as mock_run:
+            PackageManagerJsNpm(str(tmp_path), settings).install_package("express", "4.19.0")
+        assert "capture_output" not in mock_run.call_args.kwargs
+
+
 class TestSyncEnvironment:
     def test_installs_from_the_lockfile_without_scripts(self, tmp_path, settings):
         (tmp_path / "package.json").write_text('{"name": "demo"}')
         with patch("subprocess.run") as mock_run:
             PackageManagerJsNpm(str(tmp_path), settings).sync_environment()
-        mock_run.assert_called_once_with(["npm", "install", "--ignore-scripts"], cwd=str(tmp_path), check=True)
+        mock_run.assert_called_once_with(
+            ["npm", "install", "--ignore-scripts"],
+            cwd=str(tmp_path),
+            check=True,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+        )
 
     def test_snapshots_manifest_and_lockfile(self, tmp_path, settings):
         assert PackageManagerJsNpm(str(tmp_path), settings).snapshot_files() == ("package.json", "package-lock.json")

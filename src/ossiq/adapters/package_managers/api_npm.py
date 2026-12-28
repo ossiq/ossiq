@@ -231,7 +231,7 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
             PackageManagerExecutionError: npm is not installed, or exited non-zero.
         """
         flags = ["--ignore-scripts", *(["--package-lock-only"] if lock_only else []), *extra_flags]
-        capture: dict[str, Any] = {"capture_output": True, "text": True} if quiet else {}
+        capture: dict[str, Any] = {"capture_output": True, "text": True, "stdin": subprocess.DEVNULL} if quiet else {}
         try:
             subprocess.run(["npm", "install", *flags, *specs], cwd=project_path, check=True, **capture)
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
@@ -307,7 +307,12 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
         manifest_path.write_text(pinned, encoding="utf-8")
         try:
             self.run_npm_install(
-                plan.project_path, [], original_content, lock_only=lock_only, extra_flags=exclude, quiet=lock_only
+                plan.project_path,
+                [],
+                original_content,
+                lock_only=lock_only,
+                extra_flags=exclude,
+                quiet=lock_only or not self.settings.verbose,
             )
             if relaxed != pinned:
                 manifest_path.write_text(relaxed, encoding="utf-8")
@@ -325,7 +330,7 @@ class PackageManagerJsNpm(AbstractPackageManagerApi):
     def sync_environment(self, installed_set: str | None = None) -> None:
         """Run `npm install` so node_modules matches the lockfile as it is on disk."""
         manifest = (Path(self.project_path) / MANIFEST_FILE).read_text(encoding="utf-8")
-        self.run_npm_install(self.project_path, [], manifest)
+        self.run_npm_install(self.project_path, [], manifest, quiet=not self.settings.verbose)
 
     def install_package(self, package_name: str, version: str | None = None) -> int:
         """Run npm install to add a package to the project. Restores package.json on failure.

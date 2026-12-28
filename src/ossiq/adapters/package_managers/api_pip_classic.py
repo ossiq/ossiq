@@ -18,6 +18,7 @@ from collections import namedtuple
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from packaging.requirements import InvalidRequirement, Requirement
 
@@ -28,6 +29,7 @@ from ossiq.adapters.package_managers.api_uv import PackageManagerPythonUv
 from ossiq.adapters.package_managers.npm.settings import expand_npm_env
 from ossiq.adapters.package_managers.pip.settings import pip_index_url, pip_indexes, pip_release_cutoff
 from ossiq.adapters.package_managers.pypi_logins import pip_keyring_lookup
+from ossiq.adapters.package_managers.utils import failure_output
 from ossiq.domain.common import CapReach, PypiIndex, RegistryCredential
 from ossiq.domain.exceptions import (
     PackageManagerExecutionError,
@@ -144,18 +146,27 @@ def require_pip() -> None:
         raise PackageManagerExecutionError("pip was not found on PATH", hint=PIP_MISSING_HINT)
 
 
-def run_pip(project_path: str, *args: str, command: str = "install") -> None:
+def run_pip(project_path: str, *args: str, command: str = "install", quiet: bool = False) -> None:
     """Run `pip <command> *args*` in *project_path*.
+
+    Args:
+        project_path: The directory pip runs in.
+        *args: Further arguments for the command.
+        command: The pip command.
+        quiet: Keep pip's output off the terminal and put it in the error instead.
 
     Raises:
         PackageManagerExecutionError: pip is not on PATH, or exited non-zero; the message carries pip's reason.
     """
     require_pip()
+    # pip's refusal is captured: it is the only explanation the caller can show.
+    capture: dict[str, Any] = {"stdout": subprocess.PIPE, "stdin": subprocess.DEVNULL} if quiet else {}
     try:
-        # pip's refusal is captured: it is the only explanation the caller can show.
-        subprocess.run(["pip", command, *args], cwd=project_path, check=True, stderr=subprocess.PIPE, text=True)
+        subprocess.run(
+            ["pip", command, *args], cwd=project_path, check=True, stderr=subprocess.PIPE, text=True, **capture
+        )
     except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or "").strip()
+        detail = failure_output(exc)
         message = f"pip {command} failed (exit {exc.returncode})"
         raise PackageManagerExecutionError(f"{message}:\n{detail}" if detail else message) from exc
 
@@ -544,7 +555,15 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
             constraints_path = f.name
         try:
             trial = ["--dry-run", "--quiet"] if lock_only else []
-            run_pip(plan.project_path, *trial, "-r", "requirements.txt", "-c", constraints_path)
+            run_pip(
+                plan.project_path,
+                *trial,
+                "-r",
+                "requirements.txt",
+                "-c",
+                constraints_path,
+                quiet=lock_only or not self.settings.verbose,
+            )
         except PackageManagerExecutionError:
             manifest_path.write_text(original_content, encoding="utf-8")
             raise
@@ -595,7 +614,7 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
             f"{name}=={version}" for key, (name, version) in wanted.items() if current.get(key, ("", ""))[1] != version
         ]
         if added:
-            run_pip(self.project_path, "-y", *added, command="uninstall")
+            run_pip(self.project_path, "-y", *added, command="uninstall", quiet=not self.settings.verbose)
         if changed:
             # In a file, with the project's index lines: without them pip asks its default index for a private name.
             manifest = Path(self.project_files(self.project_path).manifest).read_text(encoding="utf-8")
@@ -604,7 +623,7 @@ class PackageManagerPythonPipClassic(AbstractPackageManagerApi):
                 f.write("\n".join([*sources, *changed]) + "\n")
             try:
                 # Everything the list names is put back, so what a package needs is already in `changed`.
-                run_pip(self.project_path, "--no-deps", "-r", f.name)
+                run_pip(self.project_path, "--no-deps", "-r", f.name, quiet=not self.settings.verbose)
             finally:
                 os.unlink(f.name)
 

@@ -56,7 +56,7 @@ from ossiq.adapters.package_managers.pnpm.writer import (
     load_workspace,
     tag_pins,
 )
-from ossiq.adapters.package_managers.utils import find_lockfile_parser
+from ossiq.adapters.package_managers.utils import failure_output, find_lockfile_parser
 from ossiq.domain.common import RegistryCredential
 from ossiq.domain.exceptions import (
     ApplicationError,
@@ -223,15 +223,14 @@ def run_pnpm(
     Raises:
         PackageManagerExecutionError: pnpm is not installed, or exited non-zero.
     """
-    capture: dict[str, Any] = {"capture_output": True, "text": True} if quiet else {}
+    capture: dict[str, Any] = {"capture_output": True, "text": True, "stdin": subprocess.DEVNULL} if quiet else {}
     try:
         subprocess.run(["pnpm", command, "--ignore-scripts", *args], cwd=project_path, check=True, env=env, **capture)
     except FileNotFoundError as exc:
         raise PackageManagerExecutionError("pnpm was not found on PATH", hint=PNPM_MISSING_HINT) from exc
     except subprocess.CalledProcessError as exc:
         hint = None if env is None else COOLDOWN_REFUSED_HINT
-        # pnpm prints its errors on stdout.
-        detail = (exc.stdout or exc.stderr or "").strip() if quiet else ""
+        detail = failure_output(exc)
         message = f"pnpm {command} failed (exit {exc.returncode})"
         raise PackageManagerExecutionError(f"{message}:\n{detail}" if detail else message, hint=hint) from exc
 
@@ -513,7 +512,14 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
             pinned, relaxed = files_for(dataclasses.replace(plan, pin_all=True)), files_for(plan)
             write(pinned)
             lock_flag = ["--lockfile-only"] if lock_only else []
-            run_pnpm(plan.project_path, "install", "--no-frozen-lockfile", *lock_flag, env=env, quiet=lock_only)
+            run_pnpm(
+                plan.project_path,
+                "install",
+                "--no-frozen-lockfile",
+                *lock_flag,
+                env=env,
+                quiet=lock_only or not self.settings.verbose,
+            )
             if relaxed != pinned:
                 write(relaxed)
                 run_pnpm(plan.project_path, "install", "--no-frozen-lockfile", "--lockfile-only", env=env, quiet=True)
@@ -526,7 +532,7 @@ class PackageManagerJsPnpm(AbstractPackageManagerApi):
 
     def sync_environment(self, installed_set: str | None = None) -> None:
         """Run `pnpm install --frozen-lockfile` so node_modules matches the lockfile as it is on disk."""
-        run_pnpm(self.project_path, "install", "--frozen-lockfile")
+        run_pnpm(self.project_path, "install", "--frozen-lockfile", quiet=not self.settings.verbose)
 
     def install_package(self, package_name: str, version: str | None = None) -> int:
         """Run `pnpm add` for a package. Restores package.json, pnpm-lock.yaml and pnpm-workspace.yaml on failure.

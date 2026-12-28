@@ -3,6 +3,7 @@ Utils related to package managers
 """
 
 import re
+import subprocess
 from datetime import datetime, timedelta
 
 from cel import Context, evaluate
@@ -22,6 +23,20 @@ FRIENDLY_SPAN_UNITS: dict[str, timedelta] = {
     **dict.fromkeys(("m", "min", "mins", "minute", "minutes"), timedelta(minutes=1)),
     **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), timedelta(seconds=1)),
 }
+
+
+# shortcut: a longer explanation loses its first lines; raise this if a real conflict does not fit.
+STDOUT_TAIL_LINES = 40
+
+
+def failure_output(exc: subprocess.CalledProcessError) -> str:
+    """What a captured command said as it failed: its stderr, then the end of its stdout.
+
+    pip explains a conflict at the end of stdout, after its progress lines. pnpm's errors are on
+    either stream, depending on its version.
+    """
+    stdout_tail = "\n".join((exc.stdout or "").splitlines()[-STDOUT_TAIL_LINES:])
+    return "\n".join(part.strip() for part in (exc.stderr, stdout_tail) if part and part.strip())
 
 
 def find_lockfile_parser(

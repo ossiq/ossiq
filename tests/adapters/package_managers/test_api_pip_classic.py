@@ -605,6 +605,15 @@ class TestExecuteUpdate:
 
         assert (tmp_path / "requirements.txt").read_text() == self.REQUIREMENTS
 
+    def test_a_refused_install_carries_the_conflict_pip_prints_on_stdout(self, tmp_path, settings):
+        stdout = "Collecting a\n" * 500 + "The conflict is caused by: a and b\n"
+        refusal = subprocess.CalledProcessError(1, ["pip"], output=stdout, stderr="ERROR: ResolutionImpossible\n")
+
+        with pytest.raises(PackageManagerExecutionError, match=r"(?s)ResolutionImpossible.*caused by: a and b") as exc:
+            self.run(tmp_path, settings, side_effect=refusal)
+
+        assert str(exc.value).count("Collecting") < 50
+
     def test_lock_only_resolves_without_installing(self, tmp_path, settings):
         """What `upgrade --to` tries each step with."""
         (tmp_path / "requirements.txt").write_text(self.REQUIREMENTS)
@@ -652,6 +661,20 @@ class TestUpgradeSession:
 
         assert manager.supports_upgrade_session is True
         assert manager.snapshot_files() == ("requirements.txt",)
+
+    @pytest.mark.parametrize("verbose", [False, True])
+    def test_pip_writes_to_the_terminal_only_when_verbose(self, tmp_path, settings, verbose):
+        (tmp_path / "requirements.txt").write_text("idna==3.4\n")
+        plan = pip_plan(tmp_path, [pip_entry("idna", "==3.4", "3.7", ConstraintType.PINNED)])
+        manager = PackageManagerPythonPipClassic(str(tmp_path), settings.model_copy(update={"verbose": verbose}))
+
+        with patch("shutil.which", return_value="/venv/bin/pip"), patch("subprocess.run") as run:
+            run.return_value.stdout = "idna==3.7\nattrs==23.1.0\n"
+            manager.execute_update(plan)
+            manager.sync_environment("idna==3.4\n")
+
+        ran = [(call.args[0][1], "stdout" in call.kwargs) for call in run.call_args_list if call.args[0][1] != "list"]
+        assert ran == [("install", not verbose), ("uninstall", not verbose), ("install", not verbose)]
 
     def test_the_installed_set_is_what_pip_list_prints_in_freeze_form(self, tmp_path, settings):
         commands: list[list[str]] = []

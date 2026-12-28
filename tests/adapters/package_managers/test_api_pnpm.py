@@ -951,6 +951,21 @@ class TestSyncEnvironment:
         with patch("subprocess.run") as mock_run:
             PackageManagerJsPnpm(str(tmp_path), settings).sync_environment()
         assert mock_run.call_args.args[0] == ["pnpm", "install", "--ignore-scripts", "--frozen-lockfile"]
+        assert mock_run.call_args.kwargs["capture_output"] is True
+
+    @pytest.mark.parametrize(
+        "streams",
+        [
+            {"output": "ERR_PNPM_OUTDATED_LOCKFILE\n"},
+            {"output": "Progress: resolved 1\n", "stderr": "ERR_PNPM_OUTDATED_LOCKFILE\n"},  # pnpm 12
+        ],
+        ids=["stdout", "stderr"],
+    )
+    def test_a_failed_sync_carries_what_pnpm_said(self, tmp_path, settings, streams):
+        failure = subprocess.CalledProcessError(1, ["pnpm"], **streams)
+        with patch("subprocess.run", side_effect=failure):
+            with pytest.raises(PackageManagerExecutionError, match="ERR_PNPM_OUTDATED_LOCKFILE"):
+                PackageManagerJsPnpm(str(tmp_path), settings).sync_environment()
 
     def test_snapshots_the_workspace_file_too(self, tmp_path, settings):
         files = PackageManagerJsPnpm(str(tmp_path), settings).snapshot_files()

@@ -522,7 +522,21 @@ class TestSyncEnvironment:
         pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
         with patch("subprocess.run") as mock_run:
             pm.sync_environment()
-        mock_run.assert_called_once_with(["uv", "sync"], cwd=str(tmp_path), check=True)
+        mock_run.assert_called_once_with(
+            ["uv", "sync"],
+            cwd=str(tmp_path),
+            check=True,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+        )
+
+    def test_a_failed_sync_carries_what_uv_said(self, tmp_path, settings):
+        pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)
+        failure = subprocess.CalledProcessError(1, ["uv", "sync"], stderr="error: Failed to build\n")
+        with patch("subprocess.run", side_effect=failure):
+            with pytest.raises(PackageManagerExecutionError, match="Failed to build"):
+                pm.sync_environment()
 
     def test_wraps_a_failed_sync(self, tmp_path, settings):
         pm = PackageManagerPythonUv(project_path=str(tmp_path), settings=settings)

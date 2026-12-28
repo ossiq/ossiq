@@ -23,6 +23,7 @@ from ossiq.adapters.package_managers.api_pypi import enrich_registry_constraints
 from ossiq.adapters.package_managers.pypi_logins import uv_keyring_lookup, uv_stored_credential
 from ossiq.adapters.package_managers.utils import (
     extract_min_python_version,
+    failure_output,
     find_lockfile_parser,
 )
 from ossiq.adapters.package_managers.uv.lockfile import UVTreeBuilderV1R3
@@ -65,6 +66,23 @@ from ossiq.solver.range_widening import lower_bounds_first
 from ossiq.solver.version_matchers import version_satisfies_constraint
 
 UvProject = namedtuple("UvProject", ["manifest", "lockfile"])
+
+
+def run_uv(project_path: str, *args: str, quiet: bool = True) -> None:
+    """Run `uv *args*` in *project_path*; *quiet* keeps its output off the terminal and in the error.
+
+    Raises:
+        subprocess.CalledProcessError: uv exited non-zero; the caller restores what it changed first.
+    """
+    capture: dict[str, Any] = {"capture_output": True, "text": True, "stdin": subprocess.DEVNULL} if quiet else {}
+    subprocess.run(["uv", *args], cwd=project_path, check=True, **capture)
+
+
+def uv_failure(exc: subprocess.CalledProcessError) -> PackageManagerExecutionError:
+    """The error for a failed uv run, carrying what uv said: nothing else showed it."""
+    detail = failure_output(exc)
+    message = f"uv command failed (exit {exc.returncode})"
+    return PackageManagerExecutionError(f"{message}:\n{detail}" if detail else message)
 
 
 class PackageManagerPythonUv(AbstractPackageManagerApi):
@@ -483,12 +501,9 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
         lock_path = Path(plan.project_path) / UV.lockfile.name  # ty: ignore
         original_lock = lock_path.read_bytes() if lock_path.exists() else None
         try:
-            # uv's refusal is captured: the caller may redraw the screen and bury it, and an agent only reads the error.
-            subprocess.run(
-                ["uv", "lock"] + upgrade_args, cwd=plan.project_path, check=True, stderr=subprocess.PIPE, text=True
-            )
+            run_uv(plan.project_path, "lock", *upgrade_args, quiet=lock_only or not self.settings.verbose)
             if not lock_only:
-                subprocess.run(["uv", "sync"], cwd=plan.project_path, check=True)
+                run_uv(plan.project_path, "sync", quiet=not self.settings.verbose)
         except subprocess.CalledProcessError as exc:
             manifest_path.write_text(original_content, encoding="utf-8")
             # `uv lock` may have succeeded before `uv sync` failed; the lock must not outlive the manifest.
@@ -496,16 +511,14 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
                 lock_path.unlink(missing_ok=True)
             else:
                 lock_path.write_bytes(original_lock)
-            detail = (exc.stderr or "").strip()
-            message = f"uv command failed (exit {exc.returncode})"
-            raise PackageManagerExecutionError(f"{message}:\n{detail}" if detail else message) from exc
+            raise uv_failure(exc) from exc
 
     def sync_environment(self, installed_set: str | None = None) -> None:
         """Run `uv sync` so the virtualenv matches uv.lock as it is on disk."""
         try:
-            subprocess.run(["uv", "sync"], cwd=self.project_path, check=True)
+            run_uv(self.project_path, "sync", quiet=not self.settings.verbose)
         except subprocess.CalledProcessError as exc:
-            raise PackageManagerExecutionError(f"uv command failed (exit {exc.returncode})") from exc
+            raise uv_failure(exc) from exc
 
     def install_package(self, package_name: str, version: str | None = None) -> int:
         """Run uv add to install a package into the project. Restores pyproject.toml on failure.
