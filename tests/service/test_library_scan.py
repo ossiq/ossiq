@@ -8,6 +8,7 @@ Covers:
 """
 
 import dataclasses
+import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -129,6 +130,12 @@ class TestLatestVersionForConstraint:
     def test_bare_semver_passes_through(self):
         versions = ["4.18.0", "4.21.2"]
         assert latest_version_for_constraint(versions, "4.18.2") == "4.18.2"
+
+    def test_a_long_run_of_separators_is_read_quickly(self):
+        constraint = "1.0.0" + "." * 40 + "!"
+        started = time.perf_counter()
+        assert latest_version_for_constraint(["1.0.0"], constraint) == constraint
+        assert time.perf_counter() - started < 1  # seconds with a pattern that backtracks exponentially
 
     @pytest.mark.parametrize(
         "constraint, expected",

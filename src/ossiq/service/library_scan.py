@@ -34,7 +34,8 @@ from ossiq.solver.version_matchers import (
 )
 from ossiq.tree.builder import CATEGORY_PEER
 
-_BARE_SEMVER = re.compile(r"^v?\d+(\.\d+){2}([.-][a-zA-Z0-9._-]+)*$")
+# The suffix is one optional group: its class holds [.-] too, so repeating it backtracks exponentially.
+_BARE_SEMVER = re.compile(r"^v?\d+(\.\d+){2}([.-][a-zA-Z0-9._-]+)?$")
 
 
 def parse_npm_version(v: str) -> semver.Version:

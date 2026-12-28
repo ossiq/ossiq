@@ -187,8 +187,9 @@ def pad_npm_version(version: str) -> str:
 # Version-specifier classification
 # ---------------------------------------------------------------------------
 
-# npm: bare semver — optional leading "v", 1-3 dot-separated integers, optional pre-release/build
-_NPM_BARE_SEMVER = re.compile(r"^v?\d+(\.\d+){0,2}([.-][a-zA-Z0-9._-]+)*$")
+# npm: bare semver — optional leading "v", 1-3 dot-separated integers, optional pre-release/build.
+# The suffix is one optional group: its class holds [.-] too, so repeating it backtracks exponentially.
+_NPM_BARE_SEMVER = re.compile(r"^v?\d+(\.\d+){0,2}([.-][a-zA-Z0-9._-]+)?$")
 
 # PyPI: exact pin — ==x.y.z with no wildcard "*" suffix
 _PYPI_EXACT_PIN = re.compile(r"^==\d[^*]*$")

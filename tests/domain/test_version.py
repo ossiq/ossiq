@@ -8,6 +8,8 @@ This module tests:
 - Specifier classification
 """
 
+import time
+
 import pytest
 
 from ossiq.domain.common import ConstraintType
@@ -298,6 +300,11 @@ class TestClassifyNpmSpecifier:
     def test_or_range_is_narrowed(self):
         assert classify_npm_specifier("1.0.0 || 2.0.0") == ConstraintType.NARROWED
         assert classify_npm_specifier("<1.0.0 || >=2.3.1 <2.4.5") == ConstraintType.NARROWED
+
+    def test_a_long_run_of_separators_is_read_quickly(self):
+        started = time.perf_counter()
+        assert classify_npm_specifier("1.0.0" + "." * 40 + "!") == ConstraintType.NARROWED
+        assert time.perf_counter() - started < 1  # seconds with a pattern that backtracks exponentially
 
 
 class TestClassifyPypiSpecifier:
