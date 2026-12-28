@@ -59,7 +59,7 @@ Source: the Round 3 agent benchmark of 28 September 2026, with 60 sessions acros
 
 ## Documentation
 
-- [Get started](https://ossiq.dev/getting-started.html): Install OSS IQ, run a first scan, and read the *What's Next* column
+- [Get started](https://ossiq.dev/getting-started.html): Install OSS IQ, run a first scan, and choose what to do next
 - [Add a package](https://ossiq.dev/basics/add-a-package.html): Check a package before you install it, and what allow, warn and block mean
 - [Upgrade your dependencies](https://ossiq.dev/basics/upgrade.html): Preview the updates, install them one tested step at a time, or fix vulnerabilities only
 - [Set up your coding agent](https://ossiq.dev/basics/coding-agents.html): Install the four skills and the hook, and a tested prompt for each skill
@@ -139,8 +139,8 @@ Each documentation page is also published as plain Markdown. Replace `<page>.htm
 
 ## Sample Reports
 
-- [npm scan example](https://ossiq.dev/_static/samples/scan_npm_2026-10-14.html): Example output for a JavaScript project
-- [PyPI scan example](https://ossiq.dev/_static/samples/scan_pypi_2026-10-14.html): Example output for a Python project
+- [npm scan example](https://ossiq.dev/_static/samples/scan_npm_2026-12-28.html): Example output for a JavaScript project
+- [PyPI scan example](https://ossiq.dev/_static/samples/scan_pypi_2026-12-28.html): Example output for a Python project
 
 ## Project
 

@@ -358,7 +358,7 @@
         <div class="text-sm text-body">registry lookups by the agent</div>
       </div>
     </div>
-    <p class="m-0 max-w-[760px] text-[10px] leading-[1.8] font-bold tracking-[0.2em] text-muted">ROUND 3 BENCHMARK · 28 SEP 2026 · 60 SESSIONS · MEDIANS · <a href="https://github.com/ossiq/ossiq#readme" class="text-body underline">METHOD</a></p>
+    <p class="m-0 max-w-[760px] text-[10px] leading-[1.8] font-bold tracking-[0.2em] text-muted">ROUND 3 BENCHMARK · 28 SEP 2026 · 60 SESSIONS · MEDIANS</p>
   </section>
 
   <section aria-labelledby="research" class="mx-auto flex max-w-[1280px] flex-col items-center gap-5 px-4 pb-10 md:gap-8 md:px-8 md:pb-16 text-center">
@@ -380,11 +380,12 @@
       <h2 id="start" class="m-0 text-[length:clamp(26px,3.2vw,40px)] leading-[1.15] font-bold tracking-[-0.02em] text-ink">Check your project in one command.</h2>
       <p class="m-0 text-[17px] leading-[1.6] text-body">Free and open source under AGPLv3. Nothing to sign up for.</p>
       <div class="w-full max-w-[560px] overflow-hidden rounded-xl border border-edge bg-term text-left">
-        <div role="tablist" aria-label="Ways to run OSS IQ" class="flex gap-5 border-b border-line px-5">
+        <div role="tablist" aria-label="Ways to run OSS IQ" class="flex flex-wrap gap-x-5 border-b border-line px-5">
           <button type="button" role="tab" id="t-end-uv" aria-controls="p-end-uv" aria-selected="true" class="tab">UV</button>
           <button type="button" role="tab" id="t-end-npm" aria-controls="p-end-npm" aria-selected="false" tabindex="-1" class="tab">NPM</button>
           <button type="button" role="tab" id="t-end-pipx" aria-controls="p-end-pipx" aria-selected="false" tabindex="-1" class="tab">PIPX</button>
           <button type="button" role="tab" id="t-end-skill" aria-controls="p-end-skill" aria-selected="false" tabindex="-1" class="tab">AGENT SKILL</button>
+          <button type="button" role="tab" id="t-end-html" aria-controls="p-end-html" aria-selected="false" tabindex="-1" class="tab">HTML REPORT</button>
         </div>
         <div role="tabpanel" id="p-end-uv" aria-labelledby="t-end-uv" class="flex items-center justify-between gap-4 px-5 py-3.5">
           <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>uvx ossiq status</div>
@@ -401,6 +402,17 @@
         <div role="tabpanel" id="p-end-skill" aria-labelledby="t-end-skill" hidden class="flex items-center justify-between gap-4 px-5 py-3.5">
           <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>ossiq install skills</div>
           <button type="button" data-copy="ossiq install skills" hidden aria-live="polite" class="min-h-9 shrink-0 cursor-pointer rounded-full border border-line px-3.5 text-[13px] font-bold text-ink hover:border-green">Copy</button>
+        </div>
+        <div role="tabpanel" id="p-end-html" aria-labelledby="t-end-html" hidden class="px-5 py-3.5">
+          <div class="flex items-center justify-between gap-4">
+            <div class="overflow-x-auto font-mono text-[15px] whitespace-pre text-ink"><span class="k-m">$ </span>uvx ossiq html</div>
+            <button type="button" data-copy="uvx ossiq html" hidden aria-live="polite" class="min-h-9 shrink-0 cursor-pointer rounded-full border border-line px-3.5 text-[13px] font-bold text-ink hover:border-green">Copy</button>
+          </div>
+          <div class="mt-1 flex items-center gap-1 text-[15px]">
+            <span>Demo reports:</span>
+            <a href="_static/samples/scan_npm_2026-12-28.html" aria-label="npm demo report" class="px-1.5 py-2 font-medium text-ink underline underline-offset-4 hover:text-green">npm</a>
+            <a href="_static/samples/scan_pypi_2026-12-28.html" aria-label="PyPI demo report" class="px-1.5 py-2 font-medium text-ink underline underline-offset-4 hover:text-green">PyPI</a>
+          </div>
         </div>
       </div>
       <a href="getting-started.html" class="min-h-11 rounded-full bg-green px-[26px] py-[13px] text-[15px] font-bold text-black hover:text-black hover:opacity-90 light:text-white light:hover:text-white">Start here</a>
