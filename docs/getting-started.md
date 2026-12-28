@@ -71,23 +71,21 @@ OSS IQ finds your npm, pnpm, uv or pip project by its files: `package.json`, `py
   dayjs                 1.10.0                1.11.23    1.11.23        Constrained. Check newer version
 ```
 
-## Decide what to do next
-
-*What's Next* names one action for each package:
-
-| What's Next | What to do |
-|---|---|
-| **Check for the Fix** | Fix it first. It has a CVE that is likely to be exploited, or your own release cutoff holds back the fix |
-| **Update Immediately** | [Upgrade](basics/upgrade.md) it. The newer version is a minor or patch release |
-| **Check Release Notes** | Read the release notes first. The package is a major version behind |
-| **Constrained. Check newer version** | Your declared range blocks the update. Widen the range in your manifest to allow it |
-| **Consider alternative**, **Find alternative** | Plan a replacement. The package is losing its maintainers, or is deprecated |
-
-A terminal narrower than 110 columns prints short codes, such as `Check RN`.
-[What's Next labels](reference/reports.md#whats-next-labels) lists every label with its code.
+*What's Next* names one action for each package. For what each one means, see
+[What's Next labels](reference/reports.md#whats-next-labels).
 
 If a data source doesn't answer, the scan warns you that results may be incomplete. An empty *CVEs*
 column then doesn't mean "no CVEs".
+
+## What to do next
+
+- [Add a package](basics/add-a-package.md): check it before it enters your project.
+- [Upgrade dependencies](basics/upgrade.md): install updates one step at a time, with your tests run
+  after each one.
+- [Integrate with an LLM](basics/coding-agents.md): set up Claude Code, Codex or GitHub Copilot to use
+  OSS IQ.
+- [Generate an HTML report and explore it](basics/reports-and-ci.md): sort your packages by drift or
+  severity, and see which package pulls in which.
 
 ## More details
 
