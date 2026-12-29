@@ -22,6 +22,8 @@ from ossiq.service.update.entries import entry_from_record, transitive_entries_f
 from ossiq.service.update.holds import (
     hold_for_cooldown,
     hold_for_widening,
+    is_held_for_cooldown,
+    is_held_for_widening,
     peer_holds,
     policy_holds,
     split_user_override_holds,
@@ -100,8 +102,18 @@ def build_update_plan(
         if r.strategy_selection is not None and r.strategy_selection.available_at is not None
     )
 
-    transitive = transitive_entries_for(scan_result, direct_records)
     forced_names = set(forced_overrides or {})
+    unheld, _, _ = split_user_override_holds(scan_result, direct_records, direct, [], forced_names)
+    moving = {
+        e.identity
+        for e in unheld
+        if {e.identity, e.package_name} & forced_names
+        or not (
+            is_held_for_widening(e, plan.for_package(e.package_name), rewrite_versions=rewrite_versions)
+            or is_held_for_cooldown(e, cooldown_period, policy)
+        )
+    }
+    transitive = transitive_entries_for(scan_result, direct_records, moving)
     direct, transitive, user_holds = split_user_override_holds(
         scan_result, direct_records, direct, transitive, forced_names
     )

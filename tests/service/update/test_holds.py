@@ -6,12 +6,15 @@ import dataclasses
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
+import pytest
+
 from ossiq.domain.holds import CooldownHold, CutoffHeldFix, PeerHold, RejectedCandidate
 from ossiq.domain.policy import Policy, PolicyException, PolicyRule
 from ossiq.domain.provenance import PolicyHold
 from ossiq.domain.strategy import RecommendationRung
 from ossiq.domain.update_plan import (
     ConfigHold,
+    ImpactKind,
 )
 from ossiq.service.project.models import ScanRecord
 from ossiq.service.update import plan as plan_service
@@ -23,6 +26,7 @@ from ossiq.strategy.targeting import StrategySelection
 from tests.service.update.helpers import (
     PUBLISHED,
     RELEASE_CUTOFF,
+    impact_of,
     make_cve,
     make_pinned_record,
     make_record,
@@ -209,6 +213,24 @@ class TestHeldForWidening:
         plan = build_update_plan(make_scan_result(transitive=[record]), "uv")
         assert not plan.transitive_entries
         assert [e.package_name for e in plan.held_for_widening] == ["urllib3"]
+
+    @pytest.mark.parametrize(
+        ("options", "expected"),
+        [
+            ({}, "3.0.1"),
+            ({"strategy": StrategyPlan(default=UpdateStrategy.LATEST)}, "3.1.0"),
+            ({"forced_overrides": {"flake8": "6.1.0"}}, "3.1.0"),
+        ],
+    )
+    def test_a_held_update_does_not_move_the_packages_it_would_need(self, options, expected):
+        """flake8 6.0.0 rules pyflakes 3.1.0 out, so that version may only come along with flake8 6.1.0."""
+        flake8 = self.rung_record("flake8", "6.0.0", "6.1.0", RecommendationRung.IN_MAJOR)
+        flake8.update_transitive_impacts = [impact_of(ImpactKind.UPGRADE, "pyflakes", "3.0.0", "3.1.0")]
+        pyflakes = make_record("pyflakes", "3.0.0", "3.0.1")
+
+        plan = build_update_plan(make_scan_result(production=[flake8], transitive=[pyflakes]), "uv", **options)
+
+        assert [e.recommended_version for e in plan.transitive_entries] == [expected]
 
     def test_forced_override_never_held_for_widening(self):
         record = self.rung_record("pydantic", "1.10.13", "1.10.26", RecommendationRung.IN_MAJOR)

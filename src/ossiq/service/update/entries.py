@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Collection
 from datetime import datetime
 
 from ossiq.domain.common import ConstraintType
@@ -129,11 +130,19 @@ def override_bump_entry(impact: TransitiveImpact) -> UpdateEntry:
     )
 
 
-def transitive_entries_for(scan_result: ScanResult, direct_records: list[ScanRecord]) -> list[UpdateEntry]:
+def transitive_entries_for(
+    scan_result: ScanResult, direct_records: list[ScanRecord], moving: Collection[str]
+) -> list[UpdateEntry]:
     """Build the transitive entries: the solver's picks plus the override moves that ride along with updates.
 
     Packages the project declares directly are excluded; they get their own entries. The result is sorted
     by package name, then installed version.
+
+    Args:
+        scan_result: Supplies the transitive records and the peer repairs.
+        direct_records: The scan's direct records.
+        moving: Identities of the direct packages the plan moves. The versions a held update would need
+            don't fit the release that stays installed.
     """
     direct_names = {r.package_name for r in direct_records}
 
@@ -145,6 +154,8 @@ def transitive_entries_for(scan_result: ScanResult, direct_records: list[ScanRec
     impact_versions: dict[tuple[str, str | None], str] = {}
     override_bumps: dict[tuple[str, str | None], TransitiveImpact] = {}
     for record in direct_records:
+        if record.identity_name not in moving:
+            continue
         for impact in record.update_transitive_impacts:
             # A further copy leaves the version the solver picked for the installed one alone.
             if impact.kind == ImpactKind.NEW_COPY:
