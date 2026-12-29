@@ -14,7 +14,7 @@ installs them one step at a time, and runs your tests after each step. A step th
 Use it in your terminal or through your coding agent, on npm, pnpm, uv and pip projects. It's free and
 open source, and needs no account.
 
-[![Terminal recording of ossiq status, which lists the packages that need action](https://ossiq.dev/_static/casts/ossiq-screencast-28-12-2026.gif)](https://asciinema.org/a/1277346)
+[![Terminal recording of ossiq status, which lists the packages that need action](https://raw.githubusercontent.com/ossiq/ossiq/refs/heads/main/docs/_static/casts/ossiq-screencast-28-12-2026.gif)](https://asciinema.org/a/1277346)
 
 ## Try it
 
@@ -50,10 +50,6 @@ Then ask for one by name. In Claude Code:
 ```text
 /ossiq-upgrade Update this project's dependencies. Its tests run with `npm test`.
 ```
-
-In the OSS IQ benchmark, an agent given an OSS IQ report took a median of 38 seconds per update, down
-from 96. Each update cost 41% less. The two test projects were small, and the agent got every update right
-with or without OSS IQ. [Benchmark method and limits](https://ossiq.dev/llms.txt)
 
 ## Documentation
 
