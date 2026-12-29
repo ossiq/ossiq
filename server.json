@@ -3,7 +3,7 @@
   "name": "io.github.ossiq/ossiq",
   "title": "OSS IQ",
   "description": "Read-only dependency checks and upgrade plans for npm, pnpm, uv and pip: CVEs, drift, maintenance",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "websiteUrl": "https://ossiq.dev/",
   "repository": {
     "url": "https://github.com/ossiq/ossiq",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "ossiq",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

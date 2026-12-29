@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ossiq"
-version = "0.1.15"
+version = "0.1.16"
 license = "AGPL-3.0-only"
 
 description = "Plan and apply safe dependency upgrades for npm, pnpm, uv and pip, from the CLI or an AI coding agent (MCP)"

@@ -2,6 +2,1119 @@
 
 
 
+## v0.1.16 (2026-12-29)
+
+
+### Feature
+
+* feat(upgrade): show test output only on failure or `--verbose` (GH-196) ([`1c7a608`](https://github.com/ossiq/ossiq/commit/1c7a608e76b57a34339d11bc5583ff3630205e50))
+The test command gets no keyboard input unless `--verbose` is set,
+and its held output also prints on Ctrl-C. `upgrade all` shows the
+package manager's reason for a refused install, `apply` says when it
+starts installing, and the step list explains "no longer recommended".
+
+* feat(adapters): keep package manager output for failed runs (GH-196) ([`1503fda`](https://github.com/ossiq/ossiq/commit/1503fdafa047bddd3ccbc95800bf3d229009ea56))
+Upgrade installs and syncs now run quietly unless `--verbose` is set,
+and a refused run carries what the package manager said, up to the
+last 40 lines of stdout. This also keeps the errors that pnpm prints
+on stderr, which were lost when stdout held progress lines.
+
+* feat(release): describe OSS IQ for package and MCP registries (GH-196) ([`a3a3907`](https://github.com/ossiq/ossiq/commit/a3a39076110194aef538be0e816c1ad3df6cfa20))
+PyPI and npm get a new summary, keywords and links, and `server.json`
+with the `mcp-name` marker prepares an MCP Registry entry. The release
+script keeps the version in `server.json` current.
+
+* feat(mcp): report policy refusals and CVEs in update context (GH-196) ([`45b2550`](https://github.com/ossiq/ossiq/commit/45b25509c206749a11f7425c9d5a51b3cf0a0ff5))
+The verdict can be `policy_violation`, and `policy_refusals` lists
+the releases the policy refuses on the way. `cves` lists the
+target's CVEs, also for a package that isn't installed, or is null
+when they could not be checked.
+
+* feat(solver): accept releases that are exempt from the cooldown (GH-196) ([`58f1f75`](https://github.com/ossiq/ossiq/commit/58f1f7532199f68f2532652fa8816f3f9c33d5ad))
+The solver takes the releases a policy exempts for each package and
+no longer counts their age against them.
+
+* feat(frontend): mark held packages in the report (GH-196) ([`d0afc51`](https://github.com/ossiq/ossiq/commit/d0afc51f413ec0ce15836f22443b9f747b558f0f))
+The table and the detail panel show that a package is held and why.
+The constraint legend no longer mentions pip constraint files.
+
+* feat(upgrade): show and limit the ranges a step rewrites (GH-196) ([`870973e`](https://github.com/ossiq/ossiq/commit/870973e73498aed30b9d4f14a92045a301936a65))
+The plan and the upgrade session list each declared range before and
+after, and the tags that pnpm projects pin. `--raise-caps-to` and
+`upgrade.raise-caps-to` set how far a widened range reaches.
+
+* feat(status): show which packages .ossiq.yaml holds (GH-196) ([`8aa800b`](https://github.com/ossiq/ossiq/commit/8aa800b6324c375cf769fde637ea344c2a12a35e))
+Status, info, the export and the agent answers now mark a held
+package and give its reason. A held package that is behind reads
+`Held` instead of asking for an update.
+
+* feat(adapters): write widened ranges with every package manager (GH-196) ([`6947580`](https://github.com/ossiq/ossiq/commit/6947580128da67ab4b5f89ca1dc807122073de08))
+Each manager rewrites a declared range instead of pinning it and can
+report what it will write before writing it. pnpm also replaces
+dist-tags with the locked version, so an install cannot move them.
+
+* feat(solver): widen declared ranges in the style they were written (GH-196) ([`3f321e4`](https://github.com/ossiq/ossiq/commit/3f321e47783f164e88a28e890457be275be9d0a7))
+A range can now be raised to admit a version outside it, up to the
+picked version, its line or the next major. Ranges declared in
+several sections are combined, and npm aliases are split from the
+range inside them.
+
+* feat(upgrade): list the CVEs a plan leaves open (GH-196) ([`88f0653`](https://github.com/ossiq/ossiq/commit/88f0653f8d200d4051327d9767611345e091866f))
+A security plan read as if it had fixed everything, although it
+moves only for exploitable CVEs and may queue only some packages.
+The plan now names each advisory that stays and why, and
+`upgrade plan` accepts `--package`.
+
+* feat(adapters): fetch every advisory of a package from OSV (GH-196) ([`17c321f`](https://github.com/ossiq/ossiq/commit/17c321fe6eb96194ee1ac8ad5745886e7a40dd17))
+Only the installed version was asked about, so nothing was known
+about the releases an upgrade could move to. Advisories with a
+`MAL-` id are marked as malware and rated critical, since they carry
+no CVSS vector.
+
+* feat(cli): add `ossiq uninstall skills` and `uninstall hooks` (GH-196) ([`0031ac4`](https://github.com/ossiq/ossiq/commit/0031ac44cacc4cb132b77746fa43c88f69f3d4a3))
+The new commands remove what `install skills` and `install hooks`
+wrote, including files from earlier releases, and keep everything
+the user added. The docs and the manual QA cases cover them.
+
+* feat(cli): add upgrade all and turn plan and apply into aliases (GH-196) ([`b06eb48`](https://github.com/ossiq/ossiq/commit/b06eb48f06fbbd441c1a78a1a13acf3177d3cf2f))
+`upgrade all` asks before it starts and again whether to keep the
+result, and `--yes` skips both questions. `ossiq plan` and `ossiq
+apply` print a deprecation notice and run `upgrade plan` and
+`upgrade all`, so the old plan renderer and its messages are gone.
+
+* feat(upgrade): add a loop that runs every step with rollback (GH-196) ([`5ca4f84`](https://github.com/ossiq/ossiq/commit/5ca4f84f58a8e4bc5a62828a7a38a354c9ff6145))
+`run_all` installs and tests each step, rolls back one that fails,
+and skips one whose new plan adds an unconfirmed widening or known
+break. The engine is split into `env`, `describe`, `opening` and
+`queue`, and `abort` now resyncs after an interrupted install.
+
+* feat(pip): support upgrade sessions for requirements.txt projects (GH-196) ([`f36a7ac`](https://github.com/ossiq/ossiq/commit/f36a7acd0feac2205eb63f8797c6483f7a6ecacc))
+pip has no lockfile, so a snapshot now keeps the `pip list` output.
+A rollback uninstalls what a step added and reinstalls the previous
+versions from the indexes `requirements.txt` names, and a lock-only
+run resolves with `--dry-run` instead of being refused.
+
+* feat(ui): merge related rows in the scan progress (GH-194) ([`a9858ec`](https://github.com/ossiq/ossiq/commit/a9858ecfbca4353b3b623b070a048079eb902e6a))
+The two changelog IQ calls now share one row, and version analysis
+and solving show as "Planning updates", which takes the progress
+list from eight rows to six. The `--verbose` warning still names
+each changelog IQ call on its own.
+
+* feat: read repository facts from changelog IQ, drop GitHub (GH-194) ([`40a4382`](https://github.com/ossiq/ossiq/commit/40a4382540eb9027532253b3f7e5ef64840c2665))
+Repository facts and source levels now come from changelog IQ's bulk
+endpoint, so `ossiq auth`, `--github-token`, the keyring dependency
+and every GitHub call are gone. `--disable-ossiq-api` and the two
+stability tuning flags are removed with them.
+
+* feat(cli): install the four skills and the agent hooks (GH-194) ([`e5cc38d`](https://github.com/ossiq/ossiq/commit/e5cc38de7e5f1db63073808d7c909acad0dff4ac))
+install skills writes each skill to its own folder, removes what
+earlier releases wrote (the single skill and the Copilot instructions
+block), and gives Copilot a skills directory. install hooks writes the
+pre-tool hook into a project for Claude Code, Codex and Copilot. The
+packaging checks list the new data files.
+
+* feat(data): split the skill into four (GH-194) ([`67694cd`](https://github.com/ossiq/ossiq/commit/67694cd297e143d012bcc5f6771be292ce184699))
+ossiq-add, ossiq-status, ossiq-security and ossiq-upgrade replace the
+single ossiq-dependency-check skill. Paragraphs they share live in
+data/skills/shared/ and are pasted in when a skill is rendered.
+
+* feat(cli): add upgrade --to and skip --hold, and the hook command (GH-194) ([`c4a3bd2`](https://github.com/ossiq/ossiq/commit/c4a3bd292c02683fc9556ec01f92484a885a335e))
+`upgrade plan` and `upgrade start` take `--to NAME@RANGE`, which
+cannot be combined with `--package`, and `upgrade skip --hold
+--reason` keeps the package out of later runs. A plan override of a
+held package is refused with the hold's reason. `ossiq hook` is the
+command an installed hook runs.
+
+* feat(hook): deny raw package-manager changes before an agent runs them (GH-194) ([`fb30921`](https://github.com/ossiq/ossiq/commit/fb309214179c7291c19aac1a2ea250b89dc9a55a))
+`ossiq hook` reads an agent's tool call on stdin and denies npm,
+pnpm and uv commands and manifest or lockfile edits that go around
+OSS IQ, pointing to `ossiq add` and `ossiq upgrade`. The console
+script enters through __main__.main, which runs the hook before Typer
+loads, and the package exports load on first use. epss and stability
+import models only for type checking.
+
+* feat(mcp): add ossiq_check and scan only for installed packages (GH-194) ([`5850bbc`](https://github.com/ossiq/ossiq/commit/5850bbc313886b109be453ecbf8d43cf9b3ba3bb))
+ossiq_check gives the install gate's verdict without scanning the
+project or starting a GitHub login. ossiq_evaluate_dependency scans
+only when the lockfile installs the package. The other tools say that
+changes go through `ossiq upgrade`, never the package manager.
+
+* feat(ui): show config holds and drop the override warning for --to (GH-194) ([`6dcbc23`](https://github.com/ossiq/ossiq/commit/6dcbc23fb5686481ebd66626594f5284f7ebedcf))
+The plan console lists the packages `.ossiq.yaml` holds back with
+their reasons, and the agent upgrade answer carries them as `holds`.
+A forced entry that `--to` chose no longer gets the override warning.
+
+* feat(service): hold packages and aim an upgrade at a target (GH-194) ([`dd99040`](https://github.com/ossiq/ossiq/commit/dd99040bbc49d60974ce96df1e2e0ea539335c5a))
+plan_target works out what has to move with a package so that a
+version range is reachable, resolves each step lockfile-only, and
+answers BLOCKED when nothing gets there. `upgrade.holds` keeps a
+package out of every plan and `skip --hold` writes one. An override
+of a transitive name is no longer dropped when one nested copy
+already has the version.
+
+* feat(service): judge a package against the gate and changelog IQ (GH-194) ([`5e14c68`](https://github.com/ossiq/ossiq/commit/5e14c689128b06846460cb9e2a809befd5aee8af))
+A look-alike name now comes from changelog IQ, and the `gate` block
+moves rules between warning and blocking or denies a name outright.
+check_detail judges one package without scanning the project, and
+update-context skips the scan for a package the lockfile does not
+install. A dist-tag no longer passes for a range.
+
+* feat(clients): ask changelog IQ for similar names (GH-194) ([`a1feabd`](https://github.com/ossiq/ossiq/commit/a1feabd0c7d6741db83e9ed3c56e6d47eee3143d))
+fetch_maintenance_batch becomes fetch_package_batch, which takes the
+resource to read, so one request per name serves both `maintenance`
+and `similar`. The maintenance prefetch calls it with `maintenance`.
+
+* feat(adapters): resolve a plan without installing it (GH-194) ([`4e2dcce`](https://github.com/ossiq/ossiq/commit/4e2dcceeb436b992c484fb216179873a0a006a15))
+execute_update takes lock_only, which writes the manifest and the
+lockfile and leaves the installed packages alone; pip has no lockfile
+and refuses. In that mode npm and pnpm keep their output off the
+terminal and put it in the error.
+
+* feat(solver): tell a version range from a dist-tag (GH-194) ([`98e2b82`](https://github.com/ossiq/ossiq/commit/98e2b82a9342752a9622a731ddf7bb64dd7dda62))
+is_version_range parses a constraint in the registry's own syntax,
+so a tag such as `next` is no longer read as a range that admits
+every stable release.
+
+* feat(sources): read the gate block and upgrade holds from .ossiq.yaml (GH-194) ([`ecfa7a4`](https://github.com/ossiq/ossiq/commit/ecfa7a4a5d888125618d94a1a5e89df32b60cb23))
+The schema gains `gate` and `upgrade.holds`, and load_gate_config
+refuses a signal listed under both block and warn. append_hold writes
+a hold into the file and keeps its comments. On npm an ignored or
+held name is also matched as published.
+
+* feat(domain): add the gate config, config holds and aimed entries (GH-194) ([`400d2d9`](https://github.com/ossiq/ossiq/commit/400d2d990f874ae7f8751fc0b903d978cadecc3c))
+GateConfig holds what the install gate blocks, warns about, allows
+and denies. UpdatePlan gains held_by_config for the packages
+`.ossiq.yaml` holds back, and UpdateEntry.is_aimed marks a forced
+entry that `--to` chose.
+
+* feat(cli): add ossiq check and add --yes with --format agent (GH-194) ([`8c928b5`](https://github.com/ossiq/ossiq/commit/8c928b5bfc721a4d9a6032c1f5893c753ff7c1a4))
+check judges one package without scanning the project or waiting
+for a GitHub login, and add takes the same name@range and runs the
+same gate. add --yes skips the confirmation, --format agent prints
+one JSON object, and a blocked package exits 3 instead of 1.
+
+* feat(ui): render check and the agent add answer (GH-194) ([`eb0e191`](https://github.com/ossiq/ossiq/commit/eb0e1912bbe98700eb40679a30ee32b60b1f9f96))
+AgentUpdateContextRenderer becomes AgentPayloadRenderer, which also
+prints the check and add answers as JSON, and ConsoleInfoRenderer
+serves check. A name the registry does not have no longer gets an
+all-clear advisories block.
+
+* feat(service): judge a package before it is installed (GH-194) ([`b01c253`](https://github.com/ossiq/ossiq/commit/b01c253a3396e33a436f2cb153aefc195552f1e4))
+fetch_prospective_detail takes a range, reports a missing name as a
+NOT_FOUND warning, and asks changelog IQ for the maintenance verdict.
+The maintenance and look-alike rules reach info, add and MCP, and an
+installed package gets the scan's own verdict. build_check_decide
+maps a detail to allow, warn or block with a status and one reason.
+
+* feat(service): tell a missing package from an unreachable registry (GH-194) ([`80acf9e`](https://github.com/ossiq/ossiq/commit/80acf9ed6412384613c063805e8c7adc893dc183))
+prefetch_packages_info raises PackageNotOnRegistry when every
+registry answered "not found" and served nothing. Any other failure
+still raises UnableLoadPackage.
+
+* feat(data): bundle the 5,000 most-downloaded names per registry (GH-194) ([`2458499`](https://github.com/ossiq/ossiq/commit/24584991c193858a56a7434e535903f60de2c3ca))
+popular_pypi.json comes from top-pypi-packages and popular_npm.json
+from npm-high-impact, and just popular-refresh rewrites both through
+qa/refresh_popular.py. The packaging test and the build check in CI
+now require both files to ship.
+
+* feat(risk): flag a package name one typo from a popular one (GH-194) ([`a2930db`](https://github.com/ossiq/ossiq/commit/a2930db1ca0e33d03e7dc06b9eb7b7a2b00dbe62))
+lookalike takes a name and the popular names of its registry and
+returns the one it resembles, or None. It allows one edit, two for
+names of 10 or more characters, also compares the unscoped part of
+an npm name, and never flags a name that is itself popular or under
+five characters.
+
+* feat(domain): add the check command and PackageNotOnRegistry (GH-194) ([`60a5d66`](https://github.com/ossiq/ossiq/commit/60a5d6603b34b05a55445ab38c08bd38a7296cad))
+Command gains CHECK, which selects the renderers for the install
+gate. PackageNotOnRegistry subclasses UnableLoadPackage so a name
+every registry answered "not found" for is told apart from a
+registry that could not be reached.
+
+* feat(agent): version the agent format and slim upgrade steps (GH-194) ([`fc0c3c2`](https://github.com/ossiq/ossiq/commit/fc0c3c2729272a844196657d94cd8041ef7693ac))
+Agent documents now lead with schema_version 1, so a skill can
+check the shape before it trusts it. An upgrade step lists each
+package's move, cves, crosses_major and requires_constraint_widening
+in place of the full status entry, and only plan and status list
+the whole queue. A step's changelog keeps its flags, and upgrade
+changelog carries the breaking items.
+
+* feat(uv): read dependency groups (GH-124) ([`b2710ae`](https://github.com/ossiq/ossiq/commit/b2710ae1798f4e24f228b91d11aeb032eaac5cb8))
+[dependency-groups] and tool.uv dev-dependencies are scanned as dev
+dependencies, with their ranges read from requires-dev in uv.lock.
+A rewrite changes a name in every section that declares it and
+keeps its extras and marker, and a lockfile range written in
+another clause order is no longer out of date.
+
+* feat(solver): admit a pre-release that a range names (GH-124) ([`5095919`](https://github.com/ossiq/ossiq/commit/5095919f089f10731c024b7f9124e92606b8d056))
+A Prereleases value says which packages may take a pre-release, in
+place of the allow_prerelease flag. On npm a pre-release also stays
+a candidate when every requirement on its package names a
+pre-release of the same version, as npm reads it; PyPI still needs
+the flag.
+
+* feat(upgrade): remove unneeded overrides as the first step (GH-124) ([`2bcb479`](https://github.com/ossiq/ossiq/commit/2bcb4796c70c9b2f9f4ccc0c005f923baf8ede3c))
+The upgrade queue starts with the cleanup unless it is for a single
+package, apply removes the overrides with the rest of its plan, and
+status counts them. A step that moves only transitive packages now
+shows their changelogs.
+
+* feat(npm): drop OSS IQ overrides that no installed copy needs (GH-124) ([`beaf2d7`](https://github.com/ossiq/ossiq/commit/beaf2d7f2e42ddf268de447aa48c2f5f71d17f13))
+An override is unneeded when no copy it governs sits outside a range
+one of its requirers declares, and a pnpm project is judged only
+when the registry gave every range. Writing a plan removes it with
+its record and leaves no empty block, while a rule the user wrote or
+edited stays.
+
+* feat(domain): carry unneeded OSS IQ overrides to the update plan (GH-124) ([`992a2e1`](https://github.com/ossiq/ossiq/commit/992a2e1842081ea641782fbd2b0205410dbdc6d2))
+Project, ScanResult and UpdatePlan list the overrides OSS IQ wrote
+that no installed copy needs, and messages.py has the lines that
+report them. A plan narrowed to some packages leaves them out, and
+overrides_cleanup() makes a plan that only drops them.
+
+* feat(ui): say when a release is held for want of an upload time (GH-124) ([`65c3a8f`](https://github.com/ossiq/ossiq/commit/65c3a8f60630c8d3e7e3e20a6cc90de40cafd535))
+The status table and the upgrade plan say a release has no upload
+time on its index when uv or pip refuse it, in place of showing a
+cutoff or an age that does not apply.
+
+* feat(service): keep names a private index served off public services (GH-124) ([`b48d97d`](https://github.com/ossiq/ossiq/commit/b48d97dcafc581aa18b1118ff9f553afbf8a7fcb))
+A package that a non-default index served is private from the scan
+on, and an upgrade step carries that verdict so changelog IQ and
+the registry link are not asked about it. The scan names the
+releases whose dependencies the index gave no data for, and holds
+an undated release without offering a CVE fix for it where uv or
+pip refuse one. A refusal from a Python index says where its login
+goes.
+
+* feat(sources): let a project mark routed packages public (GH-124) ([`381ac2d`](https://github.com/ossiq/ossiq/commit/381ac2d6d9c7e8f0596dec1a62da42ccb10775dd))
+load_private_names takes the run settings, so a PyPI package pinned
+to an index is routed like an npm scope. registries.public-packages
+in .ossiq.yaml clears a routed name, such as torch from an index
+that mirrors it, and the config schema lists the key;
+private-packages still wins over it.
+
+* feat(solver): ask the release cutoff about each candidate (GH-124) ([`e4bcffd`](https://github.com/ossiq/ossiq/commit/e4bcffd15c7e45a2e26b0a7dea6e4d93424a8dcf))
+filter_eligible_versions hands a package's ReleaseCutoff to
+admits() instead of one date, so an exempt release and a release
+with no publish time are decided in one place. uv and pip refuse a
+file its index did not date, so the solver no longer offers one
+under their cutoff.
+
+* feat(adapters): follow the indexes a Python project names (GH-124) ([`8720343`](https://github.com/ossiq/ossiq/commit/8720343a15502ebd5709949bb5760a2897b39dd1))
+uv's default, named and explicit indexes, pip's index-url and
+extra-index-url from its config, the environment or
+requirements.txt, and the index each uv.lock or pylock.toml package
+records now decide where a scan asks. A login in an index URL
+becomes the index's credential. An index that is not http(s), or
+whose address reads an unset variable, stops the scan with Unusable
+Registry URL, as an npm one does.
+
+* feat(adapters): read the logins uv and pip keep outside the config (GH-124) ([`59adf76`](https://github.com/ossiq/ossiq/commit/59adf76010969755af1d272cc701b33374c918e4))
+An index's login can now come from uv's credentials store or, where
+uv or pip would ask one, from a keyring. pip's indexes are listed
+from its config with the setting each comes from, and from
+PIP_INDEX_URL, PIP_EXTRA_INDEX_URL and PIP_UPLOADED_PRIOR_TO when
+pip is not installed.
+
+* feat(adapters): read PyPI releases and dependencies from the index (GH-124) ([`af441a4`](https://github.com/ossiq/ossiq/commit/af441a458f9a7804ae4ca3a8e37b7c1321b837c0))
+The PyPI adapter lists a package's releases from its index's Simple
+page, and reads each release's dependencies from the JSON API when
+the index URL ends in /simple, else from the .metadata file, else
+from the wheel. Releases that none of these could read are reported
+through unread_requirements, and an index outside /simple is
+followed without a JSON API instead of being paired with pypi.org's.
+The package-manager helpers turn an index's login into the
+credential the adapter sends.
+
+* feat(clients): list PyPI releases from the Simple API (GH-124) ([`1de0954`](https://github.com/ossiq/ossiq/commit/1de09544515771dcf0b99b340468d7d8f2c6c024))
+The PyPI client reads versions, upload times, yanked state and
+requires-python from a PEP 691 page, and falls back to PEP 503
+HTML, which carries no upload times. A release's dependencies come
+from its PEP 658 .metadata file or from the METADATA at the end of
+its wheel, read by Range request, and the HTTP cache never stores a
+wheel. A page that lists no release file is reported as not
+returned instead of as an empty project.
+
+* feat(domain): model Python indexes, public globs and undated releases (GH-124) ([`e5ba3ea`](https://github.com/ossiq/ossiq/commit/e5ba3eac25c6a328183494915af58f7fa637e7b4))
+PypiIndex names a Python index and the setting that names it, and
+the settings hold the indexes a project pins packages to or adds.
+registries.public-packages clears a routed name, a ReleaseCutoff
+says whether it admits a release with no publish time, and an
+UpdateEntry remembers that the scan kept its package private. The
+registry errors and hints no longer speak of npm alone.
+
+* feat(registry): ask a scope's own registry and keep its names private (GH-124) ([`0c9e3d1`](https://github.com/ossiq/ossiq/commit/0c9e3d19ae99db09e08961d8e475e0b27fcb7a5e))
+A scope that .npmrc routes to its own registry is asked there with
+that registry's token, and its packages, like those listed under
+registries.private-packages, stay off OSV, GitHub, changelog IQ and
+download counts. A 401 stops the scan, a 403 leaves one package out,
+and registry answers are cached per login. A package whose installed
+tarballs all carry npm's own release signature, checked against keys
+bundled with OSS IQ, is public even in a routed scope.
+
+* feat(upgrade): link the registry when changelog IQ is off (GH-184) ([`d03edbb`](https://github.com/ossiq/ossiq/commit/d03edbb22298b9979f6071e9b35d83dc0c5820ba))
+With --disable-ossiq-api, upgrade shows the registry's release
+history in place of a changelog and sends no request to changelog IQ.
+The changelog fetch takes its pool size and API URL from settings,
+and the tests cover the spinner default and --show-progress.
+
+* feat(scan): read maintenance verdicts from changelog IQ (GH-184) ([`9e413c4`](https://github.com/ossiq/ossiq/commit/9e413c4e655c661eaa213861df3410a868fd074a))
+Maintenance is read from changelog IQ's weekly verdicts as a scan
+step of its own, and a package it cannot answer for gets the
+registry-data verdict. --disable-ossiq-api and --cutoff-date still
+measure it on this machine from GitHub. The scan warning is one line
+unless --verbose, and --silent draws one spinner line in place of the
+step list.
+
+* feat(settings): add --http-pool-size, --disable-ossiq-api, --silent (GH-184) ([`1dded8a`](https://github.com/ossiq/ossiq/commit/1dded8a8c78898048a6ebfb09e2ae6fbbe466651))
+Every client now builds its session with make_session, which keeps
+http_pool_size connections per host (16 by default, or http.pool-size
+in .ossiq.yaml), so parallel batches reuse connections. The same
+change adds the --disable-ossiq-api and --silent global flags and the
+upgrade --show-progress option, which the commits that follow put to
+use.
+
+* feat(frontend): show the CVE fix a release cutoff holds back (GH-183) ([`98ac3dd`](https://github.com/ossiq/ossiq/commit/98ac3dd2f26471a2b081d000707765617647bd0f))
+The report types follow schema 1.8. The package table marks a held
+fix with a badge, and the detail panel says why it is held and
+shows the command that exempts it; the SPA template is rebuilt.
+
+* feat(export): add schema 1.8 with cutoff_held_fix (GH-183) ([`0a9b2ad`](https://github.com/ossiq/ossiq/commit/0a9b2ad277a56ccd0153c48f444e992903d42c9c))
+Schema 1.8 is the new default and adds cutoff_held_fix to package
+entries; a document written to an older schema keeps the fix out of
+next_action as well. The packaging test lists the schema files from
+the registry, and the CI wheel check names 1.8.
+
+* feat(service): name the CVE fix a release cutoff holds back (GH-183) ([`9917569`](https://github.com/ossiq/ossiq/commit/99175698f8134e19ddcf0f1c47989636895a6068))
+When the cutoff refuses every release that clears a package's CVEs,
+the scan records the lowest one as cutoff_held_fix and the package
+reads Check for the Fix. status, upgrade plan and the agent format
+show it with the command that exempts only that release, and
+upgrade start asks at a terminal and turns a yes into an override.
+A forced entry past the cutoff carries its publish time, so plan
+warns where the exception will be written.
+
+* feat(adapters): scan against the registry the project's config names (GH-183) ([`2e2d85b`](https://github.com/ossiq/ossiq/commit/2e2d85b399dbb377d2db3e901db3bcb9923b7a42))
+create_package_managers hands each adapter settings pointed at the
+registry its .npmrc, uv index or pip index-url names, and the
+project's registry client is built from them. An explicit OSSIQ_*
+URL still wins, and a registry with credentials in its URL, or a
+PyPI index whose JSON API root cannot be derived, is left alone.
+
+* feat(adapters): read npm and pip cutoffs and exempt single releases (GH-183) ([`1a5b249`](https://github.com/ossiq/ossiq/commit/1a5b249974bbcc2c53088f025dfe1d58d9b60e32))
+npm's min-release-age and before and pip's uploaded-prior-to now
+become a ReleaseCutoff, which can also admit named releases (pnpm's
+name@version entries) and says where an exception for one goes. A
+forced version the cutoff refuses installs through [tool.uv]
+exclude-newer-package, written with tomlkit so the layout survives,
+minimumReleaseAgeExclude, or a per-run --min-release-age-exclude
+when npm knows it. Each adapter also reports the registry its
+project config names.
+
+* feat(upgrade): add upgrade plan and give every move a step (GH-183) ([`ba601cc`](https://github.com/ossiq/ossiq/commit/ba601cc6644c1b3525556b9bc5e2469b38fa46ef))
+ossiq upgrade plan shows the steps a session would queue and what
+the plan holds back, and saves nothing; plan prints the same hold
+notes. A transitive move no direct package drags along is now a
+step right after its parent's, a peer repair one right after the
+first step that moves a requirer, and a session whose last step
+is done stays open until finish or abort.
+
+
+### Fix
+
+* fix(uv): respect and move override-dependencies on upgrade (GH-196) ([`38719a4`](https://github.com/ossiq/ossiq/commit/38719a4c177f84c9907ccad15275f95a5e464b27))
+An entry you wrote now holds the releases it doesn't admit and is
+named in the plan instead of uv refusing the install. An entry OSS IQ
+wrote moves with its package on later updates.
+
+* fix(plan): leave transitive packages alone for held updates (GH-196) ([`48f3ea7`](https://github.com/ossiq/ossiq/commit/48f3ea70c08beba2cead65703308c52454f161f5))
+A direct update held for widening or cooldown no longer pulls in the
+transitive versions it would need, since those don't fit the release
+that stays installed.
+
+* fix(versions): stop the bare semver patterns backtracking (GH-196) ([`61021bc`](https://github.com/ossiq/ossiq/commit/61021bc4cbe3cdfc1e369c5db17ef178df40a5e4))
+A range ending in a long run of dots or dashes could hang a scan,
+because the repeated suffix group split the run in exponentially many
+ways. The suffix is now one optional group, which matches the same
+versions.
+
+* fix(install): name the Codex hook and allow 60 seconds (GH-196) ([`650de44`](https://github.com/ossiq/ossiq/commit/650de441b6312d32d74f9ae1d671930f29d95d01))
+The hook now has a status message, so Codex's `/hooks` list no longer
+calls it "Unnamed hook". The longer timeout covers a first `uvx` or
+`npx` run that has to download ossiq.
+
+* fix(docs): publish page metadata and a clean sitemap (GH-196) ([`f901f89`](https://github.com/ossiq/ossiq/commit/f901f8905b48a183c576c71538b575c2704ce89b))
+Titles and descriptions now come from front matter, redirects are
+canonical instead of `noindex`, and Analytics runs on ossiq.dev only
+and counts copied commands. The landing page gets a new title and
+links both journal articles.
+
+* fix(release): require the release tag when verifying artifacts (GH-196) ([`7e33318`](https://github.com/ossiq/ossiq/commit/7e33318824b298cf1b0c11fdffece2aac36919fe))
+The staged npm approval and the maintainer commands pass
+`--source-ref`, so an older release or a branch build no longer
+passes as the version being released. A test fails when a published
+verify command drops the option.
+
+* fix(skills): cover interrupted commands and every block reason (GH-196) ([`619847f`](https://github.com/ossiq/ossiq/commit/619847fe4877d5797796cc5a01218ce1a9b5c21c))
+The upgrade and security skills tell the agent how to recover when a
+command is cut off. The add skill sends the agent to `reason`, since
+a project rule can block a package whatever its `status` says.
+
+* fix(upgrade): keep track of interrupted steps (GH-196) ([`a3e8445`](https://github.com/ossiq/ossiq/commit/a3e8445ea23acb27a3c9536152810f6215219719))
+A step saves INTERRUPTED before its packages change and
+AWAITING_TEST before its tests run, and `continue` and `finish`
+refuse both. The hint for an unreadable session file says how to
+restore the project by hand.
+
+* fix(service): judge a requested version by policy and advisories (GH-196) ([`085c1b9`](https://github.com/ossiq/ossiq/commit/085c1b9bf14f71eba842a4215256cd2d64165eeb))
+A version you name for an installed package is checked against the
+supply-chain policy, and a warning says when its CVEs could not be
+checked. `add` and `upgrade --to` honor cooldown exceptions.
+
+* fix(policy): match PyPI exceptions in any spelling of the name (GH-196) ([`5fe164c`](https://github.com/ossiq/ossiq/commit/5fe164c8c71fc479d3c28fb5abdb8aad4cec0e27))
+An exception for a PyPI package now applies however the command or
+the requirements file spells the package's name.
+
+* fix(service): read tags and aliases without a lockfile (GH-196) ([`d8f82d4`](https://github.com/ossiq/ossiq/commit/d8f82d4e34d000c63e243c2e8352ed6e2b4476a6))
+Without a lockfile, a tag or an alias now resolves to the release it
+names. A dependency that no published release answers is listed as
+ignored instead of being judged.
+
+* fix(service): block malware in check and add (GH-196) ([`c8f7e73`](https://github.com/ossiq/ossiq/commit/c8f7e734d5ea6b0d45331d7f0922555dc858af32))
+The gate looked at the latest release only, and the agent check
+could answer "install" for a malicious version of a package already
+in the project. It now judges the release it would install, reports
+`malware`, and ignores CVEs unlikely to be exploited when it picks.
+
+* fix(strategy): judge every upgrade target by all its advisories (GH-196) ([`bdf3a22`](https://github.com/ossiq/ossiq/commit/bdf3a22ca8cc8cb8d88089193b5b11239913ee0a))
+A recommendation could land on a release with a newer CVE, or on a
+malicious one, because targets were checked only against the
+advisories of the installed version. Malware is now never a target,
+and a release with an exploitable CVE is avoided.
+
+* fix(cli): run dev hooks without rebuilding the checkout (GH-196) ([`264cfd4`](https://github.com/ossiq/ossiq/commit/264cfd4815a81e9e2a9e80ce37fd82270898516d))
+`install hooks --dev` wrote the same `uvx --no-cache` command as the
+skills, which rebuilds before every agent command and can pass the
+hook timeout. The hook now uses `uv run --project`, with the path
+quoted so a space in it does not split the command.
+
+* fix(npm): keep an override that still holds a copy in place (GH-196) ([`257a1b8`](https://github.com/ossiq/ossiq/commit/257a1b8b110f5718224c4dfeecc48c69fdb8db1d))
+The cleanup dropped an override as soon as the declared ranges
+admitted the installed version, so an install without a lockfile
+could move the package. An override now goes only when nothing else
+could be installed, or its key no longer reaches the ranges.
+
+* fix: land direct picks exactly and settle every peer clash (GH-196) ([`9731ff3`](https://github.com/ossiq/ossiq/commit/9731ff38201f19fe5a74eabbb29bb0d03b287b9e))
+npm and pnpm now install with every direct pick pinned exactly,
+then lock the relaxed ranges, so a range can no longer pull in a
+release OSS IQ refused for a peer clash. Peer reconciliation runs
+until no demotion is left instead of stopping after ten rounds,
+and a sibling's peer range rules out every release past it at once.
+
+* fix(clients): replay cached npm metadata when an npm login is set (GH-196) ([`c3b6a46`](https://github.com/ossiq/ossiq/commit/c3b6a46e657f4eb8e65b989fe3cbca4eec110fbc))
+The cache key hashed the raw Authorization header, which a stored
+request keeps only as REDACTED, so every response with a Vary
+header failed its check and was downloaded again. The key now uses
+a digest of the login, recorded on the stored request, and the
+cache format moves to 3 so the old keys are dropped.
+
+* fix(frontend): point the report GitHub link at ossiq/ossiq (GH-196) ([`97d9fd7`](https://github.com/ossiq/ossiq/commit/97d9fd7ca713093baeb5215f5f20f6b18d52b516))
+The header link in the HTML report led to the wrong repository. The
+report template and the sample reports are rebuilt with the fix.
+
+* fix(install): register the MCP server through the agent's CLI (GH-196) ([`c08289f`](https://github.com/ossiq/ossiq/commit/c08289f81765ada89fcbcdcfe834855a32b0db1e))
+Neither Claude Code nor Codex reads the mcp.json files `install
+skills` wrote, so it now runs `claude mcp add --scope user` and
+`codex mcp add`, or prints that command when the agent is not on
+PATH. The ossiq entry earlier releases left in those files is
+removed with any token it held. A `--dev` server starts with
+`uv run --project`, so it scans the agent's folder by default.
+
+* fix(pypi): find a name's index before asking a JSON API (GH-124) ([`9744264`](https://github.com/ossiq/ossiq/commit/974426454009bb15081986f6ca53a2efc2fa1d53))
+With extra indexes, only a package's page says which index serves
+it, so a name only an extra index has could reach the default
+index's JSON API. The keyring tests are skipped on Windows, where
+their fake keyring, a POSIX shell script, cannot run.
+
+* fix(npm): skip releases whose version no semver parser reads (GH-124) ([`e64b3b9`](https://github.com/ossiq/ossiq/commit/e64b3b9e91e090d774b66c05992eeb1e2b26d979))
+One such entry could stop the scan of a project that installs the
+package. python-semver moves to 3.2.0, which accepts versions past
+the 50 characters that 3.1.3 stopped at, such as tailwind-merge's
+dev builds.
+
+* fix(solver): let a package that stays put cap the others (GH-124) ([`e47d8e6`](https://github.com/ossiq/ossiq/commit/e47d8e6072e75104ac254d549bcce53a4b719fc9))
+A package left at its installed version now rules out the releases
+it does not admit, in the solver and in the strategy pass, and that
+version's requirements are read for it. A range the installed
+release already misses is no obstacle, unless a direct dependency
+requires it during the transitive solve. The scan also passes the
+project's unneeded overrides on.
+
+* fix(cli): drop is_flag from boolean options (GH-184) ([`000180f`](https://github.com/ossiq/ossiq/commit/000180f853de37abc71b8ba7a8e2167f7201c821))
+Typer warns that is_flag will be removed and already makes every
+bool option a flag, so the 14 uses in cli.py did nothing. Every
+option keeps the same names, defaults and env vars.
+
+* fix(clients): poll changelog IQ's 429 per item, not as a rate limit (GH-184) ([`d6d3b07`](https://github.com/ossiq/ossiq/commit/d6d3b07224569164d9b877da5c15607bd27d0a4a))
+changelog IQ now answers an item still in progress with 429 and
+Retry-After in place of 202. BatchClient asks the strategy for
+retry_after before it treats a 429 as a rate limit, so the item is
+polled on its own and only GitHub's 429 pauses every worker. The
+changelog and maintenance clients accept both statuses, and one that
+arrives after the wait budget is reported as pending.
+
+* fix(build): drop the hatch_build build dependency (GH-183) ([`804b507`](https://github.com/ossiq/ossiq/commit/804b50746229d588ee557c8022269fd7e3c6b7f6))
+extra-build-dependencies named hatch_build, which uv read as the
+PyPI package hatch-build and not the local hook file. Its
+dependencies, pyarrow among them, were installed into every build
+and pyarrow failed to compile on Python 3.15. The hook needs only
+hatchling, so the entry is removed.
+
+* fix(adapters): drop registry documents once they are parsed (GH-183) ([`72b13b3`](https://github.com/ossiq/ossiq/commit/72b13b3c906fad67e9790c39df9b9b4249ee8210))
+Both registry adapters now turn each registry document into its
+Package and releases as it arrives and let the document go, where
+they kept every one until the scan ended. The per-version lookups
+read the stored releases, and PyPI fetches its Simple API page
+before the JSON so provenance is known when a document is built.
+PackageVersion keeps optionalDependencies in place of the unread
+devDependencies.
+
+
+### Refactor
+
+* refactor(ui): split the status console renderer (GH-196) ([`2ea3a66`](https://github.com/ossiq/ossiq/commit/2ea3a66569ba1adb2ddb1012213cea152b54c672))
+Row notes and the `--full` table move into their own modules, and
+the renderer tests are split the same way.
+
+* refactor(export): split the export models (GH-196) ([`5087556`](https://github.com/ossiq/ossiq/commit/5087556bb128438f021182b08615d79f2b288ac9))
+The Pydantic models become a subpackage and the JSON export tests
+are split by schema area. The JSON schemas are unchanged.
+
+* refactor(adapters): split the uv adapter (GH-196) ([`b668990`](https://github.com/ossiq/ossiq/commit/b6689906dc06e8826c68f4318cd49e3993550017))
+Manifest reading, TOML writing, settings and lockfile parsing move
+into a `uv/` subpackage, and the adapter tests are split to match.
+
+* refactor(cli): move upgrade commands and shared options (GH-196) ([`3ebbd3c`](https://github.com/ossiq/ossiq/commit/3ebbd3c5c2df88301ecc05e48722e170606a80ec))
+The `upgrade` subcommands and the options that commands share move
+from `cli.py` into `commands/`. The help output is unchanged.
+
+* refactor(service): turn agent into a subpackage (GH-196) ([`e87389b`](https://github.com/ossiq/ossiq/commit/e87389b6e527b4df06784f6815146fcb999398dc))
+Agent decisions are split into schema, summaries, install, updates
+and update context modules, with tests to match.
+
+* refactor(service): turn package into a subpackage (GH-196) ([`f683d02`](https://github.com/ossiq/ossiq/commit/f683d02cb487cb28e86c0947c35ca89428807f92))
+The package deep-dive is split into models, rules, prospective and
+installed modules, and its tests are split the same way.
+
+* refactor(domain): split common into focused modules (GH-196) ([`799af24`](https://github.com/ossiq/ossiq/commit/799af2405a701da4d831e83d0f90042c9c1059b7))
+Diagnostics, holds, naming, runtime and strategy types move out of
+`domain/common.py` into modules of their own. Importers are updated
+and nothing changes in behaviour.
+
+* refactor(adapters): install an npm or pnpm plan in one run (GH-196) ([`4e349c0`](https://github.com/ossiq/ossiq/commit/4e349c09868f28fe3fb49af84591b55e2952c3e5))
+`execute_update` no longer splits a plan into cumulative install
+passes, so `on_pass`, `pass_count` and `through_pass` are gone.
+`install_pass` stays on each entry to order the upgrade steps, and
+`sync_environment` takes the installed set that pip needs.
+
+* refactor(risk): drop the local maintenance and stability model (GH-194) ([`51cc217`](https://github.com/ossiq/ossiq/commit/51cc217e594459852729ce33e6caac68bede3e3d))
+The naive-Bayes model, the commit-gap and flow formulas and their
+calibration script belong to the changelog IQ server now. What stays
+is the types its verdict is read back into and the deprecation
+markers this machine can see.
+
+* refactor(cli): build check, add and info sources the same way (GH-194) ([`06e0316`](https://github.com/ossiq/ossiq/commit/06e0316f3ce527b338988d9abc0dedcef65d05f4))
+check and add build their sources through build_project_sources, as
+the service layer does, and check delegates to check_detail. info
+scans only when the lockfile installs the package; any other name
+takes the prospective path.
+
+* refactor(service): split scan, strategy and update_impact into packages (GH-124) ([`c081aa6`](https://github.com/ossiq/ossiq/commit/c081aa617b7a20f987c8df7eed87f1c1d5eacc71))
+Each becomes a package with a module per concern, and callers import
+the new modules. The pre-release choice is passed on as a
+Prereleases value, so a transitive requirement that names a release
+candidate is simulated as npm installs it. DirectUpdateImpact loses
+its unused fallback_version.
+
+* refactor(sources): hold the pre-release choice as one value (GH-124) ([`b044a19`](https://github.com/ossiq/ossiq/commit/b044a1920ea049a708cd8ee1b34b61df55268a0f))
+ProjectSources exposes prereleases, built from --allow-prerelease,
+--allow-prerelease-package and the strategy's cutting-edge
+packages, in place of allow_prerelease and allow_prerelease_packages.
+
+* refactor(clients): take every service URL from settings (GH-183) ([`cb98ec6`](https://github.com/ossiq/ossiq/commit/cb98ec6acb0ee7e775ecb24349c4b2b3bce9ddb6))
+The npm, PyPI, OSV, EPSS, GitHub, changelog IQ and download-count
+endpoints are now Settings fields with OSSIQ_* variables, and each
+client takes its base URL as an argument instead of a class-level
+BASE_URL. A scan can then run against a mirror or a mock without
+patching the clients.
+
+* refactor(service): build deprecation and maintenance from values (GH-183) ([`245a20f`](https://github.com/ossiq/ossiq/commit/245a20fa2ba9d68b029562e7a7009506a90790e1))
+package_deprecation collects a package's deprecation markers in
+one place, and maintenance_observations takes the stability,
+deprecation and age values in place of a ScanRecord, so code
+outside the scan can reach the same verdict.
+
+* refactor(clients): parse npm and PyPI documents with pydantic_core (GH-183) ([`b35f403`](https://github.com/ossiq/ossiq/commit/b35f40352a64eefdc6f392e15c8a65192f2ddd95))
+The npm and PyPI batch strategies decode a registry document with
+pydantic_core.from_json in place of the response's json(), which
+parses it faster and shares short strings. Other strategies keep
+the default decode.
+
+
+### Documentation
+
+* docs: fixed readme GIF animation (GH-196) ([`a4cb5dd`](https://github.com/ossiq/ossiq/commit/a4cb5dd3870dbca7f7534c05683557bd3aa90af1))
+
+* docs(landing): add an HTML report tab with sample reports (GH-196) ([`4bd5f59`](https://github.com/ossiq/ossiq/commit/4bd5f590facf5b35a555ea7e3b3e0ce8e62da27f))
+The closing install block shows `uvx ossiq html` and links to new
+npm and PyPI sample reports, and the benchmark note loses its METHOD
+link. `llms.txt` lists the new samples and the updated summary of
+the Get started page.
+
+* docs(getting-started): end with links to the next task (GH-196) ([`2fac533`](https://github.com/ossiq/ossiq/commit/2fac5332aa8097faa13015e635ac5be2c0209d64))
+"What to do next" links to adding a package, upgrading, setting up
+an LLM and the HTML report. It replaces the table of *What's Next*
+labels, which the reports reference already explains in full.
+
+* docs(readme): shorten to what OSS IQ does and how to try it (GH-196) ([`8462460`](https://github.com/ossiq/ossiq/commit/8462460b194c7ddb599fd87df8080573db312055))
+The README keeps the pitch, the first commands, the agent skills and
+links to ossiq.dev, which holds the detail that was repeated here. A
+new terminal recording replaces the old one.
+
+* docs: title pages for search and answer the question first (GH-196) ([`b797b69`](https://github.com/ossiq/ossiq/commit/b797b69639755ec989110f73f748a30b05c09125))
+The constraints and cooldown sections open with a definition, and
+several pages link the journal articles. The held updates page no
+longer quotes a plan note that was removed, and lists the policy
+exception as a way past the cooldown.
+
+* docs: verify releases against their release tag (GH-196) ([`69c6e9b`](https://github.com/ossiq/ossiq/commit/69c6e9bc237febf8b5b2a7819a10ddc407295603))
+The guide adds `--source-ref` to every command, checks the npm
+platform package too and explains each failure message. The security
+policy says which artifacts have provenance and an SBOM.
+
+* docs: rewrite the GitHub Actions quality gate tutorial (GH-196) ([`27f258b`](https://github.com/ossiq/ossiq/commit/27f258b92943166d24edf8a4a864a7f979816613))
+The tutorial commits its sample lockfile, requires the check in a
+branch ruleset and splits the gate into two steps on current
+actions. It also lists what the gate can't see.
+
+* docs: list when a coding agent stops to ask (GH-196) ([`2d1d2fe`](https://github.com/ossiq/ossiq/commit/2d1d2fee83b45054dddb93781d9b9a51cba8105e))
+The coding agent guide opens with the cases that need your answer
+and matches what the skills tell the agent to do. The README and the
+basics page say that `uvx` is enough for skills from skills.sh.
+
+* docs: rework the step-by-step upgrade guide and its reference (GH-196) ([`1048e26`](https://github.com/ossiq/ossiq/commit/1048e2605952aba3440da3783d3739bb5da04fa8))
+The guide follows the order of a session and covers interrupted runs
+and `--to`. The reference pages add the new step states, the agent
+output of upgrade sessions and the update-context fields.
+
+* docs: correct the supply-chain policy guide (GH-196) ([`f09f7b0`](https://github.com/ossiq/ossiq/commit/f09f7b036b71b87f07f83d2d8aafde7b26b477e2))
+The guide says which rules always hold, what gets past them and what
+each command shows. It adds a CI check for policy violations, and
+its examples run as written.
+
+* docs: split the pages into basics and more details (GH-196) ([`dfa24ea`](https://github.com/ossiq/ossiq/commit/dfa24eac741ce66a125ac3c27e7dc19c7b75ac02))
+Short basics pages cover the everyday jobs and link to the detailed
+pages, and merged pages redirect from their old addresses. The text
+also covers widened ranges, held packages and pinned tags.
+
+* docs: describe the malware block and open CVEs (GH-196) ([`810df2d`](https://github.com/ossiq/ossiq/commit/810df2d788c9a0f0561af51dbedc4e03d6172864))
+The pages now say how targets are judged against every advisory,
+what `open_cves` and the `malware` status mean, and what the dev
+hook runs.
+
+* docs: use the new logo in the documentation header (GH-196) ([`a49fecf`](https://github.com/ossiq/ossiq/commit/a49fecf86edf33e04414f497bcb5aa0bf3a57360))
+
+* docs(journal): match the blog header to the landing page (GH-196) ([`694b136`](https://github.com/ossiq/ossiq/commit/694b13657af39c57a1107014fb282d7b12199ff1))
+The blog pages now use the new logo and the same Docs, GitHub and
+Blog links, with the navigation shared through one partial.
+
+* docs(landing): add a mobile menu and a closing install block (GH-196) ([`2b5d1aa`](https://github.com/ossiq/ossiq/commit/2b5d1aa94164a3594eca367a866e4aee50c19aba))
+The hero copy is rewritten, spacing is tightened for small screens
+and light-theme colours are darkened. The release version script moves
+to a partial so the blog pages can share it.
+
+* docs(landing): rebuild the landing page from the minimal mock (GH-196) ([`d7b1065`](https://github.com/ossiq/ossiq/commit/d7b10650cf75af6d4610ff9e11068b45ffbc1891))
+The three.js helix page gives way to the shorter layout: a hero
+with run tabs, the Gate and Upgrade cards, and the benchmark
+stats. It is styled with Tailwind v4 from a pinned, integrity
+checked build, uses the new dark and light logos, and keeps the
+head's SEO, JSON-LD and analytics tags as they were.
+
+* docs(frontend): name `ossiq upgrade` in the report (GH-196) ([`13805cd`](https://github.com/ossiq/ossiq/commit/13805cd7af05b08b69fe9d707bce7140274394f5))
+The legend, the peer repairs panel, a comment and the generated
+export types say `ossiq upgrade` instead of `ossiq apply`. The
+report template is rebuilt from them.
+
+* docs: add the coding agent how-to and use the upgrade commands (GH-196) ([`60a4a3f`](https://github.com/ossiq/ossiq/commit/60a4a3f460c788cd5212992ee417a84c45053736))
+The new "Work with a coding agent" page says which skill fits a
+task and what the agent runs and asks. The cycle, recommendation,
+reference and how-to pages, the README and llms.txt name `upgrade
+plan` and `upgrade all` instead of `plan` and `apply`, and the
+private registries section moves under Reference.
+
+* docs(qa): cover upgrade all in the manual cases and checklist (GH-196) ([`10bbf26`](https://github.com/ossiq/ossiq/commit/10bbf2662d3fb6291e4a82df11f9c0f9ebcf5b40))
+The QA README, the manual plan and apply cases and the release
+checklist use `upgrade plan` and `upgrade all`, and describe what
+the new run should do.
+
+* docs: describe upgrade all and pip upgrade sessions (GH-196) ([`fc3110e`](https://github.com/ossiq/ossiq/commit/fc3110e39e27062d6ec8f9aa275c4c534f58b044))
+The README, getting started, the how-to, the references and
+llms.txt now lead with `upgrade plan` and `upgrade all`. They say
+what the run asks, when it skips a step and which status it exits
+with.
+
+* docs(export): name the upgrade commands in field descriptions (GH-196) ([`76db18a`](https://github.com/ossiq/ossiq/commit/76db18ab4e063c67c31dcde47cd3cde1cffc2b24))
+The export models, both 1.8 schemas, the strategy README and one
+comment in the agent payload now name `ossiq upgrade` instead of
+`plan` and `apply`.
+
+* docs(qa): check the MCP server with claude mcp get (GH-196) ([`97b164f`](https://github.com/ossiq/ossiq/commit/97b164f30356603309d8abf3acde853769dfb6e4))
+The LLM integration cases and the release checklist work in a
+scratch home and read the server back with `claude mcp get` and
+`codex mcp list` instead of mcp.json. They also expect four MCP
+tools and the plural "the skills run" line.
+
+* docs: say install skills registers the server with the agent CLI (GH-196) ([`c0300f6`](https://github.com/ossiq/ossiq/commit/c0300f6f10ce9abeb378b9130b803dd32e949c6f))
+The getting-started table and the command reference name `claude
+mcp add` and `codex mcp add` and the files they write, the fallback
+when an agent is not on PATH, and the cleanup of the old mcp.json.
+The `--dev` server runs with `uv run --project`.
+
+* docs: describe changelog IQ as the source of repository signals (GH-194) ([`0bdfa3d`](https://github.com/ossiq/ossiq/commit/0bdfa3d7a397fdad67f59174593feead7705ea33))
+The GitHub login how-to and its manual test cases are gone, and a
+scan no longer asks for a token anywhere in the docs. The README,
+SECURITY, reference and private-registry pages say what a scan sends
+and where.
+
+* docs(qa): describe the skill policy and intent cases (GH-194) ([`0296f65`](https://github.com/ossiq/ossiq/commit/0296f658fb796dac881af58457426c2d814fe298))
+The QA readme explains the skill-* cases, what a violation looks
+like and why a skill change means a policy change. The manual
+checklist expects four skills, the ossiq_check tool and
+`just skill-intent`.
+
+* docs: document the four skills, the hooks and ossiq_check (GH-194) ([`08d0a28`](https://github.com/ossiq/ossiq/commit/08d0a2800179567be65155d79ea442e898556e2d))
+README, getting started, llms.txt and the landing page describe the
+four skills, what to expect from them and `install hooks`. The
+reference gains `install hooks`, `hook`, `--to`, `--hold`, the `gate`
+and `upgrade.holds` keys, and the four MCP tools.
+
+* docs(gate): document the gate block and the look-alike check (GH-194) ([`4307cb0`](https://github.com/ossiq/ossiq/commit/4307cb0a3b878f6b8e54c8fe008c48ccaeee026e))
+The supply-chain policy guide gains a section on tuning the install
+gate, and the catalogue lists GATE_DENIED and says where LOOKALIKE
+comes from. The stability page says check and add send the name they
+judge to changelog IQ.
+
+* docs(upgrade): document --to and --hold (GH-194) ([`f88e19d`](https://github.com/ossiq/ossiq/commit/f88e19ddd260b871911efd6fbe39e5b145ff5482))
+The step-by-step guide gains a section on moving one package to a
+version, with what moves alongside it and when `--to` answers
+BLOCKED, and a section on holding a package out of later runs. It
+also says how the skills commit each step and handle a failing one.
+
+* docs: document ossiq check, add --yes and the check decision (GH-194) ([`64bbd1d`](https://github.com/ossiq/ossiq/commit/64bbd1d9f809e262e66da1d67850b72da90bc677))
+The README, llms.txt and the commands reference describe check,
+name@range, add --yes and exit status 3 for a blocked add. The agent
+format page documents the check and add decision, and the catalogue
+lists the NOT_FOUND, MAINTENANCE_* and LOOKALIKE warnings.
+
+* docs(data): document the popular names and their refresh (GH-194) ([`22e7ff2`](https://github.com/ossiq/ossiq/commit/22e7ff280fad90a4f5e4342cf1f7279702575224))
+data/README.md gains a section on popular_npm.json and
+popular_pypi.json, with their sources and what the look-alike check
+does with them, and the npm signing keys section moves under a
+shared heading. OPERATIONS.md lists the refresh jobs and how often
+to run each.
+
+* docs(strategy): explain pre-releases that a range names (GH-124) ([`5032212`](https://github.com/ossiq/ossiq/commit/50322124f2753416cf19025a01e9b877b9543d86))
+Target selection now says that on npm and pnpm a release whose
+dependency range names a pre-release stays a candidate, while on
+PyPI it needs the flag, and it names --allow-prerelease-package.
+
+* docs: added explanation about NPM registry signing keys (GH-124) ([`5d0ace6`](https://github.com/ossiq/ossiq/commit/5d0ace668053b90db7bf56715168d7d9a6bee7b0))
+Added explanation why there are NPM signing keys
+are in the repository. The main goal is to reduce
+number of HTTP round-trips. There should be
+added also github action to validate that keys
+are matching the NPM ones.
+
+* docs(qa): add a manual runbook for hosted private registries (GH-124) ([`33b5e05`](https://github.com/ossiq/ossiq/commit/33b5e0524a0bee61a849bac5828c693c9cf9b895))
+TC-R01 to R06 cover Artifactory for npm and PyPI, GitHub Packages
+for npm, GitLab.com for npm and PyPI, and the CI snippets in the
+docs. Each case runs the same four checks: a scan, a refused login,
+no token in the --debug log and no private name in a request to a
+public host.
+
+* docs: add a Private registries section (GH-124) ([`505559d`](https://github.com/ossiq/ossiq/commit/505559d2acaeb0fb106fd9670c5c3890d8bcb498))
+The section has use cases, the npm and Python rules, a page that
+lists what OSS IQ does not support, and an explanation of why a
+scan never falls back to the public registry. The rules moved there
+from the configuration and npm pages, which keep a pointer, and the
+README, llms.txt, the reference map and the agent skill link to it.
+
+* docs: describe private registries, private packages and mirrors (GH-124) ([`c8ce046`](https://github.com/ossiq/ossiq/commit/c8ce0467052e512c06fd160c4e3e431a2f5fdba2))
+The npm and pnpm page explains which registry a scope is asked, how
+OSS IQ logs in and what a 401, a 403 and a public mirror do. The
+configuration page lists the registries keys and what each public
+service receives, and the export, partial-data and catalogue pages
+name is_private, the unauthorized reason and the private-package
+warning. The cache_ttl row of the Python API page now says registry
+answers are kept for 30 minutes.
+
+* docs: describe changelog IQ maintenance, --silent and --show-progress (GH-184) ([`6e61ace`](https://github.com/ossiq/ossiq/commit/6e61ace2ca9560fff820536990872763002c96f0))
+The reference covers --silent, --show-progress, --http-pool-size and
+--disable-ossiq-api, the one-line scan warning that --verbose
+expands, and where maintenance verdicts are measured. The
+explanation and how-to pages, the README, llms.txt and the agent
+skill say the same, with the GitHub request counts a default scan
+makes.
+
+* docs: document held CVE fixes, npm and pip cutoffs, and endpoints (GH-183) ([`06f6035`](https://github.com/ossiq/ossiq/commit/06f6035502a94d6accbdfe219d258b4578c6ef64))
+The target-selection page explains CVE fixes past the release
+cutoff and what each package manager writes to exempt one. The
+configuration reference lists the endpoint variables and how OSS IQ
+follows a project's mirror or private registry, and the export
+reference covers schema 1.8.
+
+
+### Test
+
+* test(qa): add smoke cases for widening, tags and holds (GH-196) ([`b0af810`](https://github.com/ossiq/ossiq/commit/b0af810b0f5fbd2d38cf8687f494aeed5102b5cb))
+New projects and a local-version scenario drive real npm, pnpm, uv
+and pip. The update-strategy fixtures swap docutils for defusedxml
+and accept the newly published advisories.
+
+* test: cover range widening, held packages and lockfile-free scans (GH-196) ([`4e9b30f`](https://github.com/ossiq/ossiq/commit/4e9b30fd2b8528aa68619449a40f9e411db4dc52))
+
+* test(service): split the strategy, update and prefetch tests (GH-196) ([`210e0e3`](https://github.com/ossiq/ossiq/commit/210e0e37501e133841767daf138c920a7c36262d))
+Each of the three large test files becomes a folder of smaller
+files with shared helpers and fixtures.
+
+* test(qa): cover advisories and override cleanup in smoke cases (GH-196) ([`b261b66`](https://github.com/ossiq/ossiq/commit/b261b6668ccbe5e1dc4e1fb9b86af6b1b2aea6b7))
+The fake OSV now answers per-package queries and advisories that
+start at a later release. New cases check the malware block, the
+skipped release with a new CVE and the override cleanup on npm and
+pnpm.
+
+* test(qa): cap pyparsing in the uv-upgrade smoke project (GH-196) ([`c563a45`](https://github.com/ossiq/ossiq/commit/c563a45a371acca6f9509b8f200de6d7eb307665))
+pyparsing 3.3.4 passed its cooldown and added an upgrade step, so
+five cases that count steps failed. The project now caps it at
+3.3.3, and the QA README says to cap transitive packages in such
+projects.
+
+* test(qa): run the smoke and regression suites on upgrade commands (GH-196) ([`18d766f`](https://github.com/ossiq/ossiq/commit/18d766f1ccbe347e85694b4d9ea892bc1019c6a3))
+The smoke matrix and the strategy regression now drive `upgrade
+plan` and `upgrade all`. New cases cover the run-all loop, pip
+sessions, a rollback from a private index and a step that cannot be
+put back.
+
+* test(qa): expect the not-on-PATH hint in the skills smoke case (GH-196) ([`a77da40`](https://github.com/ossiq/ossiq/commit/a77da40116f14d21b835b028f1c909428dec4fc4))
+The smoke run has no `claude`, so it checks the printed `claude mcp
+add` command, the `uv run --project` one for `--dev` included,
+instead of mcp.json.
+
+* test(install): fake the agent CLIs in the install tests (GH-196) ([`b35b55c`](https://github.com/ossiq/ossiq/commit/b35b55c8dcac6d9e6bc7db95ed09f3506ae80774))
+An autouse fixture finds `claude` and `codex` under a fake path and
+records the commands they get, so no test touches the real configs.
+New cases cover a missing agent, a refused entry and the cleanup of
+the old mcp.json.
+
+* test(adapters): let Windows find the fake keyring command (GH-194) ([`2419015`](https://github.com/ossiq/ossiq/commit/2419015b1385ff687cef614e7d26cf86ae990320))
+The fake `keyring` is written as `keyring.bat` on Windows, where
+`shutil.which` only finds names with a PATHEXT extension. The uv
+and pip keyring lookup tests pass there again.
+
+* test(skills): expect no GitHub login steps (GH-194) ([`a8254ae`](https://github.com/ossiq/ossiq/commit/a8254ae62da69d799a229212c20253eaf7829e30))
+The install tests no longer look for the login paragraph, the
+`auth login` hint or the `--github-token` warning.
+
+* test(risk): drop the local maintenance model cases (GH-194) ([`67a10fd`](https://github.com/ossiq/ossiq/commit/67a10fd0a6317a74de8f23ed0ea69b476fa901f7))
+The posterior, gating, gap and flow cases go with the code they
+covered. What is left checks the deprecation markers and how
+changelog IQ's verdict is read into the scan.
+
+* test: cover the changelog IQ reads and drop the GitHub tests (GH-194) ([`239721a`](https://github.com/ossiq/ossiq/commit/239721a2a174df6fac5c185be8d28905fdbd105c))
+The login, keyring and GitHub client tests are deleted, and the rest
+now expect changelog IQ answers, including the bulk repository facts.
+The smoke matrix and its mock services no longer pass a token or
+serve a GitHub route.
+
+* test(qa): follow each skill with a scripted and a real agent (GH-194) ([`6b1f82a`](https://github.com/ossiq/ossiq/commit/6b1f82a1a7fc81d3744814230bbffba432caa080))
+qa/skill_policy.py is an agent with the model taken out: it runs the
+real ossiq the way a skill says and records a violation when an
+answer stops matching. qa/skill_intent asks Claude Code or Codex for
+each skill by name. The justfile gains skills-render and skill-intent
+and loses popular-refresh, and the matrix gains `skill-*` and `hook`
+cases.
+
+* test(smoke): add uv dependency-group and npm pre-release cases (GH-124) ([`9cf1ab7`](https://github.com/ossiq/ossiq/commit/9cf1ab7f3c94c26988b9b8befa5bf5c94452fb52))
+uv-groups scans, rewrites and applies a project with dependency
+groups, and npm-prerelease checks that real npm installs a release
+candidate a range names and that each pre-release flag opens only
+what it names. A scenario's releases can now carry npm dependencies,
+and the mock registry keeps npm's latest tag on a stable release.
+
+* test(smoke): add a uv case for a sibling's version cap (GH-124) ([`7889af9`](https://github.com/ossiq/ossiq/commit/7889af9f9836c9c16ca9934e1223f55c03e20471))
+uv-sibling-cap checks that no pycodestyle release past flake8's cap
+is recommended and that apply and upgrade are not refused. The
+lock-failure case now makes uv fail with UV_OFFLINE, and the mock
+index looks a requested file up in its folder instead of joining the
+name onto the path.
+
+* test(smoke): add private Python index and Nexus cases (GH-124) ([`62f20f4`](https://github.com/ossiq/ossiq/commit/62f20f4dee87e9be7267bd540fd069f53dd4bd65))
+private-uv and private-pip scan a package that only a login-gated,
+Simple-only index has, and nexus-npm and nexus-uv scan a Nexus
+3.99.0 group whose EULA the setup accepts in each run's container.
+The mock services record the names each client sends, and a step
+reads them back through /_received to show that no private name
+reached a public service. just qa-build pulls the Nexus image.
+
+* test(smoke): add scoped npm and pnpm registry cases to the matrix (GH-124) ([`5d30608`](https://github.com/ossiq/ossiq/commit/5d306085228d14b88b5783dc002da0348847bc6d))
+Two cases route the @acme scope to a second Verdaccio host that
+needs a login, and check that a refused package is left out, a
+refused registry stops the scan and a lockfile from another host is
+named. The matrix runner now merges the scenarios of the selected
+cases into one run, and the calibration script follows the registry
+API's new return value and cache signature.
+
+* test(settings): compare the pool-size error without ANSI codes (GH-184) ([`f960467`](https://github.com/ossiq/ossiq/commit/f960467a6253b0f0e52c3b4115710e7374b0eda2))
+Rich colours the error on GitHub Actions and puts a style code
+inside --http-pool-size, so the plain-text match failed on every
+CI job while passing locally. The test strips the codes before it
+looks for the option name.
+
+* test(commands): cover the release-cutoff flow from scan to install (GH-183) ([`ef323b7`](https://github.com/ossiq/ossiq/commit/ef323b72a0eaacae753cfb76c5b853a3af875ec5))
+Each case runs the CLI on a fixture project under
+testdata/regression/release-cutoff, with registries, OSV and EPSS
+served from localhost and the package managers replaced by a
+recording fake. It checks that status, export and upgrade plan name
+the held fix, and that upgrade start writes the exemption only on a
+yes.
+
+* test(qa): run scenario cases against local registries and mocks (GH-183) ([`625d2f2`](https://github.com/ossiq/ossiq/commit/625d2f225dea3affd6b027bcb9631e143532b716))
+A scenario file seeds Verdaccio and a pypiserver-based index with
+fixture releases of given ages, and the same container mocks OSV,
+EPSS and the download APIs on a network with no internet route. The
+cvefix cases drive real uv, pip, npm 11 and pnpm through a CVE fix
+that a 7-day cutoff holds back.
+
+* test(qa): finish the upgrade session in the smoke cases (GH-183) ([`9d26cfa`](https://github.com/ossiq/ossiq/commit/9d26cfabecc98c10806a7245cc23ac805d0772c7))
+The happy, rollback-skip and interactive upgrade cases now run
+finish, or press f in the menu, before checking that the session
+is gone. A session whose last step is done now stays open until
+finish or abort ends it.
+
+
+### Build
+
+* build: drop pylint and override docutils and setuptools (GH-196) ([`c8d7ca0`](https://github.com/ossiq/ossiq/commit/c8d7ca0bc06d08290e1c92708cbee13311971a4b))
+Nothing runs pylint. The docutils and setuptools overrides move both
+past the versions that would otherwise resolve.
+
+* build(skills): drop the GitHub login steps (GH-194) ([`6644fcb`](https://github.com/ossiq/ossiq/commit/6644fcb96a37d546ca440e011895d28499f3ce2e))
+The skills and their skills.sh copies lose the shared login
+paragraph, since no scan asks for a login any more. `install skills`
+no longer takes the deprecated `--github-token`.
+
+* build(skills): commit skills.sh copies of the four skills (GH-194) ([`3673f3a`](https://github.com/ossiq/ossiq/commit/3673f3ad693713d03bbe49dc005669b904f83c9b))
+skills/ holds each skill rendered with a bare `ossiq` and a note on
+installing it, for `npx skills add ossiq/ossiq`. qa/render_skills.py
+rewrites them from src/ossiq/data/skills/.
+
+
+### CI
+
+* ci: stop expecting the GitHub login file in the wheel (GH-194) ([`4f220c8`](https://github.com/ossiq/ossiq/commit/4f220c84ef5ddf347797ff791f538db28e279ca3))
+The wheel checks no longer look for the shared login paragraph,
+which the skills dropped.
+
+* ci(codeql): skip generated HTML in code quality scans (GH-124) ([`9dff8f5`](https://github.com/ossiq/ossiq/commit/9dff8f5234aea3922b456b01ff3b26e351b7acaf))
+Default setup has no workflow to hold paths-ignore, so the config is
+read through the github-codeql-config-file repository property. It
+drops spa_app.html and the docs sample reports, whose inlined d3 and
+vue-router code made up most of the Code Quality findings.
+
+* ci(slsa): pin slsa-framework/actions v0.2.3 for sourcetool v0.7.4 (GH-183) ([`d6a8c0e`](https://github.com/ossiq/ossiq/commit/d6a8c0e30a76f9077b821f765581904254705390))
+sourcetool v0.7.1 only reports the VSA control for a commit that
+already has a VSA, so main could not reach its Level 3 target and
+the run exited 2. Pin slsa-framework/actions v0.2.3, which defaults
+to sourcetool v0.7.4 and verifies its signature, and keep rejecting
+merge commits with allow-merge-commits: false. RELEASE.md now says
+the source policy is merged and that v0.1.14 and v0.1.15 still
+verify at Level 1.
+
+* ci: test on Python 3.15 (GH-183) ([`506c29d`](https://github.com/ossiq/ossiq/commit/506c29dcb345f7cedafa586879db2d80b208f6d4))
+The test matrix and just testall now run Python 3.15 alongside
+3.12 to 3.14, the package declares the 3.15 classifier, and
+CONTRIBUTING lists the version. The suite passes on 3.15.2 with the
+locked dependencies.
+
+* ci(quality-gate): gate on EPSS and ready updates, not release lag (GH-183) ([`a6f9b20`](https://github.com/ossiq/ossiq/commit/a6f9b201b7734c434e55fabc81ff9d412234b727))
+The 365-day time_lag_days check measured the gap between upstream
+releases rather than how far behind the project was, so it failed
+on a package one release behind. Replace it with a security gate
+(grouped EPSS, incomplete vulnerability data, unscored
+HIGH/CRITICAL CVEs, yanked installs, CVE fixes older than 30 days)
+and a drift gate on the share of direct dependencies with an update
+ready, which only warns on pull requests.
+
+
+### Chore
+
+* chore(deps): bump setuptools to 84.2.0 (GH-196) ([`63d7f47`](https://github.com/ossiq/ossiq/commit/63d7f477f39bbe5ba22f33c9ac4045d99631de50))
+
+* chore: updated frontend packages once again (GH-196) ([`562bbd3`](https://github.com/ossiq/ossiq/commit/562bbd32170a810515085e88b212b60b533d9bb1))
+
+* chore(frontend): update dependencies and rebuild the report (GH-196) ([`773abc6`](https://github.com/ossiq/ossiq/commit/773abc627d72675310aec5d1a294a507369e63d4))
+ESLint now skips the generated `report.ts`, so `--fix` no longer
+removes the line its generator writes.
+
+* chore: ignore the specs folder of design mocks (GH-196) ([`ae1e39f`](https://github.com/ossiq/ossiq/commit/ae1e39fdc8cdaaf836105367a0d4a6044323c83d))
+
+* chore(frontend): bump five dev dependencies and refresh overrides (GH-196) ([`8dab306`](https://github.com/ossiq/ossiq/commit/8dab3064825ffc4fd8394f872b7eef5ce9dc8d1d))
+`@tsconfig/node24`, `@types/node`, `@vitejs/plugin-vue`,
+`eslint-config-prettier` and `vitest` move to their latest patch
+releases. The overrides OSS IQ wrote shrink to the three that still
+apply, and the lockfile follows.
+
+* chore: removed unused code related to github (GH-194) ([`e4e721f`](https://github.com/ossiq/ossiq/commit/e4e721ffcce3eeb90cab33d087f5bbc383924d6c))
+Removed unused code and streamlined types.
+
+* chore(data): drop the bundled popular-name lists (GH-194) ([`5cd5d2c`](https://github.com/ossiq/ossiq/commit/5cd5d2c494cb898d9192811530190c71ca80dc99))
+changelog IQ now says which popular package a name resembles, so the
+5,000 names per registry, the edit-distance check and the script that
+refreshed them go. The data README and OPERATIONS no longer describe
+them.
+
+* chore: clear CodeQL Error and Warning findings in Python (GH-124) ([`93d3b3e`](https://github.com/ossiq/ossiq/commit/93d3b3e74189d9916682d4698753784c8accc450))
+CodeQL read the ScanProgress function defaults as methods and
+flagged every callback call, and flagged asserts on a writer call as
+having side effects. ScanProgress now binds its defaults with
+field(default=...), the affected tests assert on a local, the MCP
+login instruction is a named string, and the scan-failure test
+raises through a mock.
+
+* chore(ci): run the cross-OS test job on Windows only (GH-124) ([`98eca3f`](https://github.com/ossiq/ossiq/commit/98eca3f088c622690fa1503e93956bc97127e674))
+GitHub Actions' macOS runners are not reliable enough to gate the
+suite on, so the job runs on windows-latest alone for now.
+
+* chore: fix exclude-path missing key in dependabot.yml (GH-124) ([`36f7476`](https://github.com/ossiq/ossiq/commit/36f7476b8eea9c86ff7ba338ed4c69649c0a1dde))
+
+* chore: added folders to ignore to reduce Dependabot noise (GH-124) ([`9d8ae82`](https://github.com/ossiq/ossiq/commit/9d8ae82b48b03bcf9050678a1d0aeb9051a88808))
+
+* chore(deps): pin certifi to 2026.10.18 (GH-183) ([`755c28c`](https://github.com/ossiq/ossiq/commit/755c28c505d84b5e3e4af68d59263bdd21341ec7))
+certifi is held at 2026.10.18 by an override and an
+exclude-newer-package entry, and the same pin is mirrored in
+[tool.ossiq.metadata] so OSS IQ reads it too. The lockfile moves
+certifi to that release and sphinx to 9.1.0.
+
+* chore(deps): update python-sat to 1.9.dev24 (GH-183) ([`a814aa0`](https://github.com/ossiq/ossiq/commit/a814aa07795c1acd7a27865e4424c002b3b8eb74))
+python-sat moves to 1.9.dev24, with a per-package exclude-newer
+date so uv can lock a release newer than the global cutoff.
+
+* chore: drop Python 3.11 support (GH-183) ([`18b8f8a`](https://github.com/ossiq/ossiq/commit/18b8f8a08e56ca78bb6394f5b75f5b46cc962ff1))
+requires-python is now >=3.12, so CI, testall and the docs no
+longer name 3.11, and the relocked uv.lock drops the cp311 wheels
+and the backports needed only below 3.12. With 3.12 as ruff's
+target, generic functions and SourceFetch use PEP 695 type
+parameters in place of module-level TypeVars.
+
 ## v0.1.15 (2026-11-15)
 
 
