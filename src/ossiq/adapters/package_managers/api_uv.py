@@ -31,6 +31,7 @@ from ossiq.adapters.package_managers.uv.manifest import (
     apply_pyproject_constraints,
     constraint_ranges,
     direct_dependency_strings,
+    override_value,
     parse_pyproject_direct_specifiers,
     replace_specifier,
 )
@@ -242,6 +243,7 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
                         type=ConstraintType.OVERRIDE,
                         source_file=source_file,
                         is_ossiq_authored=ossiq_overrides.get(norm) == override_specs[norm],
+                        override_value=override_value(override_specs[norm]),
                     )
                 elif norm in constraint_ranges:
                     ranges = constraint_ranges[norm]
@@ -448,26 +450,22 @@ class PackageManagerPythonUv(AbstractPackageManagerApi):
             else:
                 content = content.replace(f"'{dep_str}'", f"'{rewritten}'", 1)
 
-        forced_transitive = {
-            entry.package_name: entry.recommended_version for entry in plan.transitive_entries if entry.is_forced
-        }
-        if forced_transitive:
-            existing_overrides = parse_toml_array_specs(parsed, ("tool", "uv"), "override-dependencies")
-            existing_metadata = parse_toml_array_specs(parsed, ("tool", "ossiq", "metadata"), "overrides")
-
-            to_write: dict[str, str] = {}
-            for name, version in forced_transitive.items():
-                norm = normalize_dist_name(name)
-                existing_spec = existing_overrides.get(norm)
-                # Skip a package whose current override value isn't the one we last wrote — the
-                # user has taken ownership of it (or it was always theirs). Never overwrite silently.
-                if existing_spec is not None and existing_metadata.get(norm) != existing_spec:
-                    continue
-                to_write[name] = version
-
-            if to_write:
-                content = upsert_uv_override_dependencies(content, to_write)
-                content = upsert_ossiq_metadata_overrides(content, to_write)
+        existing_overrides = parse_toml_array_specs(parsed, ("tool", "uv"), "override-dependencies")
+        existing_metadata = parse_toml_array_specs(parsed, ("tool", "ossiq", "metadata"), "overrides")
+        overrides: dict[str, str] = {}
+        for entry in plan.all_entries:
+            norm = normalize_dist_name(entry.package_name)
+            existing_spec = existing_overrides.get(norm)
+            if existing_spec is None:
+                wanted = entry.is_forced and not entry.is_direct
+            else:
+                # uv intersects an override with the `--upgrade-package` pin below, so one OSS IQ wrote moves with
+                # its package, forced or not. Any other value is the user's: never overwrite it silently.
+                wanted = existing_metadata.get(norm) == existing_spec
+            if wanted:
+                overrides[entry.package_name] = entry.recommended_version
+        content = upsert_uv_override_dependencies(content, overrides)
+        content = upsert_ossiq_metadata_overrides(content, overrides)
 
         # The user forced these past the cutoff (`--override`, or yes to a CVE-fix prompt): admit exactly them,
         # and drop the earlier ones the global cutoff has caught up with. A cutoff with no exception setting is

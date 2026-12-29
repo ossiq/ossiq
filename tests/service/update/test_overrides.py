@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import dataclasses
 
+import pytest
+
 from ossiq.domain.common import ConstraintType
 from ossiq.domain.holds import OverrideHold, RejectedCandidate
 from ossiq.domain.project import ConstraintSource
@@ -141,15 +143,24 @@ class TestNestedCopiesInThePlan:
         assert [e.package_name for e in plan.transitive_entries] == ["minimatch"]
         assert plan.held_by_user_overrides == []
 
-    def test_an_override_without_a_value_of_its_own_is_never_held(self):
-        """uv overrides carry no value in the scan, so uv plans are unchanged."""
-        urllib3 = make_record("urllib3", "1.26.18", "2.2.0")
-        urllib3.constraint_info = ConstraintSource(type=ConstraintType.OVERRIDE, source_file="pyproject.toml")
+    @pytest.mark.parametrize("is_direct", [False, True])
+    @pytest.mark.parametrize(
+        ("value", "held"),
+        [("==2.5.0", True), (">=2,<2.6", True), ("a direct URL", True), (">=2,<3", False), ("", False)],
+    )
+    def test_uv_moves_a_package_only_to_what_the_users_override_admits(self, value, held, is_direct):
+        urllib3 = make_record("urllib3", "2.5.0", "2.8.1")
+        urllib3.constraint_info = ConstraintSource(
+            type=ConstraintType.OVERRIDE, source_file="pyproject.toml", override_value=value
+        )
+        scan_result = make_scan_result(**{"production" if is_direct else "transitive": [urllib3]})
 
-        plan = build_update_plan(make_scan_result(transitive=[urllib3]), "uv")
+        plan = build_update_plan(scan_result, "uv")
 
-        assert [e.package_name for e in plan.transitive_entries] == ["urllib3"]
-        assert plan.held_by_user_overrides == []
+        assert [e.package_name for e in plan.all_entries] == ([] if held else ["urllib3"])
+        assert [(h.value, h.source_file, h.blocked) for h in plan.held_by_user_overrides] == (
+            [(value, "pyproject.toml", ("urllib3@2.8.1",))] if held else []
+        )
 
     def test_rejected_candidates_name_the_user_override_that_blocked_them(self):
         vue = make_record("vue", "3.5.42")

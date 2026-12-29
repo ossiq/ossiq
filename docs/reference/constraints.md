@@ -66,7 +66,8 @@ The same values appear as `constraint_type` in the
 |---|---|
 | `source_file` | File that introduced a non-`DECLARED` constraint |
 | `scope_path` | Ancestor chain a scoped npm or pnpm override applies under; `None` for a flat override |
-| `override_key`, `override_value` | The key and value of the npm or pnpm override rule that governs the package |
+| `override_key` | The key of the npm or pnpm override rule that governs the package; `None` on uv |
+| `override_value` | What the override forces: the value of the npm or pnpm rule, or the version specifier of the uv entry (`a direct URL` when it names one) |
 
 (pip-ranges)=
 ## pip: ranges without a lockfile
@@ -116,6 +117,8 @@ The distinction matters: a `constraint-dependencies` entry cooperates with the n
 
 Both lists are read from `pyproject.toml` at scan time. Matched packages in the resolved dependency tree are tagged accordingly, with `source_file` set to `pyproject.toml`.
 
+An `override-dependencies` entry *you* wrote holds back every release it doesn't admit. With `urllib3==2.5.0`, `ossiq upgrade plan` lists `urllib3@2.8.1` under *Held by overrides you wrote*, because uv would refuse to install it. With `urllib3>=2,<3`, the update goes through. OSS IQ never rewrites your entry: update or remove it to let the release through.
+
 (npm-overrides)=
 ## npm and pnpm: `overrides`
 
@@ -151,7 +154,7 @@ npm nests a further copy of a package when a dependent's range cannot share the 
 
 ### An override OSS IQ wrote is not flagged
 
-OSS IQ records the rules it writes under `ossiq:metadata` in `package.json` (npm and pnpm) or `[tool.ossiq.metadata]` (uv). While a rule still holds the recorded value, it is OSS IQ's to move: on npm and pnpm, `ossiq upgrade` retires it and writes a fresh rule for the new version. So `status` shows no `⚑ override` marker for it, the Peer Constraint Status table reads `✓ satisfied` instead of `✓ via override`, and the HTML report draws the package as a plain dependency. `ossiq info` still names the rule, as `OVERRIDE (written by OSS IQ, from package.json)`. A rule you wrote, or edited since OSS IQ did, is yours and stays flagged. The JSON export keeps `constraint_type` at `OVERRIDE` and adds `constraint_ossiq_authored`.
+OSS IQ records the rules it writes under `ossiq:metadata` in `package.json` (npm and pnpm) or `[tool.ossiq.metadata]` (uv). While a rule still holds the recorded value, it is OSS IQ's to move. On npm and pnpm, `ossiq upgrade` retires it and writes a fresh rule for the new version. On uv, it changes the version in the entry. So `status` shows no `⚑ override` marker for it, the Peer Constraint Status table reads `✓ satisfied` instead of `✓ via override`, and the HTML report draws the package as a plain dependency. `ossiq info` still names the rule, as `OVERRIDE (written by OSS IQ, from package.json)`. A rule you wrote, or edited since OSS IQ did, is yours and stays flagged. The JSON export keeps `constraint_type` at `OVERRIDE` and adds `constraint_ossiq_authored`.
 
 ### OSS IQ removes its own overrides once nothing needs them
 

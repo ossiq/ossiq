@@ -35,7 +35,7 @@ class OverrideHold:
     """The package the override forces."""
 
     value: str
-    """What it forces it to (a version, a range, or a `$name` reference)."""
+    """What it forces it to (a version, a range, a `$name` reference, or "a direct URL")."""
 
     key: str | None = None
     """The range the override is keyed to (`foo@^1`); None when it applies to every version."""

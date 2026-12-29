@@ -33,6 +33,18 @@ def constraint_ranges(pyproject_data: dict) -> dict[str, list[str]]:
     return ranges
 
 
+def override_value(spec: str) -> str:
+    """Return what an `[tool.uv] override-dependencies` entry forces its package to: a specifier, or a direct URL.
+
+    The URL itself is left out, since it can carry a login and this value is printed.
+    """
+    try:
+        req = Requirement(spec)
+    except InvalidRequirement:
+        return spec
+    return "a direct URL" if req.url else str(req.specifier)
+
+
 def parse_pyproject_direct_specifiers(pyproject_data: dict) -> dict[str, list[str | None]]:
     """Return {canonical_name: [specifier, ...]} for all direct deps declared in pyproject.toml.
 

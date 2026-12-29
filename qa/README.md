@@ -229,7 +229,7 @@ directory (`workspace/...`, `home/...`). A case stops at its first failing step.
 | `npm-lockstep` | `vue ^3.5.30` (3.5.30), with its exact-pinned `@vue/*` family | `@vue/server-renderer` peer-pins vue back; only vue owns its copy, so the old copy must not hold vue below the renderer's CVE fix |
 | `npm-peer-pair` | dev `oxlint ^1.80.0` and `eslint-plugin-oxlint ^1.80.0` (both 1.80.0) | every plugin release peer-requires `oxlint ~<its own minor>`, so two direct packages that npm installs only together |
 | `uv-ranges` | `idna>=3.0` (3.4), `urllib3~=1.26.5` (1.26.5) | a bare `>=` is lockfile-only, a `~=` is rewritten |
-| `uv-sibling-cap` | `flake8~=6.0.0` (6.0.0), `pycodestyle>=2.10.0` (2.10.0) | flake8 6.0.0 needs `pycodestyle<2.11` and has no other release in its range, so pycodestyle 2.15 must not be recommended |
+| `uv-sibling-cap` | `flake8~=6.0.0` (6.0.0), `pycodestyle>=2.10.0` (2.10.0) | flake8 6.0.0 needs `pycodestyle<2.11` and has no other release in its range, so pycodestyle 2.15 must not be recommended. It also needs `pyflakes<3.1`, which 3.0.1 ends for good: the override cases move that transitive package |
 | `uv-groups` | `requests[socks]~=2.31.0 ; python_version >= '3.8'` (2.31.0), `idna>=3.4,<4` (3.4), `packaging~=23.1` (23.1); `[dependency-groups]` dev: `packaging~=23.0`, `six~=1.16.0` (1.16.0), `{include-group = "lint"}`; lint: `iniconfig~=1.1.1` (1.1.1) | groups are scanned as dev dependencies; a name in `[project]` and a group is rewritten in both, or `uv lock` refuses; an extra and a marker survive a rewrite; uv.lock's clause order (`>=3.4,<4`) is not "out of sync" |
 | `uv-pinned` | `attrs==23.1.0` | `==` pins and `--rewrite-versions` |
 | `uv-yanked` | `attrs==21.1.0` | a yanked release |
@@ -285,6 +285,8 @@ against the real CLI with a scripted agent instead.
 | `npm-upgrade-all-clean` | A run that keeps every step exits 0, and `apply --yes` is the same command with the deprecation notice on stderr |
 | `pip-upgrade-all` | `upgrade all --yes` on a pip project: the failing step is put back in the venv and in `requirements.txt`, the other is kept |
 | `npm-override-cleanup`, `pnpm-override-cleanup` | `upgrade all` removes the OSS IQ override that holds nothing any more, keeps the one that does and the user's; a clean install and an install without a lockfile then give the same versions |
+| `uv-override-moves` | A later update moves the `override-dependencies` entry OSS IQ wrote, so uv doesn't refuse it, and stops at the release the installed flake8 admits |
+| `uv-user-override` | An `override-dependencies` entry the user wrote holds the update and is named in the plan; a range that admits the release lets it through, and the entry stays as written |
 | `uv-constrained-upgrade` | A session queues no move past a `[tool.uv]` cap, so `upgrade apply` installs instead of being refused |
 | `*-widen-latest`, `pnpm-widen-catalog`, `pip-widen` | A move past a range widens it in the style it was written in, and the package manager accepts the result |
 | `*-widen-next` | A widened range doesn't freeze the package: the step installs exactly its pick, and the next release arrives at the standard tier with no manifest change |

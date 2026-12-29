@@ -5,13 +5,14 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Iterable
 
-from ossiq.domain.common import ConstraintType
+from ossiq.domain.common import ConstraintType, ProjectPackagesRegistry
 from ossiq.domain.holds import OverrideHold, PeerHold
 from ossiq.domain.policy import Policy, PolicyRule
 from ossiq.domain.provenance import PolicyHold
 from ossiq.domain.update_plan import UpdateEntry
 from ossiq.service.project.models import ScanRecord, ScanResult
 from ossiq.service.update.entries import cooldown_entry_from_record
+from ossiq.solver.version_matchers import is_version_range, version_satisfies_constraint
 from ossiq.strategy.overrides import StrategyPlan
 from ossiq.strategy.pyramid import UpdateStrategy, withholds_widening
 
@@ -48,20 +49,30 @@ def is_held_for_widening(entry: UpdateEntry, strategy: UpdateStrategy, *, rewrit
     return withholds_widening(strategy, entry.from_rung, entry.widening_authorized)
 
 
-def user_override_hold(record: ScanRecord | None, entry: UpdateEntry) -> OverrideHold | None:
+def user_override_hold(
+    record: ScanRecord | None, entry: UpdateEntry, registry: ProjectPackagesRegistry
+) -> OverrideHold | None:
     """Return the user's override that blocks an entry, or None if none does.
 
-    Only npm and pnpm overrides count: they are the ones where the scan knows the value an override
-    forces, so only there can the plan say an update is blocked.
+    The npm and pnpm writers leave a package alone while any rule of the user's governs it. uv moves one
+    within the range its override allows, so there only a release outside that range is blocked.
     """
     if record is None:
         return None
     info = record.constraint_info
-    if not info.is_user_override or info.override_value is None:
+    value = info.override_value
+    if not info.is_user_override or value is None:
+        return None
+    if (
+        registry == ProjectPackagesRegistry.PYPI
+        # An unparseable constraint counts as satisfied, and a direct URL admits no other release.
+        and is_version_range(value, registry)
+        and version_satisfies_constraint(entry.recommended_version, value, registry)
+    ):
         return None
     return OverrideHold(
         package=entry.package_name,
-        value=info.override_value,
+        value=value,
         key=info.override_key,
         source_file=info.source_file,
         blocked=(f"{entry.package_name}@{entry.recommended_version}",),
@@ -123,7 +134,8 @@ def split_user_override_holds(
 
     A user-written override is theirs to release, so the update is held instead of promising a bump that
     never lands. Writers skip a transitive package an override governs. On a direct package the override
-    beats the spec they write: pnpm resolves against it, npm refuses a differing spec.
+    beats the spec they write: pnpm resolves against it, npm refuses a differing spec, and uv finds no
+    solution.
 
     Args:
         scan_result: Supplies the transitive records the holds are looked up in.
@@ -135,11 +147,12 @@ def split_user_override_holds(
     Returns:
         The unheld direct entries, the unheld transitive entries, and the merged holds.
     """
+    registry = ProjectPackagesRegistry(scan_result.packages_registry)
     user_holds = [rc.held_by_override for r in direct_records for rc in r.rejected_candidates if rc.held_by_override]
     direct_by_identity = {r.identity_name: r for r in direct_records}
     unheld_direct: list[UpdateEntry] = []
     for entry in direct:
-        hold = user_override_hold(direct_by_identity.get(entry.identity), entry)
+        hold = user_override_hold(direct_by_identity.get(entry.identity), entry, registry)
         # A `$name` value follows the manifest's own spec, so the bump carries it along; a forced
         # version replaces this entry below, so it is not held either.
         if hold is None or hold.value.startswith("$") or {entry.identity, entry.package_name} & forced_names:
@@ -149,7 +162,7 @@ def split_user_override_holds(
     records_by_name = {r.package_name: r for r in scan_result.transitive_packages}
     unheld_transitive: list[UpdateEntry] = []
     for entry in transitive:
-        hold = user_override_hold(records_by_name.get(entry.package_name), entry)
+        hold = user_override_hold(records_by_name.get(entry.package_name), entry, registry)
         if hold is None:
             unheld_transitive.append(entry)
         else:

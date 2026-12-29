@@ -5,6 +5,7 @@ import pytest
 from ossiq.adapters.package_managers.uv.manifest import (
     apply_pyproject_constraints,
     find_pyproject_direct_specifiers,
+    override_value,
     parse_pyproject_direct_specifiers,
     replace_specifier,
 )
@@ -65,6 +66,20 @@ class TestFindPyprojectDirectSpecifiers:
     def test_unparseable_requirement_string_is_skipped(self):
         content = '[project]\ndependencies = ["not a valid requirement!!!", "pydantic==1.10.13"]\n'
         assert find_pyproject_direct_specifiers(content, "pydantic") == ["pydantic==1.10.13"]
+
+
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        ("urllib3==2.5.0", "==2.5.0"),
+        ("urllib3==2.5.0 ; python_version >= '3.12'", "==2.5.0"),
+        ("urllib3", ""),
+        ("urllib3 @ git+https://user:token@example.com/urllib3.git", "a direct URL"),
+        ("not a requirement", "not a requirement"),
+    ],
+)
+def test_override_value(spec: str, expected: str):
+    assert override_value(spec) == expected
 
 
 class TestReplaceSpecifier:

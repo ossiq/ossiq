@@ -154,7 +154,7 @@ Each reason has its own section in `ossiq upgrade plan`:
 | *Held for cooldown* | It is younger than `--cooldown-period`, 7 days by default. A CVE or end-of-life motive, or a policy exception, [lifts the wait](../explanation/held-updates.md#a-cve-or-end-of-life-outranks-the-wait) |
 | *Held by* a package manager setting, such as uv's `exclude-newer` | Your package manager refuses releases past its cutoff, [even a CVE fix](../explanation/held-updates.md#cve-fixes-past-the-release-cutoff) |
 | *Requires constraint widening* | It is outside the declared range, and [nothing lets this run rewrite the range](#the-writable-readable-split) |
-| *Held by overrides you wrote* | An `overrides` rule of yours forces another version (npm and pnpm). OSS IQ never rewrites a rule it didn't write |
+| *Held by overrides you wrote* | An `overrides` rule (npm and pnpm) or an `override-dependencies` entry (uv) of yours forces another version. OSS IQ never rewrites one it didn't write |
 | *Held by peer dependencies* | An installed package's `peerDependencies` range rules it out (npm and pnpm). [An `overrides` entry doesn't change that](../reference/constraints.md#peers-are-held-to-what-the-package-declares-overrides-or-not) |
 | *Held by your supply-chain policy* | A rule in your `.ossiq.yaml` rules it out. Only you can relax the policy |
 | *Held by .ossiq.yaml* | You [held the package](../how-to/upgrade-step-by-step.md#hold-a-package-out-of-later-runs) under `upgrade.holds` |

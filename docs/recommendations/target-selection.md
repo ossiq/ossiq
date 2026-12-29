@@ -75,8 +75,7 @@ The tier tables use six outcomes:
 | **Widened within the major** | The pick is outside the declared range and keeps the installed major version | `recommended_from_rung` is `in_major`, and `requires_constraint_widening` is true |
 | **Crossed the major** | The pick is outside the declared range, in a newer major version | `recommended_from_rung` is `latest`, and `requires_constraint_widening` is true |
 
-`ossiq upgrade` writes a pick inside the declared range, unless an override you wrote for npm or pnpm
-blocks it. It writes a pick outside the range in three cases:
+`ossiq upgrade` writes a pick inside the declared range, unless an override you wrote blocks it. It writes a pick outside the range in three cases:
 
 - The tier is `latest` or `cutting-edge`.
 - A CVE or end-of-life motive carried the pick there (`strategy.widening_authorized`).

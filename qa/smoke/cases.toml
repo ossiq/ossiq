@@ -2012,6 +2012,33 @@ steps = [
   { run = ["uv", "lock", "--check"] },
 ]
 
+# uv combines an override with the version a step asks for, so the two must agree. flake8 6.0.0 needs
+# pyflakes>=3.0,<3.1, and 3.0.1 is the last 3.0.x. flake8 6.1 needs pyflakes 3.1, but the default tier holds it back.
+[[cases]]
+id = "uv-override-moves"
+project = "uv-sibling-cap"
+why = "a later update moves the override OSS IQ wrote instead of being refused by uv, and only as far as the installed flake8 allows"
+covers = ["GH-196"]
+steps = [
+  { run = ["ossiq", "upgrade", "all", "--yes", "--override", "pyflakes==3.0.0", "."], locked = { pyflakes = { equals = "3.0.0" } }, files = { "workspace/pyproject.toml" = { has = ['"pyflakes==3.0.0"', "[tool.ossiq.metadata]"] } } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "."], stdout = { has = ["1 of 1 steps kept"] }, locked = { pyflakes = { equals = "3.0.1" }, flake8 = { equals = "6.0.0" } }, files = { "workspace/pyproject.toml" = { has = ['"pyflakes==3.0.1"'], lacks = ["pyflakes==3.0.0"] } } },
+  { run = ["uv", "lock", "--check"] },
+]
+
+[[cases]]
+id = "uv-user-override"
+project = "uv-sibling-cap"
+why = "an override the user wrote holds the releases it does not admit: the plan names it and nothing is refused; a range that admits the release lets it through, and the entry stays as written"
+covers = ["GH-196"]
+steps = [
+  { run = ["sh", "-c", "printf '\\n[tool.uv]\\noverride-dependencies = [\"pyflakes==3.0.0\"]\\n' >> pyproject.toml && uv lock"], locked = { pyflakes = { equals = "3.0.0" } } },
+  { run = ["ossiq", "upgrade", "plan", "."], stdout = { has = ["Held by overrides you wrote", "==3.0.0", "pyflakes@3.0.1"], lacks = ["pyflakes 3.0.0 →"] } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "."], output = { lacks = ["install refused"] }, locked = { pyflakes = { equals = "3.0.0" } }, files = { "workspace/pyproject.toml" = { has = ['"pyflakes==3.0.0"'] } } },
+  { run = ["sh", "-c", "sed -i 's/pyflakes==3.0.0/pyflakes>=3,<4/' pyproject.toml && uv lock"], locked = { pyflakes = { equals = "3.0.0" } } },
+  { run = ["ossiq", "upgrade", "all", "--yes", "."], stdout = { has = ["1 of 1 steps kept"] }, locked = { pyflakes = { equals = "3.0.1" } }, files = { "workspace/pyproject.toml" = { has = ['"pyflakes>=3,<4"'], lacks = ["[tool.ossiq.metadata]"] } } },
+  { run = ["uv", "lock", "--check"] },
+]
+
 [[cases]]
 id = "npm-peer-pin"
 project = "npm-peer-pin"

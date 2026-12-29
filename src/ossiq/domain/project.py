@@ -24,7 +24,8 @@ class ConstraintSource:
     """npm only: the version range an override rule is keyed to (`foo@^1` -> `^1`). None when the rule
     applies to every version of the package."""
     override_value: str | None = None
-    """npm only: what the matching override rule forces. May be a `$name` reference to a root dependency."""
+    """What the override forces: on npm the matching rule's value, which may be a `$name` reference to a root
+    dependency; on uv the entry's version specifier, or "a direct URL"."""
     constraint_range: str | None = None
     """uv only: the range `[tool.uv] constraint-dependencies` caps the package at. uv intersects it with
     every requirement on the package, so no release outside it can be installed, whatever the tier."""

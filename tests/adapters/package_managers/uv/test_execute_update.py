@@ -622,6 +622,36 @@ class TestOssiqMetadataOwnershipUv:
         urllib3 = project.dependency_tree.dependencies["requests"].dependencies.get("urllib3")
         assert urllib3 is not None
         assert urllib3.constraint_info.is_ossiq_authored is False
+        assert urllib3.constraint_info.override_value == "==2.0.9"
+
+    @pytest.mark.parametrize("is_direct", [False, True])
+    def test_an_ordinary_update_moves_the_override_ossiq_wrote(self, uv_project_with_lockfile, settings, is_direct):
+        """uv refuses to lock a package whose override and `--upgrade-package` pin name different versions."""
+        pm = PackageManagerPythonUv(uv_project_with_lockfile, settings)
+        forced = make_update_entry("urllib3", "2.0.4", "2.0.7", is_direct=False, is_forced=True)
+        solved = make_update_entry("urllib3", "2.0.7", "2.0.11", is_direct=is_direct)
+        with patch("subprocess.run", return_value=MagicMock(returncode=0)):
+            pm.execute_update(make_update_plan(transitive=[forced], project_path=uv_project_with_lockfile))
+            pm.execute_update(
+                make_update_plan(
+                    direct=[solved] if is_direct else [],
+                    transitive=[] if is_direct else [solved],
+                    project_path=uv_project_with_lockfile,
+                )
+            )
+
+        data = tomllib.loads((Path(uv_project_with_lockfile) / "pyproject.toml").read_text())
+        assert data["tool"]["uv"]["override-dependencies"] == ["urllib3==2.0.11"]
+        assert data["tool"]["ossiq"]["metadata"]["overrides"] == ["urllib3==2.0.11"]
+
+    def test_an_ordinary_update_writes_no_new_override(self, uv_project_with_lockfile, settings):
+        pm = PackageManagerPythonUv(uv_project_with_lockfile, settings)
+        solved = make_update_entry("urllib3", "2.0.4", "2.0.7", is_direct=False)
+        with patch("subprocess.run", return_value=MagicMock(returncode=0)):
+            pm.execute_update(make_update_plan(transitive=[solved], project_path=uv_project_with_lockfile))
+
+        data = tomllib.loads((Path(uv_project_with_lockfile) / "pyproject.toml").read_text())
+        assert "tool" not in data
 
     def test_second_update_never_clobbers_hand_edited_override(self, uv_project_with_lockfile, settings):
         pm = PackageManagerPythonUv(uv_project_with_lockfile, settings)

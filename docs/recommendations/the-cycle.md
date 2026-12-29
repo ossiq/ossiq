@@ -92,7 +92,8 @@ this order:
      `"get-intrinsic@1.3.0": "1.3.1"`. Other copies of the package stay as they are. OSS IQ notes what it wrote
      under `ossiq:metadata` in `package.json`. If you edit an entry, it is yours, and OSS IQ leaves it alone.
    - **uv:** only `uv.lock`. A version you force with `--override` also gets an entry in
-     `[tool.uv] override-dependencies`.
+     `[tool.uv] override-dependencies`. When a later update moves that package, OSS IQ moves the entry with it.
+     If you edit the entry, it is yours, and OSS IQ leaves it alone.
    - **pip:** a constraints file for that one install.
 5. **Run the package manager.** It resolves the tree and writes the lockfile. OSS IQ runs one of these:
 
